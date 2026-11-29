@@ -1,0 +1,176 @@
+export const claimKinds = {
+  general: '집행력 있는 일반채권',
+  provisional: '가압류채권',
+  mortgage: '저당권·근저당권',
+  jeonse: '전세권',
+  registeredLease: '등기된 임차권',
+  securityRegistration: '담보가등기',
+  housingTenant: '주택임차인',
+  commercialTenant: '상가건물임차인',
+  wage: '임금·퇴직급여·재해보상',
+  nationalTax: '국세',
+  localTax: '지방세',
+  publicCharge: '공과금·보험료',
+  pledgeSubrogation: '근저당권부 질권·대위권',
+  other: '기타 권리',
+} as const;
+
+export type ClaimKindV2 = keyof typeof claimKinds;
+export type FactStatus = 'unknown' | 'verified' | 'notApplicable';
+export type Fact = { value: string; status: FactStatus; source: string };
+export type FieldDefinition = {
+  key: string;
+  label: string;
+  type: 'text' | 'date' | 'money' | 'choice' | 'memo';
+  options?: readonly { value: string; label: string }[];
+  hint?: string;
+};
+
+const yesNo = [
+  { value: '', label: '미확인' },
+  { value: 'yes', label: '예' },
+  { value: 'no', label: '아니오' },
+] as const;
+
+const field = (key: string, label: string, type: FieldDefinition['type'] = 'text', hint?: string): FieldDefinition => ({ key, label, type, hint });
+const choice = (key: string, label: string, options = yesNo): FieldDefinition => ({ key, label, type: 'choice', options });
+
+export const claimFields: Record<ClaimKindV2, readonly FieldDefinition[]> = {
+  general: [field('titleType', '집행권원 종류'), choice('executoryCopy', '집행력 확인'), field('interestRate', '이자율'), field('interestStart', '이자 기산일', 'date'), field('interestEnd', '이자 산정 종료일', 'date'), field('applicationWording', '경매신청서 청구 문구', 'memo')],
+  provisional: [field('registrationDate', '가압류 등기일', 'date'), field('registrationReceipt', '등기 접수번호'), field('faceAmount', '가압류 청구금액', 'money'), field('underlyingRight', '피보전채권 종류'), choice('convertedToExecution', '본압류로 이전'), field('titleObtainedDate', '집행권원 취득일', 'date'), field('titleSubmittedDate', '집행권원 제출일', 'date'), choice('depositStatus', '배당금 공탁 검토')],
+  mortgage: [field('registrationDate', '설정등기일', 'date'), field('registrationReceipt', '등기 접수번호'), field('maximumAmount', '채권최고액', 'money'), field('securedPrincipal', '실제 피담보 원금', 'money'), field('securedInterest', '실제 피담보 이자·지연손해금', 'money'), choice('ownAuction', '이 권리로 경매신청'), field('applicationScope', '경매신청서 청구 범위', 'memo'), field('claimFixedDate', '피담보채권 확정 관련일', 'date'), choice('partialTransfer', '일부 이전 또는 질권 부기등기')],
+  jeonse: [field('registrationDate', '전세권 등기일', 'date'), field('registrationReceipt', '등기 접수번호'), field('depositAmount', '전세금', 'money'), field('propertyScope', '권리 목적물 범위'), choice('survivesSale', '매수인 인수 여부'), choice('alsoTenant', '임차인 지위와 중첩')],
+  registeredLease: [field('registrationDate', '임차권 등기일', 'date'), field('registrationReceipt', '등기 접수번호'), field('depositAmount', '보증금', 'money'), field('propertyScope', '권리 목적물 범위'), choice('survivesSale', '매수인 인수 여부'), choice('alsoTenant', '임차인 지위와 중첩')],
+  securityRegistration: [field('registrationDate', '담보가등기일', 'date'), choice('isSecurity', '담보가등기 여부'), field('reportNoticeDate', '채권신고 최고일', 'date'), field('reportDeadline', '신고 기한', 'date'), field('reportDate', '채권신고일', 'date'), field('securedAmount', '피담보채권액', 'money')],
+  housingTenant: [field('contractDate', '임대차계약일', 'date'), field('depositAmount', '보증금', 'money'), field('deliveryDate', '주택 인도·점유 시작일', 'date'), choice('possessionMaintained', '점유 유지 여부'), field('moveInDate', '전입신고일', 'date'), choice('registrationMaintained', '전입 유지 여부'), field('fixedDate', '확정일자', 'date'), field('leaseRegistrationDate', '임차권등기일', 'date'), field('rentArrears', '연체 차임', 'money')],
+  commercialTenant: [field('contractDate', '임대차계약일', 'date'), field('depositAmount', '보증금', 'money'), field('monthlyRent', '월 차임', 'money'), field('deliveryDate', '건물 인도·점유 시작일', 'date'), choice('possessionMaintained', '점유 유지 여부'), field('businessApplicationDate', '사업자등록 신청일', 'date'), choice('registrationMaintained', '등록 유지 여부'), field('fixedDate', '확정일자', 'date'), field('fixedDateIssuer', '확정일자 부여 기관'), field('leaseRegistrationDate', '임차권등기일', 'date'), field('rentArrears', '연체 차임', 'money')],
+  wage: [field('employerName', '사용자명'), field('employerOwnerRelation', '사용자·소유자·채무자 관계', 'memo'), field('lastThreeMonths', '최종 3개월 임금', 'money'), field('lastThreeYearsRetirement', '최종 3년 퇴직급여', 'money'), field('injuryCompensation', '재해보상금', 'money'), field('otherWages', '그 밖의 근로관계채권', 'money'), field('delayDamages', '지연손해금', 'money'), field('subrogatedAmount', '대위 지급액', 'money'), field('subrogatedBy', '대위 지급자')],
+  nationalTax: [field('taxItem', '국세 세목'), choice('propertyTax', '해당 부동산에 부과된 세금'), field('taxpayer', '납세자'), field('statutoryDate', '법정기일', 'date'), field('taxPrincipal', '본세', 'money'), field('surcharge', '가산금', 'money'), field('seizureDate', '압류·참가압류 등기일', 'date'), field('collectionRequestDate', '교부청구일', 'date'), field('collectionAmount', '교부청구액', 'money')],
+  localTax: [field('taxItem', '지방세 세목'), choice('propertyTax', '해당 부동산에 부과된 세금'), field('taxpayer', '납세자'), field('statutoryDate', '법정기일', 'date'), field('taxPrincipal', '본세', 'money'), field('surcharge', '가산금', 'money'), field('seizureDate', '압류·참가압류 등기일', 'date'), field('collectionRequestDate', '교부청구일', 'date'), field('collectionAmount', '교부청구액', 'money')],
+  publicCharge: [field('agency', '부과 기관'), field('legalBasis', '근거 법률·부과 종류'), field('dueDate', '납부기한', 'date'), field('chargePrincipal', '원금', 'money'), field('surcharge', '가산액', 'money'), field('seizureDate', '압류등기일', 'date'), field('collectionRequestDate', '교부청구일', 'date'), choice('hasPreference', '우선변제 규정 확인')],
+  pledgeSubrogation: [field('parentClaimId', '연결된 원채권·담보권'), field('registrationDate', '질권·일부 이전 등기일', 'date'), field('registrationReceipt', '등기 접수번호'), field('securedAmount', '피담보채권액', 'money'), field('maximumAmount', '채권최고액', 'money'), field('subrogatedAmount', '대위변제액', 'money'), field('subrogatedDate', '대위변제일', 'date')],
+  other: [field('legalBasis', '권리 근거', 'memo'), field('relevantDate', '권리 기준일', 'date'), field('amountLimit', '채권액 상한', 'money')],
+};
+
+export const eventKinds = {
+  depositIncrease: '보증금 증액',
+  wagePeriod: '임금 발생 기간',
+  taxPeriod: '세액 건별 기간',
+  subrogation: '대위변제',
+  other: '기타 금액 변동',
+} as const;
+export type EventKind = keyof typeof eventKinds;
+export const claimEventKinds: Record<ClaimKindV2, readonly EventKind[]> = {
+  general: ['other'], provisional: ['other'], mortgage: ['other'],
+  jeonse: ['other'], registeredLease: ['depositIncrease', 'other'], securityRegistration: ['other'],
+  housingTenant: ['depositIncrease', 'other'], commercialTenant: ['depositIncrease', 'other'],
+  wage: ['wagePeriod', 'subrogation', 'other'],
+  nationalTax: ['taxPeriod', 'other'], localTax: ['taxPeriod', 'other'],
+  publicCharge: ['other'], pledgeSubrogation: ['subrogation', 'other'], other: ['other'],
+};
+
+export type ClaimEvent = { id: string; kind: EventKind; amount: string; date: string; note: string; source: string };
+export type AuctionClaimV2 = {
+  id: string; kind: ClaimKindV2; debtorName: string;
+  claimedPrincipal: string; claimedInterest: string; claimedCosts: string; amountAsOf: string;
+  initialRequestedAmount: string; laterStatementAmount: string; laterStatementDate: string;
+  participationRoute: '' | 'auction' | 'demand' | 'registration' | 'other';
+  auctionApplicationDate: string; demandDate: string; rightReportDate: string;
+  evidenceType: string; evidenceDate: string; evidenceSubmittedDate: string;
+  notes: string; facts: Record<string, Fact>; events: ClaimEvent[];
+};
+export type AuctionCreditorV2 = { id: string; name: string; claims: AuctionClaimV2[] };
+export type AuctionCaseV2 = {
+  version: 2;
+  court: string; caseNumber: string; auctionType: '' | 'compulsory' | 'security'; applicantName: string;
+  propertyLabel: string; location: string; buildingType: '' | 'housing' | 'commercial' | 'other';
+  ownerName: string; debtorName: string; previousOwnerName: string; ownershipTransferDate: string;
+  coOwned: '' | 'yes' | 'no'; shareDetails: string;
+  firstRegistrationDate: string; demandDeadline: string; salePaymentDate: string; distributionDate: string;
+  salePrice: string; otherProceeds: string; enforcementCost: string;
+  creditors: AuctionCreditorV2[];
+};
+
+export const emptyAuctionCaseV2 = (): AuctionCaseV2 => ({
+  version: 2, court: '', caseNumber: '', auctionType: '', applicantName: '',
+  propertyLabel: '', location: '', buildingType: '', ownerName: '', debtorName: '',
+  previousOwnerName: '', ownershipTransferDate: '', coOwned: '', shareDetails: '',
+  firstRegistrationDate: '', demandDeadline: '', salePaymentDate: '', distributionDate: '',
+  salePrice: '', otherProceeds: '', enforcementCost: '', creditors: [],
+});
+export const emptyAuctionCreditorV2 = (id: string): AuctionCreditorV2 => ({ id, name: '', claims: [] });
+export const emptyAuctionClaimV2 = (id: string, kind: ClaimKindV2 = 'general'): AuctionClaimV2 => ({
+  id, kind, debtorName: '', claimedPrincipal: '', claimedInterest: '', claimedCosts: '', amountAsOf: '',
+  initialRequestedAmount: '', laterStatementAmount: '', laterStatementDate: '', participationRoute: '',
+  auctionApplicationDate: '', demandDate: '', rightReportDate: '', evidenceType: '',
+  evidenceDate: '', evidenceSubmittedDate: '', notes: '', facts: {}, events: [],
+});
+
+const moneyPattern = /^(0|[1-9]\d{0,14})$/;
+const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+const validText = (value: unknown, max = 500): value is string => typeof value === 'string' && value.length <= max;
+const validMoney = (value: unknown): value is string => validText(value, 15) && (value === '' || moneyPattern.test(value));
+function validDate(value: unknown): value is string {
+  if (!validText(value, 10)) return false;
+  if (value === '') return true;
+  if (!datePattern.test(value)) return false;
+  const [year, month, day] = value.split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+const validId = (value: unknown): value is string => validText(value, 100) && value.length > 0;
+const has = (values: readonly string[], value: unknown): boolean => typeof value === 'string' && values.includes(value);
+
+export function validateAuctionCaseV2(value: unknown): value is AuctionCaseV2 {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const data = value as Record<string, unknown>;
+  if (data.version !== 2 ||
+    !['court', 'caseNumber', 'applicantName', 'propertyLabel', 'location', 'ownerName', 'debtorName', 'previousOwnerName', 'shareDetails'].every(key => validText(data[key], 500)) ||
+    !has(['', 'compulsory', 'security'], data.auctionType) || !has(['', 'housing', 'commercial', 'other'], data.buildingType) || !has(['', 'yes', 'no'], data.coOwned) ||
+    !['ownershipTransferDate', 'firstRegistrationDate', 'demandDeadline', 'salePaymentDate', 'distributionDate'].every(key => validDate(data[key])) ||
+    !['salePrice', 'otherProceeds', 'enforcementCost'].every(key => validMoney(data[key])) ||
+    !Array.isArray(data.creditors) || data.creditors.length > 100) return false;
+
+  const creditorIds = new Set<string>();
+  let claimCount = 0;
+  for (const entry of data.creditors) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false;
+    const creditor = entry as Record<string, unknown>;
+    if (!validId(creditor.id) || creditorIds.has(creditor.id) || !validText(creditor.name, 200) || !Array.isArray(creditor.claims) || creditor.claims.length > 30) return false;
+    creditorIds.add(creditor.id);
+    const claimIds = new Set<string>();
+    for (const item of creditor.claims) {
+      claimCount++;
+      if (claimCount > 200 || !item || typeof item !== 'object' || Array.isArray(item)) return false;
+      const claim = item as Record<string, unknown>;
+      if (!validId(claim.id) || claimIds.has(claim.id) || !has(Object.keys(claimKinds), claim.kind) ||
+        !['debtorName', 'evidenceType'].every(key => validText(claim[key], 200)) ||
+        !validText(claim.notes, 2000) ||
+        !['claimedPrincipal', 'claimedInterest', 'claimedCosts', 'initialRequestedAmount', 'laterStatementAmount'].every(key => validMoney(claim[key])) ||
+        !['amountAsOf', 'laterStatementDate', 'auctionApplicationDate', 'demandDate', 'rightReportDate', 'evidenceDate', 'evidenceSubmittedDate'].every(key => validDate(claim[key])) ||
+        !has(['', 'auction', 'demand', 'registration', 'other'], claim.participationRoute) ||
+        !claim.facts || typeof claim.facts !== 'object' || Array.isArray(claim.facts) ||
+        !Array.isArray(claim.events) || claim.events.length > 100) return false;
+      claimIds.add(claim.id);
+      const allowed = new Map(claimFields[claim.kind as ClaimKindV2].map(def => [def.key, def]));
+      for (const [key, raw] of Object.entries(claim.facts)) {
+        const definition = allowed.get(key);
+        if (!definition || !raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
+        const fact = raw as Record<string, unknown>;
+        if (!has(['unknown', 'verified', 'notApplicable'], fact.status) || !validText(fact.source, 500) || !validText(fact.value, 2000)) return false;
+        if (definition.type === 'money' && !validMoney(fact.value)) return false;
+        if (definition.type === 'date' && !validDate(fact.value)) return false;
+        if (definition.type === 'choice' && !has((definition.options || []).map(option => option.value), fact.value)) return false;
+      }
+      const eventIds = new Set<string>();
+      for (const raw of claim.events) {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
+        const event = raw as Record<string, unknown>;
+        if (!validId(event.id) || eventIds.has(event.id) || !has(claimEventKinds[claim.kind as ClaimKindV2], event.kind) ||
+          !validMoney(event.amount) || !validDate(event.date) || !validText(event.note, 500) || !validText(event.source, 500)) return false;
+        eventIds.add(event.id);
+      }
+    }
+  }
+  return new TextEncoder().encode(JSON.stringify(value)).length <= 1_000_000;
+}

@@ -66,6 +66,14 @@ body {
 .viewer-button:hover { background: #eff6ff; }
 .viewer-button:disabled { opacity: 0.4; cursor: not-allowed; }
 @media print {
+  body:has(.auction-workspace) aside,
+  body:has(.auction-workspace) header,
+  body:has(.auction-workspace) footer,
+  .auction-workspace .auction-editor,
+  .auction-workspace .auction-no-print { display: none !important; }
+  .auction-workspace { max-width: none; padding: 0; }
+  .auction-workspace table { min-width: 0; font-size: 9px; }
+  .auction-workspace th, .auction-workspace td { padding: 4px; }
   .document-viewer, .document-viewport, .document-scaled-space, .document-scaled-content {
     width: 100% !important;
     height: auto !important;

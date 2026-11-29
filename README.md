@@ -14,6 +14,9 @@ Next.js 기반 개인회생 서류 작성 서비스입니다. PostgreSQL(Supabas
 
 소송비용액확정 메뉴에서 당사자, 심급별 지출 비용과 부담 관계를 입력할 수 있습니다. 입력은 현재 화면에서 유지됩니다.
 
+경매배당 메뉴에서는 단일 부동산 사건과 채권자별 권리·채권을 종류에 맞는 항목으로 입력하고 초안으로 저장할 수 있습니다. 기존 순위별·동순위 안분 계산은 `/auction-distribution/simple`에서 계속 사용할 수 있으며, 기존 저장 사건은 새 입력 형식으로 자동 변환하지 않습니다. 상세 입력값만으로 배당 참가 여부·순위·배당액을 자동 판정하지 않습니다. 복수 부동산·공동담보·대위·공탁·이의 등은 단순 계산 범위 밖입니다.
+채권 종류별 항목과 입력 단계는 [경매배당 입력 명세](docs/auction-distribution-input-spec.md)를 참고하세요.
+
 ## 개발 실행
 
 Node.js 20.9 이상을 사용합니다.
@@ -26,6 +29,7 @@ npm run dev
 ```
 
 먼저 `supabase/migrations/202607180001_create_courtai_schema.sql`을 테스트 DB에 적용해야 합니다. 상세 설정은 [DEPLOYMENT.md](DEPLOYMENT.md)를 참고하세요.
+소송비용 및 경매배당 사건 저장을 사용하려면 `supabase/migrations/202611220001_create_litigation_cost_cases.sql`과 `supabase/migrations/202611290001_create_auction_distribution_cases.sql`도 순서대로 적용하세요.
 
 ```bash
 npm test

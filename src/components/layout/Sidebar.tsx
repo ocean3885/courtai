@@ -46,6 +46,11 @@ const navigation: (NavGroup | NavItem)[] = [
         href: '/litigation-costs',
         icon: 'calculator',
       },
+      {
+        name: '경매배당',
+        href: '/auction-distribution',
+        icon: 'auction',
+      },
     ],
   },
   {
@@ -98,6 +103,8 @@ function NavIcon({ name }: { name: string }) {
       return <svg {...common}><path d="M7 3h7l4 4v14H7z" /><path d="M14 3v5h5" /><path d="M9.5 13h5" /><path d="M9.5 17h4" /></svg>;
     case 'calculator':
       return <svg {...common}><rect x="6" y="3" width="12" height="18" rx="2" /><path d="M8.5 7h7" /><path d="M9 11h.01M12 11h.01M15 11h.01M9 15h.01M12 15h.01M15 15h.01M9 18h.01M12 18h.01M15 18h.01" /></svg>;
+    case 'auction':
+      return <svg {...common}><path d="M14 4 20 10" /><path d="m12.5 5.5 6 6" /><path d="m5 13 6-6 6 6-6 6z" /><path d="M3 21h18" /><path d="M8 18.5 5.5 21" /></svg>;
     case 'automation':
       return <svg {...common}><path d="M7 3h7l4 4v14H7z" /><path d="M14 3v5h5" /><path d="m10 14 2 2 4-5" /></svg>;
     case 'folder':
