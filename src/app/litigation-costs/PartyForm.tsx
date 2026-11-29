@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { ordinaryFeeFormula, ordinaryFeeLimit } from './ordinaryFee';
 import { formatAmountInput, changeAmountInput } from './amountInput';
 
@@ -12,6 +12,7 @@ import {
   type RecordedValue,
   type Group,
   type PartySide,
+  type AppellantSelection,
   type Party,
   type Member,
   type Stage,
@@ -38,6 +39,16 @@ const roleOptionsByLevel: Record<Level, readonly string[]> = {
   항소심: ['항소인', '피항소인', '항소인 겸 피항소인'],
   상고심: ['상고인', '피상고인', '상고인 겸 피상고인'],
 };
+const mainPlaintiffRoleByLevel: Record<Level, string> = {
+  '1심': '원고',
+  항소심: '항소인',
+  상고심: '상고인',
+};
+const mainDefendantRoleByLevel: Record<Level, string> = {
+  '1심': '피고',
+  항소심: '피항소인',
+  상고심: '피상고인',
+};
 const splitOptions = ['균분', '안분'] as const;
 const valueTargetLabels: Record<PartySide, string> = {
   신청인측: '신청인 측',
@@ -47,7 +58,32 @@ const initialParties: Party[] = [
   { id: 'a', name: '', group: '신청인' },
   { id: 'b', name: '', group: '피신청인' },
 ];
-const member = (): Member => ({ role: '', number: '', value: '', counterRole: '' });
+const member = (number = ''): Member => ({ role: '', number, value: '', counterRole: '' });
+const partyNumber = (party: Party, list: Party[]): string => {
+  const sameSideParties = list.filter((candidate) =>
+    candidate.group === party.group &&
+    (party.group !== '신청외' || isApplicantSideParty(candidate) === isApplicantSideParty(party))
+  );
+  return String(sameSideParties.findIndex((candidate) => candidate.id === party.id) + 1);
+};
+const inferFirstStagePlaintiffSide = (s: Stage, list: Party[]): PartySide | undefined => {
+  const applicantRole = list.find((party) => party.group === '신청인' && s.members[party.id]?.role)?.id;
+  const opponentRole = list.find((party) => party.group === '피신청인' && s.members[party.id]?.role)?.id;
+  if (applicantRole) return s.members[applicantRole].role === '원고' ? '신청인측' : '피신청인측';
+  if (opponentRole) return s.members[opponentRole].role === '원고' ? '피신청인측' : '신청인측';
+  return undefined;
+};
+const appealRole = (party: Party, selection: AppellantSelection): string =>
+  selection === '양측'
+    ? '항소인 겸 피항소인'
+    : isApplicantSideParty(party) === (selection === '신청인측') ? '항소인' : '피항소인';
+const inferAppellantSelection = (s: Stage, list: Party[]): AppellantSelection | undefined => {
+  const participants = list.filter((party) => s.members[party.id]?.role);
+  if (!participants.length) return undefined;
+  return (['신청인측', '피신청인측', '양측'] as const).find((selection) =>
+    participants.every((party) => s.members[party.id].role === appealRole(party, selection))
+  );
+};
 const stage = (id: string, level: Level = '1심'): Stage => ({
   id,
   level,
@@ -295,7 +331,7 @@ export default function PartyForm() {
   const [applicationDate, setApplicationDate] = useState('');
   const [parties, setParties] = useState<Party[]>(initialParties);
   const [stages, setStages] = useState<Stage[]>(() => [
-    { ...stage('first', '1심'), members: { a: member(), b: member() } },
+    { ...stage('first', '1심'), members: { a: member('1'), b: member('1') } },
   ]);
   const [activeStageLevel, setActiveStageLevel] = useState<Level>('1심');
   const [showAllStages, setShowAllStages] = useState(false);
@@ -388,7 +424,7 @@ export default function PartyForm() {
         setCaseNumber('');
         setApplicationDate('');
         setParties(initialParties.map((party) => ({ ...party })));
-        setStages([{ ...stage('first', '1심'), members: { a: member(), b: member() } }]);
+        setStages([{ ...stage('first', '1심'), members: { a: member('1'), b: member('1') } }]);
         setActiveStageLevel('1심');
         setShowAllStages(false);
         setApplicationCosts([]);
@@ -437,7 +473,7 @@ export default function PartyForm() {
     setCaseNumber('');
     setApplicationDate('');
     setParties(initialParties.map((party) => ({ ...party })));
-    setStages([{ ...stage('first', '1심'), members: { a: member(), b: member() } }]);
+    setStages([{ ...stage('first', '1심'), members: { a: member('1'), b: member('1') } }]);
     setActiveStageLevel('1심');
     setShowAllStages(false);
     setApplicationCosts([]);
@@ -458,10 +494,56 @@ export default function PartyForm() {
   const currentActiveLevel: Level = presentLevels.includes(activeStageLevel)
     ? activeStageLevel
     : presentLevels[0] || '1심';
+  const firstStage = stages.find((s, index) => stageLevel(s, index) === '1심');
 
   function patchStage(id: string, patch: Partial<Stage>) {
     setStages((old) => old.map((s) => (s.id === id ? { ...s, ...patch } : s)));
   }
+
+  function changeFirstStageNumber(partyId: string, number: string) {
+    if (!firstStage) return;
+    patchStage(firstStage.id, {
+      members: {
+        ...firstStage.members,
+        [partyId]: { ...firstStage.members[partyId], number },
+      },
+    });
+  }
+
+  const applyMainPartyDefaults = useCallback((s: Stage, sLevel: Level, mainValueTarget: PartySide): Stage['members'] => {
+    const mainPlaintiffIsApplicant = mainValueTarget === '신청인측';
+    const plaintiffRole = mainPlaintiffRoleByLevel[sLevel];
+    const defendantRole = mainDefendantRoleByLevel[sLevel];
+
+    return Object.fromEntries(Object.entries(s.members).map(([id, value]) => {
+      const party = parties.find((candidate) => candidate.id === id);
+      const isApplicant = party ? isApplicantSideParty(party) : false;
+      const isMainPlaintiff = isApplicant === mainPlaintiffIsApplicant;
+      return [id, {
+        ...value,
+        role: isMainPlaintiff ? plaintiffRole : defendantRole,
+        counterRole: '',
+      }];
+    }));
+  }, [parties]);
+
+  useEffect(() => {
+    setStages((current) => {
+      let changed = false;
+      const next = current.map((s, index) => {
+        const level = stageLevel(s, index);
+        const target = s.mainValueTarget || (level === '1심' ? inferFirstStagePlaintiffSide(s, parties) : undefined);
+        if (!target || level === '항소심' || (level !== '1심' && !s.counter)) return s;
+        const members = applyMainPartyDefaults(s, level, target);
+        const hasChanges = s.mainValueTarget !== target ||
+          Object.entries(members).some(([id, value]) => value.role !== s.members[id]?.role);
+        if (!hasChanges) return s;
+        changed = true;
+        return { ...s, mainValueTarget: target, members };
+      });
+      return changed ? next : current;
+    });
+  }, [applyMainPartyDefaults, parties, stages]);
 
   function toggleStageLevel(lv: Level, checked: boolean) {
     if (checked) {
@@ -471,7 +553,9 @@ export default function PartyForm() {
       }
       setNotice('');
       setStages((old) => {
-        const defaultMembers = lv === '1심' ? Object.fromEntries(parties.map((p) => [p.id, member()])) : {};
+        const defaultMembers = lv === '1심'
+          ? Object.fromEntries(parties.map((p) => [p.id, member(partyNumber(p, parties))]))
+          : {};
         return sortStagesByLevel([...old, { ...stage(uid(), lv), members: defaultMembers }]);
       });
       setActiveStageLevel(lv);
@@ -490,10 +574,23 @@ export default function PartyForm() {
   function addParty(group: Group, partySide?: PartySide) {
     const id = uid();
     const resolvedSide: PartySide = partySide ?? (group === '신청인' ? '신청인측' : '피신청인측');
+    const party = { id, group, side: resolvedSide, name: '' } satisfies Party;
+    const number = partyNumber(party, parties.concat(party));
     setNotice('');
-    setParties((old) => [...old, { id, group, side: resolvedSide, name: '' }]);
+    setParties((old) => [...old, party]);
     setStages((old) =>
-      old.map((s, i) => (stageLevel(s, i) === '1심' ? { ...s, members: { ...s.members, [id]: member() } } : s))
+      old.map((s, i) => {
+        if (stageLevel(s, i) !== '1심') return s;
+        const existingParty = parties.find((candidate) =>
+          candidate.group === group &&
+          (group !== '신청외' || isApplicantSideParty(candidate) === (resolvedSide === '신청인측')) &&
+          s.members[candidate.id]?.role
+        );
+        const role = existingParty ? s.members[existingParty.id].role :
+          s.mainValueTarget
+            ? (resolvedSide === s.mainValueTarget ? '원고' : '피고') : '';
+        return { ...s, members: { ...s.members, [id]: { ...member(number), role } } };
+      })
     );
   }
   function referenced(s: Stage, id: string) {
@@ -613,7 +710,9 @@ export default function PartyForm() {
     const allBundles = s[bundleKey] || [];
     const sideBundles = hasClaimValue ? allBundles.filter((row) => isApplicantBundle(row) === isAppSide) : [];
     const individualValuesEnabled = hasClaimValue && (hasCounterValue ? s.useCounterIndividualValues === true : s.useIndividualValues !== false);
-    const columnLayout = hasClaimValue
+    const columnLayout = sLevel !== '상고심'
+      ? 'min-w-[260px] grid-cols-[minmax(100px,1fr)_minmax(130px,1.5fr)]'
+      : hasClaimValue
         ? 'min-w-[400px] grid-cols-[minmax(88px,1.1fr)_94px_56px_minmax(130px,1.5fr)]'
         : 'grid-cols-[minmax(88px,1fr)_94px_56px]';
     const compactControl =
@@ -633,10 +732,11 @@ export default function PartyForm() {
       patchStage(s.id, { [bundleKey]: allBundles.filter((r) => r.id !== bundleId) });
     }
 
-    const changeMember = (partyId: string, patch: Partial<Member>) =>
+    const changeMember = (partyId: string, patch: Partial<Member>) => {
       patchStage(s.id, {
         members: { ...s.members, [partyId]: { ...s.members[partyId], ...patch } },
       });
+    };
 
     return (
       <div className="min-w-0 space-y-2.5">
@@ -681,15 +781,15 @@ export default function PartyForm() {
         </p>}
         {sidePeople.length === 0 ? (
           <p className={small}>참여 중인 {isAppSide ? '신청인' : '피신청인'}이 없습니다.</p>
-        ) : (
+        ) : sLevel === '1심' && !hasClaimValue ? null : (
           <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white p-2.5 shadow-2xs">
             {/* 컴팩트 1줄 표 헤더 */}
             <div
               className={`grid items-center gap-2 border-b border-slate-100 px-1 pb-1.5 text-xs font-semibold text-slate-500 ${columnLayout}`}
             >
               <span>당사자</span>
-              <span>지위</span>
-              <span>번호</span>
+              {sLevel === '상고심' && <span>지위</span>}
+              {sLevel === '상고심' && <span>번호</span>}
               {hasClaimValue && <span>{claimName} (원)</span>}
             </div>
 
@@ -709,7 +809,7 @@ export default function PartyForm() {
                     <span className="line-clamp-2 min-w-0 whitespace-normal break-all px-1 text-sm font-bold leading-5 text-slate-900" title={label(p)}>
                       {label(p)}
                     </span>
-                    <select
+                    {sLevel === '상고심' && <select
                       aria-label={label(p) + ' 지위'}
                       className={compactControl}
                       value={m.role}
@@ -721,8 +821,8 @@ export default function PartyForm() {
                           {opt}
                         </option>
                       ))}
-                    </select>
-                    <input
+                    </select>}
+                    {sLevel === '상고심' && <input
                       aria-label={label(p) + ' 번호'}
                       inputMode="numeric"
                       placeholder="번호"
@@ -734,7 +834,7 @@ export default function PartyForm() {
                           number: /^[\d,\s]+$/.test(raw) ? raw.replace(/[,\s]/g, '') : raw,
                         });
                       }}
-                    />
+                    />}
                     {bundle ? (
                       <div
                         title={`${bundleShort} 공통 소가로 묶여 있습니다.`}
@@ -1575,6 +1675,18 @@ export default function PartyForm() {
                       }
                     />
                   </div>
+                  {firstStage?.members[p.id] && (
+                    <label className="w-20 shrink-0 text-xs font-medium text-slate-700">
+                      1심 번호
+                      <input
+                        className={input}
+                        aria-label={label(p) + ' 1심 번호'}
+                        inputMode="numeric"
+                        value={firstStage.members[p.id].number}
+                        onChange={(e) => changeFirstStageNumber(p.id, e.target.value.replace(/[^\d]/g, ''))}
+                      />
+                    </label>
+                  )}
                   {(p.group === '신청외' || parties.filter((q) => q.group === '신청인').length > 1) && (
                     <button className={button} aria-label={label(p) + ' 삭제'} onClick={() => dropParty(p)}>
                       삭제
@@ -1610,6 +1722,18 @@ export default function PartyForm() {
                       }
                     />
                   </div>
+                  {firstStage?.members[p.id] && (
+                    <label className="w-20 shrink-0 text-xs font-medium text-slate-700">
+                      1심 번호
+                      <input
+                        className={input}
+                        aria-label={label(p) + ' 1심 번호'}
+                        inputMode="numeric"
+                        value={firstStage.members[p.id].number}
+                        onChange={(e) => changeFirstStageNumber(p.id, e.target.value.replace(/[^\d]/g, ''))}
+                      />
+                    </label>
+                  )}
                   {(p.group === '신청외' || parties.filter((q) => q.group === '피신청인').length > 1) && (
                     <button className={button} aria-label={label(p) + ' 삭제'} onClick={() => dropParty(p)}>
                       삭제
@@ -1756,6 +1880,11 @@ export default function PartyForm() {
           ? people.filter(p => isApplicantSideParty(p) === (s.mainValueTarget === '신청인측')) : [];
         const applicantCosts = s.costs.filter((c) => isApplicantCost(c));
         const opponentCosts = s.costs.filter((c) => !isApplicantCost(c));
+        const appellantSelection = s.appellantSelection ||
+          (sLevel === '항소심' ? inferAppellantSelection(s, parties) : undefined);
+        const hasAppealRoleExceptions = sLevel === '항소심' && people.some((p) =>
+          s.members[p.id].role && (!appellantSelection || s.members[p.id].role !== appealRole(p, appellantSelection))
+        );
         const showParticipantChecks = sLevel !== '1심' || stages.length > 1 || parties.length > 2;
         const assignedFeePartyIds = new Set(
           s.costs
@@ -1766,6 +1895,27 @@ export default function PartyForm() {
           applicantPeople.length > 0 && applicantPeople.every((p) => assignedFeePartyIds.has(p.id));
         const allOpponentsFeeAssigned =
           opponentPeople.length > 0 && opponentPeople.every((p) => assignedFeePartyIds.has(p.id));
+
+        const changeMainPlaintiffSide = (target: string) => {
+          if (target === '신청인측' || target === '피신청인측') {
+            patchStage(s.id, {
+              mainValueTarget: target,
+              members: sLevel === '항소심'
+                ? Object.fromEntries(Object.entries(s.members).map(([id, value]) => [id, { ...value, counterRole: '' }]))
+                : applyMainPartyDefaults(s, sLevel, target),
+              partialCounter: s.partialCounter && s.mainValueTarget !== target
+                ? { counterPlaintiffIds: [], counterDefendantIds: [] } : s.partialCounter,
+            });
+          } else {
+            patchStage(s.id, {
+              mainValueTarget: undefined,
+              ...(s.counter ? { useIndividualValues: false, useCounterIndividualValues: false } : {}),
+              members: Object.fromEntries(Object.entries(s.members).map(([id, value]) =>
+                [id, { ...value, ...(sLevel === '1심' ? { role: '' } : {}), counterRole: '' }])),
+              partialCounter: s.partialCounter ? { counterPlaintiffIds: [], counterDefendantIds: [] } : undefined,
+            });
+          }
+        };
 
         return (
           <Section id={'cost-stage-' + s.id} key={s.id} title={sLevel + ' · 참여자와 비용'} open>
@@ -1780,25 +1930,14 @@ export default function PartyForm() {
                   change={(number) => patchStage(s.id, { number })}
                 />
               </div>
-              {s.counter && (
+              {s.counter && sLevel !== '1심' && (
                 <div className="min-w-[180px] flex-1 sm:max-w-xs">
                   <Pick
                     label="본소 원고 측"
                     value={s.mainValueTarget || ''}
                     options={['신청인측', '피신청인측']}
                     names={valueTargetLabels}
-                    change={(target) => {
-                      if (target === '신청인측' || target === '피신청인측') {
-                        patchStage(s.id, { mainValueTarget: target,
-                          members: Object.fromEntries(Object.entries(s.members).map(([id, value]) => [id, { ...value, counterRole: '' }])),
-                          partialCounter: s.partialCounter && s.mainValueTarget !== target
-                            ? { counterPlaintiffIds: [], counterDefendantIds: [] } : s.partialCounter });
-                      } else {
-                        patchStage(s.id, { mainValueTarget: undefined, useIndividualValues: false, useCounterIndividualValues: false,
-                          members: Object.fromEntries(Object.entries(s.members).map(([id, value]) => [id, { ...value, counterRole: '' }])),
-                          partialCounter: s.partialCounter ? { counterPlaintiffIds: [], counterDefendantIds: [] } : undefined });
-                      }
-                    }}
+                    change={changeMainPlaintiffSide}
                   />
                 </div>
               )}
@@ -1810,6 +1949,38 @@ export default function PartyForm() {
                   change={(value) => patchStage(s.id, { value })}
                 />
               </div>
+              {sLevel === '항소심' && (
+                <div className="min-w-[180px] flex-1 sm:max-w-xs">
+                  <Pick
+                    label="항소인 선택"
+                    value={appellantSelection || ''}
+                    options={['신청인측', '피신청인측', '양측']}
+                    names={{ 신청인측: '신청인', 피신청인측: '피신청인', 양측: '양측' }}
+                    change={(target) => {
+                      const selection = target === '신청인측' || target === '피신청인측' || target === '양측'
+                        ? target : undefined;
+                      patchStage(s.id, {
+                        appellantSelection: selection,
+                        members: Object.fromEntries(Object.entries(s.members).map(([id, value]) => {
+                          const party = parties.find((candidate) => candidate.id === id);
+                          return [id, { ...value, role: selection && party ? appealRole(party, selection) : '' }];
+                        })),
+                      });
+                    }}
+                  />
+                </div>
+              )}
+              {sLevel === '1심' && (
+                <div className="min-w-[180px] flex-1 sm:max-w-xs">
+                  <Pick
+                    label="1심 원고 선택"
+                    value={s.mainValueTarget || inferFirstStagePlaintiffSide(s, parties) || ''}
+                    options={['신청인측', '피신청인측']}
+                    names={{ 신청인측: '신청인', 피신청인측: '피신청인' }}
+                    change={changeMainPlaintiffSide}
+                  />
+                </div>
+              )}
               <label className={`${stageCheckbox} border-slate-300 bg-white text-slate-700 has-disabled:cursor-not-allowed has-disabled:text-slate-500`}>
                 <input
                   type="checkbox"
@@ -1848,7 +2019,10 @@ export default function PartyForm() {
                     }
                     setNotice('');
                     patchStage(s.id, checked
-                      ? { counter: '반소', counterFeeMode: '합산', mainValueTarget: undefined, useCounterIndividualValues: false }
+                      ? {
+                          counter: '반소', counterFeeMode: '합산', useCounterIndividualValues: false,
+                          ...(sLevel !== '1심' ? { mainValueTarget: undefined } : {}),
+                        }
                       : {
                           counter: '', partialCounter: undefined, useCounterIndividualValues: false, counterFeeMode: undefined,
                           members: Object.fromEntries(Object.entries(s.members).map(([id, value]) => [id, { ...value, counterRole: '' }])),
@@ -2007,17 +2181,62 @@ export default function PartyForm() {
                       ...(s.partialCounter?.counterPlaintiffIds.includes(id) || s.partialCounter?.counterDefendantIds.includes(id) ? ['일부반소 대상'] : []),
                       ...Object.entries(s.members).flatMap(([owner, m]) => Object.hasOwn(m.relationValues || {}, id) || Object.hasOwn(m.counterRelationValues || {}, id) ? [`관계별 소가 (${label(parties.find(p => p.id === owner)!)})`] : []),
                     ];
-                    if (links.length || memberHasEntries(s.members[id])) {
+                    const member = s.members[id];
+                    const hasDetails = sLevel === '항소심'
+                      ? Boolean(member.value || member.counterValue || member.relationValues || member.counterRelationValues)
+                      : memberHasEntries(member);
+                    if (links.length || hasDetails) {
                       setNotice(links.length ? `${label(removed)}: ${links.join(', ')}의 연결을 먼저 정리하세요.` : `${label(removed)}의 지위·번호·소가 입력을 먼저 정리하세요.`);
                       return;
                     }
                   }
                   setNotice('');
                   patchStage(s.id, {
-                    members: Object.fromEntries(ids.map((id) => [id, s.members[id] || member()])),
+                    members: Object.fromEntries(ids.map((id) => {
+                      if (s.members[id]) return [id, s.members[id]];
+                      const party = parties.find((candidate) => candidate.id === id);
+                      const number = sLevel === '항소심' && party ? partyNumber(party, parties) : '';
+                      const role = sLevel === '항소심' && party && appellantSelection
+                        ? appealRole(party, appellantSelection) : '';
+                      return [id, { ...member(number), role }];
+                    })),
                   });
                 }}
               />
+            )}
+            {sLevel === '항소심' && people.length > 0 && (
+              <details className="rounded-lg border border-slate-200 bg-slate-50/40 px-3.5 py-2.5">
+                <summary className="cursor-pointer text-sm font-semibold text-slate-700">
+                  당사자별 항소심 지위 상세 설정
+                  {hasAppealRoleExceptions && <span className="ml-2 text-amber-700">개별 지위 적용 중</span>}
+                </summary>
+                <p className="mt-2 text-xs text-slate-600">일부 당사자의 지위가 다를 때 개별로 수정하세요.</p>
+                <div className="mt-3 grid gap-3 md:grid-cols-2">
+                  {([
+                    { side: '신청인 측', people: applicantPeople, className: 'border-blue-200 bg-blue-50/50 text-blue-950' },
+                    { side: '피신청인 측', people: opponentPeople, className: 'border-slate-200 bg-white text-slate-900' },
+                  ]).map((group) => (
+                    <div key={group.side} className={`min-w-0 space-y-2 rounded-lg border p-3 ${group.className}`}>
+                      <h4 className="text-sm font-bold">{group.side}</h4>
+                      {group.people.length === 0 && <p className="text-xs text-slate-500">참여 당사자 없음</p>}
+                      {group.people.map((p) => <label key={p.id} className="grid gap-1 text-xs font-medium sm:grid-cols-[minmax(0,1fr)_minmax(130px,1fr)] sm:items-center">
+                        <span className="min-w-0 break-all text-sm text-slate-800">{label(p)}</span>
+                        <select
+                          className={input}
+                          aria-label={label(p) + ' 지위'}
+                          value={s.members[p.id].role}
+                          onChange={(e) => patchStage(s.id, {
+                            members: { ...s.members, [p.id]: { ...s.members[p.id], role: e.target.value } },
+                          })}
+                        >
+                          <option value="">선택</option>
+                          {roleOptionsByLevel.항소심.map((role) => <option key={role} value={role}>{role}</option>)}
+                        </select>
+                      </label>)}
+                    </div>
+                  ))}
+                </div>
+              </details>
             )}
 
             {/* 3-1 & 3-2 통합: 좌측(신청인 측 당사자 + 지출비용) / 우측(피신청인 측 당사자 + 지출비용) */}
@@ -2074,7 +2293,6 @@ export default function PartyForm() {
                     <span className="text-sm font-bold text-slate-900">
                       피신청인 측 지출 비용 ({opponentCosts.length}건)
                     </span>
-                      <p className="text-xs text-slate-500">정산에 반영할 금액을 입력하세요. 판결 주문상 피신청인이 상환받을 비용이 없으면 입력을 생략할 수 있습니다. 그 외 반영할 비용이 없으면 비용 항목에 0원을 입력하세요.</p>
                     <div className="flex flex-wrap gap-1.5">
                       {['변호사보수', '인지대', '송달료', '기타 비용'].map((kind) => (
                         <button

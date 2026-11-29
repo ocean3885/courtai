@@ -11,6 +11,7 @@ const source = ts.transpileModule(fs.readFileSync('src/app/litigation-costs/Part
 let states, cursor;
 const react = {
   useEffect() {},
+  useCallback(callback) { return callback; },
   useState(initial) {
     const i = cursor++;
     if (!(i in states)) states[i] = typeof initial === 'function' ? initial() : initial;
@@ -33,6 +34,101 @@ function expand(node) {
   if (typeof node.type === 'function') return expand(node.type.name === 'Section' ? node.props.children : node.type(node.props));
   return { ...node, props: { ...node.props, children: expand(node.props.children) } };
 }
+
+test('1심 원고 측을 선택하면 양측 지위가 연동되고 번호는 유지된다', () => {
+  for (const counter of [false, true]) {
+    const f = setup(counter);
+    for (const [index, id] of ['a', 'a2', 'b', 'b2'].entries()) {
+      f.current().members[id].role = '';
+      f.current().members[id].number = String(index + 1);
+    }
+    const choosePlaintiffSide = target => {
+      const select = nodes(f.render(), n => n.type === 'select' && n.props['aria-label'] === '1심 원고 선택')[0];
+      assert(select);
+      select.props.onChange({ target: { value: target } });
+    };
+    assert.equal(nodes(f.render(), n => n.type === 'select' && n.props['aria-label']?.endsWith(' 지위')).length, 0);
+    choosePlaintiffSide('신청인측');
+    assert.deepEqual(['a', 'a2', 'b', 'b2'].map(id => f.current().members[id].role), ['원고', '원고', '피고', '피고']);
+    assert.deepEqual(['a', 'a2', 'b', 'b2'].map(id => f.current().members[id].number), ['1', '2', '3', '4']);
+    choosePlaintiffSide('피신청인측');
+    assert.deepEqual(['a', 'a2', 'b', 'b2'].map(id => f.current().members[id].role), ['피고', '피고', '원고', '원고']);
+    assert.equal(f.current().mainValueTarget, '피신청인측');
+
+    const addApplicant = nodes(f.render(), n => n.type === 'button' && text(n) === '+ 신청인 추가')[0];
+    addApplicant.props.onClick();
+    const added = states[3].at(-1);
+    assert.equal(f.current().members[added.id].role, '피고');
+    assert.equal(f.current().members[added.id].number, '3');
+    const numberInput = nodes(f.render(), n => n.type === 'input' && n.props['aria-label'] === '신청인 3 1심 번호')[0];
+    assert(numberInput);
+    numberInput.props.onChange({ target: { value: '7' } });
+    assert.equal(f.current().members[added.id].number, '7');
+    assert.equal(f.current().members[added.id].role, '피고');
+    if (!counter) {
+      const counterCheckbox = nodes(f.render(), n => n.type === 'label' && text(n) === '반소')[0];
+      nodes(counterCheckbox, n => n.type === 'input')[0].props.onChange({ target: { checked: true } });
+      assert.equal(f.current().mainValueTarget, '피신청인측');
+    }
+  }
+});
+test('항소인 측 또는 양측 선택은 참여 당사자 지위의 기본값이며 개별 수정과 독립적이다', () => {
+  const f = setup();
+  const first = f.current();
+  const appeal = {
+    ...first, id: 'appeal', level: '항소심', counter: '', mainValueTarget: undefined,
+    appellantSelection: undefined, value: '', costs: [], rules: [],
+    members: {
+      a: { ...first.members.a, role: '', number: '1' },
+      b: { ...first.members.b, role: '', number: '1' },
+    },
+  };
+  states[4] = [first, appeal];
+  states[5] = '항소심';
+  const current = () => states[4][1];
+  const select = (label, value) => {
+    const field = nodes(f.render(), n => n.type === 'select' && n.props['aria-label'] === label)[0];
+    assert(field, label);
+    field.props.onChange({ target: { value } });
+  };
+
+  select('항소인 선택', '양측');
+  assert.equal(current().appellantSelection, '양측');
+  assert.equal(current().members.a.role, '항소인 겸 피항소인');
+  assert.equal(current().members.b.role, '항소인 겸 피항소인');
+  assert.equal(current().members.a.number, '1');
+  const applicantTable = nodes(f.render(), n => n.type === 'div' && n.props.className === 'min-w-0 space-y-2.5' && text(n).startsWith('신청인 측 당사자'))[0];
+  assert.equal(nodes(applicantTable, n => n.type === 'select' && n.props['aria-label']?.endsWith(' 지위')).length, 0);
+
+  const participants = nodes(f.render(), n => n.type === 'fieldset' && text(n).includes('항소심 참여 당사자'))[0];
+  const addedApplicant = nodes(participants, n => n.type === 'label' && text(n).trim() === '신청인 2 a2')[0];
+  assert(addedApplicant);
+  nodes(addedApplicant, n => n.type === 'input')[0].props.onChange({ target: { checked: true } });
+  assert.equal(current().members.a2.role, '항소인 겸 피항소인');
+  assert.equal(current().members.a2.number, '2');
+  const details = nodes(f.render(), n => n.type === 'details' && text(n).includes('당사자별 항소심 지위 상세 설정'))[0];
+  assert(details);
+  assert.deepEqual(nodes(details, n => n.type === 'h4').map(text), ['신청인 측', '피신청인 측']);
+  assert.equal(nodes(details, n => n.type === 'input').length, 0);
+  const sideCards = nodes(details, n => n.type === 'div' && n.props.className?.includes('min-w-0 space-y-2 rounded-lg border p-3'));
+  assert.deepEqual(sideCards.map(card => nodes(card, n => n.type === 'select').map(n => n.props['aria-label'])), [
+    ['신청인 1 a 지위', '신청인 2 a2 지위'], ['피신청인 1 b 지위'],
+  ]);
+
+  select('신청인 2 a2 지위', '피항소인');
+  assert.equal(current().members.a2.role, '피항소인');
+  assert(text(f.render()).includes('개별 지위 적용 중'));
+  select('항소인 선택', '신청인측');
+  assert.deepEqual(['a', 'a2', 'b'].map(id => current().members[id].role), ['항소인', '항소인', '피항소인']);
+  assert.equal(current().members.a2.number, '2');
+  assert.equal(first.members.a.role, '원고');
+
+  current().counter = '반소';
+  select('본소 원고 측', '피신청인측');
+  assert.equal(current().mainValueTarget, '피신청인측');
+  assert.equal(current().appellantSelection, '신청인측');
+  assert.deepEqual(['a', 'a2', 'b'].map(id => current().members[id].role), ['항소인', '항소인', '피항소인']);
+});
 function nodes(node, predicate) {
   if (!node || typeof node !== 'object') return [];
   if (Array.isArray(node)) return node.flatMap(n => nodes(n, predicate));
@@ -68,6 +164,7 @@ test('반소 없는 1심은 소가 대상 선택 없이 개별소가를 입력�
   f.current().useIndividualValues = false;
   let root = f.render();
   assert(!text(root).includes('본소 원고 측'));
+  assert(text(root).includes('1심 원고 선택'));
   assert.equal(nodes(root, n => n.type === 'input' && n.props.placeholder === '개별 소가 입력').length, 0);
 
   const individualLabel = nodes(root, n => n.type === 'label' && text(n) === '개별소가')[0];
@@ -76,11 +173,11 @@ test('반소 없는 1심은 소가 대상 선택 없이 개별소가를 입력�
   checkbox.props.onChange({ currentTarget: { checked: true } });
   root = f.render();
   assert.equal(nodes(root, n => n.type === 'input' && n.props.placeholder === '개별 소가 입력').length, 4);
-  assert(!text(root).includes('본소 원고 측'));
+  assert(text(root).includes('1심 원고 선택'));
 
   f.current().counter = '반소';
   const counterView = text(f.render());
-  assert(counterView.includes('본소 원고 측'));
+  assert(counterView.includes('1심 원고 선택'));
   assert(counterView.includes('본소 전체 소가 (원)'));
 });
 

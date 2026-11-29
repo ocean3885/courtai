@@ -7,6 +7,7 @@ export type ClaimSplit = '소가 비율' | '균분';
 export type MemberValueType = '개별' | '공통' | '공통2' | '흡수';
 export type Group = '신청인' | '피신청인' | '신청외';
 export type PartySide = '신청인측' | '피신청인측';
+export type AppellantSelection = PartySide | '양측';
 export type Party = { id: string; group: Group; side?: PartySide; name: string };
 export type Member = {
   role: string;
@@ -86,6 +87,7 @@ export type Stage = {
   number: string;
   value: string;
   mainValueTarget?: PartySide;
+  appellantSelection?: AppellantSelection;
   useIndividualValues?: boolean;
   members: Record<string, Member>;
   counter: string;
