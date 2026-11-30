@@ -165,14 +165,14 @@ test('반소 없는 1심은 소가 대상 선택 없이 개별소가를 입력�
   let root = f.render();
   assert(!text(root).includes('본소 원고 측'));
   assert(text(root).includes('1심 원고 선택'));
-  assert.equal(nodes(root, n => n.type === 'input' && n.props.placeholder === '개별 소가 입력').length, 0);
+  assert.equal(nodes(root, n => n.type === 'input' && n.props.placeholder === '안분 기준 소가 입력').length, 0);
 
-  const individualLabel = nodes(root, n => n.type === 'label' && text(n) === '개별소가')[0];
+  const individualLabel = nodes(root, n => n.type === 'label' && text(n) === '당사자별 소가 · 비용 안분용')[0];
   const checkbox = nodes(individualLabel, n => n.type === 'input')[0];
   assert.equal(checkbox.props.disabled, false);
   checkbox.props.onChange({ currentTarget: { checked: true } });
   root = f.render();
-  assert.equal(nodes(root, n => n.type === 'input' && n.props.placeholder === '개별 소가 입력').length, 4);
+  assert.equal(nodes(root, n => n.type === 'input' && n.props.placeholder === '안분 기준 소가 입력').length, 4);
   assert(text(root).includes('1심 원고 선택'));
 
   f.current().counter = '반소';
@@ -216,9 +216,9 @@ test('일부반소를 켰을 때만 반소원고·반소피고 대상을 선택�
   const partialLabel = nodes(root, n => n.type === 'label' && text(n) === '일부반소')[0];
   assert(partialLabel);
   const counterControls = nodes(root, n => n.type === 'div' && n.props.className === 'flex flex-wrap items-end gap-3'
-    && text(n).includes('반소 개별소가') && text(n).includes('일부반소'))[0];
+    && text(n).includes('반소 당사자별 소가 · 비용 안분용') && text(n).includes('일부반소'))[0];
   assert(counterControls);
-  assert(text(counterControls).indexOf('반소 개별소가') < text(counterControls).indexOf('일부반소'));
+  assert(text(counterControls).indexOf('반소 당사자별 소가 · 비용 안분용') < text(counterControls).indexOf('일부반소'));
   assert(!text(root).includes('반소원고(본소 피고 중 선택)'));
   nodes(partialLabel, n => n.type === 'input')[0].props.onChange({ currentTarget: { checked: true } });
   assert.deepEqual(f.current().partialCounter, { counterPlaintiffIds: [], counterDefendantIds: [] });
@@ -277,9 +277,15 @@ test('항소심 본소 원고만·반소 양측 불복분을 입력하면 청구
   states[5] = '항소심';
   const current = () => states[4][1];
   const find = (type, label) => nodes(f.render(), n => n.type === type && n.props['aria-label'] === label)[0];
-  const detail = nodes(f.render(), n => n.type === 'label' && text(n).includes('청구별 항소 범위와 불복분 입력'))[0];
+  const detail = nodes(f.render(), n => n.type === 'label' && text(n).includes('청구별 불복금액으로 항소심 소가 산정'))[0];
   nodes(detail, n => n.type === 'input')[0].props.onChange({ currentTarget: { checked: true } });
   assert(current().appealValues);
+  assert(text(f.render()).includes('당사자별 소가는 여러 당사자 사이의 비용 안분에 사용합니다.'));
+  assert.equal(find('input', '본소 원고 불복금액 (원)').props.disabled, true);
+  assert.equal(find('input', '반소 원고 불복금액 (원)').props.disabled, true);
+  assert.equal(find('input', '본소 항소심 소가 (원)').props.value, '');
+  assert(text(f.render()).includes('본소 항소심 소가: 항소인 선택 전'));
+  assert(text(f.render()).includes('청구별 항소 범위와 불복 금액을 완료하면 보수 한도를 계산합니다.'));
   const selectAppellant = (title, id) => {
     const fieldset = nodes(f.render(), n => n.type === 'fieldset' &&
       text(nodes(n, child => child.type === 'legend')[0]) === title)[0];
@@ -294,11 +300,12 @@ test('항소심 본소 원고만·반소 양측 불복분을 입력하면 청구
     input.props.onChange({ currentTarget: { value, selectionStart: value.length, setSelectionRange() {} } });
   };
   selectAppellant('본소 원고 항소인', 'a');
-  enter('본소 원고 불복분 (원)', '20000000');
+  assert.equal(find('input', '본소 원고 불복금액 (원)').props.disabled, false);
+  enter('본소 원고 불복금액 (원)', '20000000');
   selectAppellant('반소 원고 항소인', 'b');
-  enter('반소 원고 불복분 (원)', '15000000');
+  enter('반소 원고 불복금액 (원)', '15000000');
   selectAppellant('반소 피고 항소인', 'a');
-  enter('반소 피고 불복분 (원)', '10000000');
+  enter('반소 피고 불복금액 (원)', '10000000');
   assert.equal(current().value, '20000000');
   assert.equal(current().counterValue, '25000000');
   assert.deepEqual(['a', 'b'].map(id => current().members[id].role), ['항소인 겸 피항소인', '항소인 겸 피항소인']);
@@ -306,7 +313,7 @@ test('항소심 본소 원고만·반소 양측 불복분을 입력하면 청구
   assert.equal(find('input', '반소 항소심 소가 (원)').props.readOnly, true);
   assert(text(f.render()).includes('반소 항소심 소가: 25,000,000원'));
   current().rules = [{ id: 'counter-part', claim: '반소', appealPart: '원고', left: ['a'], right: ['b'], mode: '2측 전부 부담', scope: '항소심 비용' }];
-  nodes(nodes(f.render(), n => n.type === 'label' && text(n).includes('청구별 항소 범위와 불복분 입력'))[0],
+  nodes(nodes(f.render(), n => n.type === 'label' && text(n).includes('청구별 불복금액으로 항소심 소가 산정'))[0],
     n => n.type === 'input')[0].props.onChange({ currentTarget: { checked: false } });
   assert(current().appealValues, '불복 부분별 주문이 남아 있으면 상세 입력을 해제하지 않는다');
 });

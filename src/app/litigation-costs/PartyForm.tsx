@@ -154,6 +154,7 @@ function Field({
   numeric = false,
   claimValue = false,
   compact = false,
+  disabled = false,
 }: {
   label: string;
   value: string;
@@ -161,20 +162,22 @@ function Field({
   numeric?: boolean;
   claimValue?: boolean;
   compact?: boolean;
+  disabled?: boolean;
 }) {
   const isNumeric = numeric || claimValue;
   const parsed = isNumeric && value !== '' ? natural(value) : null;
-  const invalid = !!change && isNumeric && value !== '' && parsed === null;
+  const invalid = !disabled && !!change && isNumeric && value !== '' && parsed === null;
   const fieldInput = compact ? input.replace('h-11', 'h-9').replace('py-2', 'py-1') : input;
   return (
     <label className={`block min-w-0 font-medium text-slate-800 ${compact ? 'text-xs' : 'text-sm'}`}>
       <span>{label}</span>
       <input
-        className={isNumeric ? `${fieldInput} text-right tabular-nums read-only:bg-slate-50` : fieldInput}
+        className={isNumeric ? `${fieldInput} text-right tabular-nums read-only:bg-slate-50 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500` : fieldInput}
         value={isNumeric ? formatAmountInput(value) : value}
         aria-label={label}
         inputMode={isNumeric ? 'numeric' : 'text'}
         aria-invalid={invalid}
+        disabled={disabled}
         readOnly={!change}
         onChange={change && ((e) => {
           if (isNumeric) {
@@ -746,7 +749,8 @@ export default function PartyForm() {
         : sLevel !== '1심';
     const hasCounterValue = Boolean(s.counter && s.mainValueTarget && !hasMainValue);
     const hasClaimValue = hasMainValue || hasCounterValue;
-    const claimName = hasCounterValue ? '반소 소가' : '소가';
+    const claimName = hasCounterValue ? '반소 당사자별 소가 · 비용 안분용'
+      : s.counter ? '본소 당사자별 소가 · 비용 안분용' : '당사자별 소가 · 비용 안분용';
     const relationKey = hasCounterValue ? 'counterValueRelation' : isAppSide ? 'applicantValueRelation' : 'opponentValueRelation';
     const currentRelation = s[relationKey] ?? (hasCounterValue ? s.counterValueMode : isAppSide ? s.applicantValueMode : s.opponentValueMode) ?? s.valueMode ?? '합산';
     const bundleKey = hasCounterValue ? 'counterValues' : 'mainValues';
@@ -820,7 +824,7 @@ export default function PartyForm() {
         </div>
 
         {individualValuesEnabled && sidePeople.length > 1 && <p className="text-xs text-slate-500">
-          합산·흡수·기타는 개별·관계별 소가와 전체 소가의 관계를 기록합니다.
+          합산·흡수·기타는 당사자별·관계별 소가와 전체 소가의 관계를 기록합니다.
         </p>}
         {sidePeople.length === 0 ? (
           <p className={small}>참여 중인 {isAppSide ? '신청인' : '피신청인'}이 없습니다.</p>
@@ -897,7 +901,7 @@ export default function PartyForm() {
                         <input
                           aria-label={label(p) + ` ${claimName} (원)`}
                           inputMode="numeric"
-                          placeholder="개별 소가 입력"
+                          placeholder="안분 기준 소가 입력"
                           disabled={!individualValuesEnabled}
                           aria-invalid={individualValuesEnabled && value !== '' && natural(value) === null}
                           className={`${compactControl} text-right tabular-nums disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500`}
@@ -1156,7 +1160,7 @@ export default function PartyForm() {
                   return who + ' · ' + (weights[i] === null ? '기준 확인 필요' : won(weights[i]!));
                 }).join(' / ')}
                 {weights.some((w) => w === null) &&
-                  ' · 안분 대상의 공통소가를 입력하거나 해당 청구의 개별소가 항목을 체크하세요.'}
+                  ' · 안분 대상의 공통소가를 입력하거나 해당 청구의 당사자별 소가(비용 안분용)를 선택하세요.'}
                 {weights.every(w=>w !== null) && !sum && ' · 기준 소가 합계 확인 필요'}
               </p>
             )}
@@ -1941,9 +1945,13 @@ export default function PartyForm() {
         const isVisible = showAllStages || stages.length === 1 || currentActiveLevel === sLevel;
         if (!isVisible) return null;
 
-        const displayedValue = s.appealValues ? stageEffectiveValue(s)?.toString() || '' : s.value;
+        const hasDetailedAppeal = Boolean(s.appealValues && [s.appealValues.main, s.appealValues.counter]
+          .some(claim => claim && (claim.plaintiff.partyIds.length || claim.defendant.partyIds.length)));
+        const displayedValue = s.appealValues
+          ? hasDetailedAppeal ? stageEffectiveValue(s)?.toString() || '' : '' : s.value;
         const useCalculatedCounterValue = s.useCounterIndividualValues === true;
-        const displayedCounterValue = s.appealValues ? counterEffectiveValue(s)?.toString() || '' : s.counterValue;
+        const displayedCounterValue = s.appealValues
+          ? hasDetailedAppeal ? counterEffectiveValue(s)?.toString() || '' : '' : s.counterValue;
         const canEditMainIndividualValues = !s.counter || sLevel !== '1심' || Boolean(s.mainValueTarget);
         const counterTarget = s.mainValueTarget === '신청인측' ? '피신청인측' : '신청인측';
         const people = parties.filter((p) => s.members[p.id]);
@@ -2068,7 +2076,7 @@ export default function PartyForm() {
                   disabled={!canEditMainIndividualValues}
                   onChange={(e) => patchStage(s.id, { useIndividualValues: e.currentTarget.checked })}
                 />
-                개별소가
+                당사자별 소가 · 비용 안분용
               </label>
               <label
                 className={`${stageCheckbox} transition-colors ${
@@ -2112,6 +2120,9 @@ export default function PartyForm() {
                 반소
               </label>
             </div>
+            {sLevel === '항소심' && s.appealValues && <p className="text-xs text-slate-600">
+              당사자별 소가는 여러 당사자 사이의 비용 안분에 사용합니다. 청구별 불복금액과 항소심 소가에는 더하지 않습니다.
+            </p>}
             {sLevel === '항소심' && <div className="space-y-3 rounded-lg border border-blue-200 bg-blue-50/40 p-3">
               <label className="inline-flex items-center gap-2 text-sm font-semibold text-blue-950">
                 <input type="checkbox" className="h-4 w-4 accent-blue-700" checked={Boolean(s.appealValues)}
@@ -2134,11 +2145,15 @@ export default function PartyForm() {
                         costs: s.costs.map(cost => ({ ...cost, appealPart: undefined, appealSplit: undefined })) });
                     }
                   }} />
-                청구별 항소 범위와 불복분 입력
+                청구별 불복금액으로 항소심 소가 산정
               </label>
               {s.appealValues && <>
-                <p className="text-xs text-slate-700">각 청구의 항소인과 불복 금액을 입력하세요. 선택한 불복분의 합계가 해당 청구의 항소심 소가로 계산됩니다.</p>
+                <p className="text-xs text-slate-700">먼저 항소인을 선택하고 불복 금액을 입력하세요. 선택한 불복분의 합계가 해당 청구의 항소심 소가로 계산됩니다.</p>
+                {s.mainValueTarget && <p className="text-xs font-medium text-blue-950">
+                  본소 원고: {valueTargetLabels[s.mainValueTarget]} · 반소 원고: {valueTargetLabels[counterTarget]}
+                </p>}
                 {!s.mainValueTarget && <p role="alert" className="text-xs text-red-700">본소 원고 측을 먼저 선택하세요.</p>}
+                <div className="grid gap-3 xl:grid-cols-2">
                 {(['본소', ...(s.counter ? ['반소'] : [])] as const).map(claimName => {
                   const key = claimName === '본소' ? 'main' : 'counter';
                   const claim = s.appealValues![key];
@@ -2146,6 +2161,7 @@ export default function PartyForm() {
                   const plaintiffIsApplicant = claimName === '본소'
                     ? s.mainValueTarget === '신청인측' : s.mainValueTarget === '피신청인측';
                   const total = appealClaimValue(claim);
+                  const hasClaimAppellant = Boolean(claim.plaintiff.partyIds.length || claim.defendant.partyIds.length);
                   return <fieldset key={claimName} className="space-y-3 rounded-md border border-blue-200 bg-white p-3">
                     <legend className="px-1 text-sm font-bold text-slate-900">{claimName} 항소 범위</legend>
                     {(['원고', '피고'] as const).map(role => {
@@ -2158,19 +2174,24 @@ export default function PartyForm() {
                       });
                       return <div key={role} className="grid gap-2 border-t border-slate-100 pt-2 sm:grid-cols-[minmax(0,1fr)_220px]">
                         <Checks title={`${claimName} ${role} 항소인`} choices={choices.map(p => ({ id: p.id, label: label(p) }))}
-                          selected={part.partyIds} change={partyIds => changePart({ partyIds })} />
-                        <Field claimValue label={`${claimName} ${role} 불복분 (원)`} value={part.amount}
-                          change={amount => changePart({ amount })} />
+                          selected={part.partyIds} change={partyIds => changePart({ partyIds, ...(!partyIds.length ? { amount: '' } : {}) })} />
+                        <Field claimValue label={`${claimName} ${role} 불복금액 (원)`} value={part.amount}
+                          change={amount => changePart({ amount })} disabled={!part.partyIds.length} />
+                        {!!part.partyIds.length && !part.amount && <p className="text-xs text-amber-800 sm:col-start-2">불복 금액을 입력하세요.</p>}
                       </div>;
                     })}
-                    <p className="text-sm font-semibold text-blue-950" role="status">{claimName} 항소심 소가: {total === null ? '입력 확인 필요' : won(total)}</p>
+                    <p className="text-sm font-semibold text-blue-950" role="status">{claimName} 항소심 소가: {
+                      !hasClaimAppellant ? hasDetailedAppeal ? '항소 없음 · 0원' : '항소인 선택 전'
+                        : total === null ? '불복 금액 확인 필요' : won(total)}
+                    </p>
                   </fieldset>;
                 })}
+                </div>
                 {appealValueIssues(s, parties).map(issue => <p key={issue} role="alert" className="text-xs text-red-700">{issue}</p>)}
               </>}
             </div>}
             {!s.counter && !s.appealValues && (
-              <p className="text-xs text-slate-600">전체 소가는 직접 입력하며 개별소가와 별도로 유지합니다. 양측 변호사보수 한도는 위 심급 소가로 계산합니다. 개별소가는 비용 안분에 사용하고, 합산·흡수·기타는 전체 소가와의 관계만 기록합니다.</p>
+              <p className="text-xs text-slate-600">전체 소가는 직접 입력하며 당사자별 소가와 별도로 유지합니다. 양측 변호사보수 한도는 심급 전체 소가로 계산합니다. 당사자별 소가는 비용 안분에 사용하고, 합산·흡수·기타는 전체 소가와의 관계만 기록합니다.</p>
             )}
             {s.counter && (
               <div className="space-y-3 rounded-lg border border-blue-200 bg-blue-50/40 p-3">
@@ -2202,7 +2223,7 @@ export default function PartyForm() {
                       disabled={!s.mainValueTarget}
                       onChange={(e) => patchStage(s.id, { useCounterIndividualValues: e.currentTarget.checked })}
                     />
-                    반소 개별소가
+                    반소 당사자별 소가 · 비용 안분용
                   </label>
                   {(people.length > 2 || s.partialCounter) && (
                     <label className={`${stageCheckbox} border-slate-300 bg-white text-slate-700`}>
@@ -2262,6 +2283,8 @@ export default function PartyForm() {
                   </div>
                   <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-800" role="status" aria-live="polite" aria-atomic="true">
                     {(() => {
+                      if (s.appealValues && appealValueIssues(s, parties).length)
+                        return <p className="text-slate-600">청구별 항소 범위와 불복 금액을 완료하면 보수 한도를 계산합니다.</p>;
                       const main = stageEffectiveValue(s), counter = counterEffectiveValue(s);
                       const issues = [
                         main === null ? (s.value ? '본소 소가를 올바른 금액으로 입력하세요.' : '본소 소가를 입력하세요.') : '',
@@ -2293,7 +2316,7 @@ export default function PartyForm() {
                       );
                     })()}
                   </div>
-                  <p className="text-xs leading-relaxed text-slate-500">인지대 입력액과 개별소가·전체 소가와의 관계 표시는 바뀌지 않습니다.</p>
+                  <p className="text-xs leading-relaxed text-slate-500">인지대 입력액과 당사자별 소가·전체 소가의 구분은 바뀌지 않습니다.</p>
                 </fieldset>
               </div>
             )}

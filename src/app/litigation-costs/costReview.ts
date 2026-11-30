@@ -239,7 +239,7 @@ function weights(ids: string[], method: string, s: Stage, parties: Party[]) {
     const party = parties.find((p) => p.id === id);
     const value = party ? allocationMemberValue(s, party) : null;
     if (value !== null) return value;
-    throw Error('안분 대상의 공통소가를 입력하거나, 해당 청구의 개별소가 항목을 체크하고 개별 소가를 입력하세요.');
+    throw Error('안분 대상의 공통소가를 입력하거나, 해당 청구의 당사자별 소가(비용 안분용)를 선택하고 금액을 입력하세요.');
   });
   const sum = values.reduce((a, b) => a + b, zero);
   if (!sum) throw Error('대상 당사자의 소가 합계가 0원입니다.');

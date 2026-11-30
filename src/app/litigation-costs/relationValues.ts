@@ -5,11 +5,11 @@ export function relationOpponents(stage: Stage, party: Party, parties: Party[]):
 }
 
 export function relationValueIssue(values: Record<string, string>, opponentIds: string[], total: string): string {
-  if (!/^\d{1,16}$/.test(total)) return '개별소가를 먼저 입력하세요.';
+  if (!/^\d{1,16}$/.test(total)) return '비용 안분용 당사자별 소가를 먼저 입력하세요.';
   if (opponentIds.some(id => !/^\d{1,16}$/.test(values[id] ?? '')))
     return '상대방별 소가를 모두 입력하세요. 해당 금액이 없으면 0원을 입력하세요.';
   const sum = opponentIds.reduce((sum, id) => sum + BigInt(values[id]), BigInt(0));
-  if (sum !== BigInt(total)) return '관계별 소가 합계가 해당 당사자의 개별소가와 같아야 합니다.';
+  if (sum !== BigInt(total)) return '관계별 소가 합계가 해당 당사자의 비용 안분용 소가와 같아야 합니다.';
   return '';
 }
 

@@ -75,7 +75,7 @@ test('개별 소가가 꺼져 있어도 공통소가는 안분에 사용하고 �
   assert.deepEqual(reviewCosts([first], people).lines.map((line) => money(line.amount)), ['300원', '300원']);
 
   first.mainValues[0].ids = ['b'];
-  assert.match(reviewCosts([first], people).errors[0], /개별소가 항목/);
+  assert.match(reviewCosts([first], people).errors[0], /당사자별 소가\(비용 안분용\)/);
 
   first.useIndividualValues = true;
   assert.deepEqual(reviewCosts([first], people).lines.map((line) => money(line.amount)), ['360원', '240원']);
