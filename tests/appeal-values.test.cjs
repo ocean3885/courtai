@@ -1,0 +1,148 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const load = require('./load-ts.cjs')();
+const { appealValueIssues } = load('src/app/litigation-costs/appealValues.ts');
+const { reviewCosts, stageEffectiveValue, counterEffectiveValue, resolveFeeBasisValue, inferredCostClaim, money } = load('src/app/litigation-costs/costReview.ts');
+const { calculateLitigationCosts, describeOrder } = load('src/app/litigation-costs/litigationCalculation.ts');
+const { validateLitigationCostCaseData } = load('src/lib/litigation-cost-validation.ts');
+const { conflictingOrderPairs, summarizeOrders } = load('src/app/litigation-costs/burdenOrders.ts');
+const { reviewAutomaticApplicationCosts } = load('src/app/litigation-costs/applicationCosts.ts');
+
+const parties = [{ id: 'a', group: '신청인', name: '본소 원고' }, { id: 'b', group: '피신청인', name: '본소 피고' }];
+const cost = (id, payer, kind, paid, extra = {}) => ({ id, payer, kind, paid: String(paid), refund: '0', shared: false, ids: [payer], ...extra });
+const rule = (id, claim, mode, extra = {}) => ({ id, claim, mode, left: ['a'], right: ['b'], scope: '항소심 비용', n: '1', d: '2', leftMethod: '균분', rightMethod: '균분', ...extra });
+function appeal() {
+  return {
+    id: 'appeal', level: '항소심', number: '', value: '99999999', counter: '반소', counterValue: '88888888',
+    mainValueTarget: '신청인측', counterFeeMode: '합산', members: { a: { role: '항소인 겸 피항소인' }, b: { role: '항소인 겸 피항소인' } },
+    appealValues: {
+      main: { plaintiff: { partyIds: ['a'], amount: '20000000' }, defendant: { partyIds: [], amount: '' } },
+      counter: { plaintiff: { partyIds: ['b'], amount: '15000000' }, defendant: { partyIds: ['a'], amount: '10000000' } },
+    },
+    costs: [], rules: [],
+  };
+}
+
+test('본소 원고만, 반소 양측 항소: 항소심 소가·보수 한도 기준·저장 형식에 같은 합계 사용', () => {
+  const s = appeal();
+  assert.deepEqual(appealValueIssues(s, parties), []);
+  assert.equal(stageEffectiveValue(s), 20000000n);
+  assert.equal(counterEffectiveValue(s), 25000000n);
+  assert.equal(resolveFeeBasisValue(cost('fee', 'a', '변호사보수', 10000000), s), 45000000n);
+  assert.equal(resolveFeeBasisValue(cost('counter-fee', 'b', '변호사보수', 10000000, { claim: '반소' }), s), 25000000n);
+  assert.equal(resolveFeeBasisValue(cost('counter-plaintiff-fee', 'b', '변호사보수', 10000000,
+    { claim: '반소', appealPart: '원고' }), s), 15000000n);
+  assert.equal(resolveFeeBasisValue(cost('main-and-counter-plaintiff-fee', 'a', '변호사보수', 10000000,
+    { claim: '공통', appealPart: '원고' }), s), 35000000n);
+  s.costs = [cost('fee', 'a', '변호사보수', 10000000)];
+  s.rules = [rule('main', '본소', '2측 전부 부담'), rule('counter', '반소', '2측 전부 부담')];
+  const result = calculateLitigationCosts(parties, [s], []);
+  assert.deepEqual(result.errors, []);
+  assert.equal(result.stageResults[0].mainValue, 20000000n);
+  assert.equal(result.stageResults[0].counterValue, 25000000n);
+  assert.equal(result.stageResults[0].value, 45000000n);
+  const data = { court: '', caseNumber: '', applicationDate: '', parties, stages: [s], applicationCosts: [] };
+  assert.equal(validateLitigationCostCaseData(JSON.parse(JSON.stringify(data))), true);
+});
+
+test('반소 불복 부분마다 다른 주문을 적용하고 공통비용은 입력한 소가 비율로 배분', () => {
+  const s = appeal();
+  s.costs = [cost('delivery', 'a', '송달료', 100, { claim: '반소', appealSplit: '소가 비율' })];
+  s.rules = [
+    rule('main', '본소', '각자 부담'),
+    rule('plaintiff', '반소', '2측 전부 부담', { appealPart: '원고' }),
+    rule('defendant', '반소', '1측 전부 부담', { appealPart: '피고' }),
+  ];
+  assert.deepEqual(conflictingOrderPairs(s, s.rules[1]), []);
+  assert.deepEqual(conflictingOrderPairs(s, s.rules[2]), []);
+  const summary = summarizeOrders([s], parties);
+  assert.deepEqual(summary.issues, []);
+  assert.deepEqual(summary.rows.filter(row => row.claim === '반소').map(row => row.appealPart), ['원고', '피고']);
+  assert.match(describeOrder(s.rules[1], parties, party => party.name), /반소 · 원고 불복분/);
+  const result = reviewCosts([s], parties);
+  assert.deepEqual(result.errors, []);
+  assert.deepEqual(result.lines.filter(line => line.amount.n > 0n).map(line => [line.kind, money(line.amount)]),
+    [['송달료 · 반소 원고 불복분', '60원']]);
+  delete s.costs[0].appealSplit;
+  assert.match(reviewCosts([s], parties).errors.join(' '), /공통비용 배분 기준/);
+  s.costs[0].appealPart = '피고';
+  assert.equal(reviewCosts([s], parties).lines.every(line => line.amount.n === 0n), true);
+});
+
+test('불복분 누락·비참여자·잘못된 원고 측은 계산 결과와 인쇄를 위한 오류로 남긴다', () => {
+  const s = appeal();
+  s.appealValues.counter.plaintiff.amount = '';
+  s.appealValues.main.plaintiff.partyIds = ['b'];
+  s.costs = [cost('fee', 'a', '변호사보수', 10000000)];
+  s.rules = [rule('all', '본소와 반소', '2측 전부 부담')];
+  assert.match(appealValueIssues(s, parties).join(' '), /본소 원고 항소인의 참여·지위/);
+  assert.match(appealValueIssues(s, parties).join(' '), /반소 원고 불복 금액/);
+  assert(reviewCosts([s], parties).errors.length > 0);
+  const data = { court: '', caseNumber: '', applicationDate: '', parties, stages: [s], applicationCosts: [] };
+  assert.equal(validateLitigationCostCaseData(data), true, '작성 중 자료는 저장할 수 있다');
+  s.appealValues.counter.defendant.amount = '10원';
+  assert.equal(validateLitigationCostCaseData(data), false, '숫자가 아닌 금액은 저장하지 않는다');
+  delete s.appealValues;
+  s.rules[0].claim = '반소';
+  s.rules[0].appealPart = '원고';
+  assert.match(reviewCosts([s], parties).errors.join(' '), /불복 부분별 부담 주문/);
+});
+
+test('본소와 반소에 모두 항소한 당사자의 인지대는 청구를 직접 선택해야 한다', () => {
+  const s = appeal();
+  const stamp = cost('stamp', 'a', '인지대', 100);
+  s.costs = [stamp];
+  s.rules = [rule('all', '본소와 반소', '2측 전부 부담')];
+  assert.equal(inferredCostClaim(stamp, s, parties), undefined);
+  assert.match(reviewCosts([s], parties).errors.join(' '), /비용 발생 범위를 직접 선택/);
+  stamp.claim = '반소';
+  assert.equal(inferredCostClaim(stamp, s, parties), '반소');
+  assert.deepEqual(reviewCosts([s], parties).errors, []);
+  const counterPlaintiffStamp = cost('other', 'b', '인지대', 100);
+  assert.equal(inferredCostClaim(counterPlaintiffStamp, s, parties), '반소');
+});
+
+test('항소심 반소 부분별 소송총비용 주문은 1심 비용에도 입력한 배분 기준으로 적용된다', () => {
+  const first = { id: 'first', level: '1심', number: '', value: '100000000', counter: '반소', counterValue: '50000000',
+    mainValueTarget: '신청인측', counterFeeMode: '합산', members: { a: {}, b: {} },
+    costs: [cost('first-delivery', 'a', '송달료', 100, { claim: '반소', appealSplit: '소가 비율' })],
+    rules: [rule('first-counter', '반소', '2측 전부 부담', { scope: '1심 비용' })] };
+  const second = appeal();
+  second.rules = [
+    rule('counter-plaintiff', '반소', '2측 전부 부담', { appealPart: '원고', scope: '소송총비용' }),
+    rule('counter-defendant', '반소', '1측 전부 부담', { appealPart: '피고', scope: '소송총비용' }),
+  ];
+  const result = reviewCosts([first, second], parties);
+  assert.deepEqual(result.errors, []);
+  assert.deepEqual(result.lines.filter(line => line.amount.n > 0n).map(line => [line.order, money(line.amount)]),
+    [['항소심 · 소송총비용 · 반소 원고 불복분', '60원']]);
+});
+
+test('반소 불복 부분별 주문이 다르면 신청비용 자동 적용을 막고 직접 부담률을 계산한다', () => {
+  const s = appeal();
+  s.rules = [rule('main', '본소', '2측 전부 부담'),
+    rule('plaintiff', '반소', '2측 전부 부담', { appealPart: '원고' }),
+    rule('defendant', '반소', '1측 전부 부담', { appealPart: '피고' })];
+  const application = cost('application', 'a', '송달료', 100, {
+    application: { opponentIds: ['b'], rates: { a: { b: { n: '1', d: '2' } } } },
+  });
+  assert.match(reviewAutomaticApplicationCosts([application], parties, [s]).errors.join(' '), /부담률을 직접 입력/);
+  application.application.useManualAllocation = true;
+  const manual = reviewAutomaticApplicationCosts([application], parties, [s]);
+  assert.deepEqual(manual.errors, []);
+  assert.equal(money(manual.lines[0].amount), '50원');
+  assert.equal(calculateLitigationCosts(parties, [s], [application]).applicationTotal, 100n);
+  s.rules[2].mode = '2측 전부 부담';
+  application.application.useManualAllocation = false;
+  const sameRate = reviewAutomaticApplicationCosts([application], parties, [s]);
+  assert.deepEqual(sameRate.errors, []);
+  assert.equal(money(sameRate.lines[0].amount), '100원');
+  application.application.useManualAllocation = true;
+  const mixed = reviewAutomaticApplicationCosts([application, cost('automatic', 'a', '인지대', 100)], parties, [s]);
+  assert.deepEqual(mixed.errors, []);
+  assert.deepEqual(mixed.lines.map(line => money(line.amount)), ['100원', '50원']);
+  const data = { court: '', caseNumber: '', applicationDate: '', parties, stages: [s], applicationCosts: [application] };
+  assert.equal(validateLitigationCostCaseData(data), true);
+  application.application.useManualAllocation = 'yes';
+  assert.equal(validateLitigationCostCaseData(data), false);
+});

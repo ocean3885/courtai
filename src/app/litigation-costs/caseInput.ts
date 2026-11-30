@@ -8,6 +8,10 @@ export type MemberValueType = '개별' | '공통' | '공통2' | '흡수';
 export type Group = '신청인' | '피신청인' | '신청외';
 export type PartySide = '신청인측' | '피신청인측';
 export type AppellantSelection = PartySide | '양측';
+export type AppealRole = '원고' | '피고';
+export type AppealPortion = { partyIds: string[]; amount: string };
+export type AppealClaimValues = { plaintiff: AppealPortion; defendant: AppealPortion };
+export type AppealValues = { main: AppealClaimValues; counter?: AppealClaimValues };
 export type Party = { id: string; group: Group; side?: PartySide; name: string };
 export type Member = {
   role: string;
@@ -26,6 +30,7 @@ export type DeliveryDetail = {
 };
 export type Cost = {
   application?: {
+    useManualAllocation?: boolean;
     useCommon?: boolean;
     ownerWeights?: Record<string, string>;
     opponentIds: string[];
@@ -42,6 +47,8 @@ export type Cost = {
   recognized?: string;
   ruleId?: string;
   claim?: CostClaim;
+  appealPart?: AppealRole | '공통';
+  appealSplit?: ClaimSplit;
   claimSplit?: ClaimSplit;
   mainRuleId?: string;
   counterRuleId?: string;
@@ -68,6 +75,7 @@ export type Rule = {
   d: string;
   scope: string;
   claim: string;
+  appealPart?: AppealRole;
   leftMethod: string;
   rightMethod: string;
 };
@@ -88,6 +96,8 @@ export type Stage = {
   value: string;
   mainValueTarget?: PartySide;
   appellantSelection?: AppellantSelection;
+  appealValues?: AppealValues;
+  appealManualValues?: { value: string; counterValue: string };
   useIndividualValues?: boolean;
   members: Record<string, Member>;
   counter: string;

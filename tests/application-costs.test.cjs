@@ -147,22 +147,22 @@ test('화면은 입력한 판결 주문을 자동 사용하고 주문이 사라�
   assert(renderReview({ costs: [c], policy }).includes('1,000원'));
   const html = renderReview({ costs: [c], policy, mainRules: false });
   assert(html.includes('신청비용 입력 확인'));
-  assert(!html.includes('aria-label="지급"'));
+  assert(!html.includes('aria-label="상환액 산식"'));
 });
 
 test('화면은 최종 지급액에서만 절사하고 미확인 상태에는 합계 차단', () => {
   const c = cost('1'); c.application.rates.a.b = { n: '1', d: '2' };
   const markup = renderReview({ costs: [c], mainPaid: '105' });
-  assert(markup.includes('aria-label="지급"'));
+  assert(markup.includes('aria-label="상환액 산식"'));
   assert(markup.includes('106원')); // 본안105원 + 판결 주문상 전액 부담인 신청비용1원
   assert(markup.includes('최종 지급액에서만 1원 미만 버림'));
   assert(!markup.includes('전액 산입 가정'));
-  assert(renderReview({ respondentPaid: null }).includes('aria-label="지급"'));
+  assert(renderReview({ respondentPaid: null }).includes('aria-label="상환액 산식"'));
   assert(renderReview({ respondentPaid: null }).includes('판결 주문상 상환 없음'));
   c.paid = '';
   for (const props of [{ costs: [c] }, { mainRules: false }, { mainPaid: null }]) {
     const html = renderReview(props);
     assert(!html.includes('본안 차액 + 신청비용 부담액 합계'));
-    assert(!html.includes('aria-label="지급"'));
+    assert(!html.includes('aria-label="상환액 산식"'));
   }
 });

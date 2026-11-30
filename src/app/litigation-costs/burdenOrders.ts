@@ -1,5 +1,6 @@
-import { isApplicantSideParty, stageLevel, type Party, type Rule, type Stage } from './caseInput';
+import { isApplicantSideParty, stageLevel, type AppealRole, type Party, type Rule, type Stage } from './caseInput';
 import { resolveRuleRoutes } from './costReview';
+import { appealPortionValue } from './appealValues';
 
 export function suggestedOrder(stage: Stage, parties: Party[], index: number, id: string): Rule {
   const people = parties.filter(p => stage.members[p.id]);
@@ -26,7 +27,8 @@ export function patchOrder(stage: Stage, rule: Rule, patch: Partial<Rule>): Rule
 export function conflictingOrderPairs(stage: Stage, rule: Rule): string[] {
   const overlaps = (other: Rule) => !(
     (rule.claim === '본소' && other.claim === '반소') ||
-    (rule.claim === '반소' && other.claim === '본소')
+    (rule.claim === '반소' && other.claim === '본소') ||
+    (rule.claim === '반소' && other.claim === '반소' && rule.appealPart && other.appealPart && rule.appealPart !== other.appealPart)
   );
   return rule.left.flatMap(left => rule.right.filter(right => stage.rules.some(other =>
     other.id !== rule.id && overlaps(other) && other.left.includes(left) && other.right.includes(right),
@@ -54,6 +56,10 @@ export function orderDescription(rule: Rule): string {
 
 export function orderIssues(stage: Stage, rule: Rule, parties: Party[]): string[] {
   const issues: string[] = [];
+  if (rule.appealPart && (stageLevel(stage, 0) !== '항소심' || !stage.counter || rule.claim !== '반소' || !stage.appealValues?.counter))
+    issues.push('반소 불복 부분별 주문은 항소심 반소 불복분 상세 입력과 함께 사용하세요.');
+  if (rule.appealPart && stage.appealValues?.counter && appealPortionValue(stage.appealValues.counter, rule.appealPart) === BigInt(0))
+    issues.push('선택한 반소 불복 부분에 항소인이 없습니다.');
   if (!rule.left.length || !rule.right.length) issues.push('주문을 적용할 양측 당사자를 선택하세요.');
   const ids = [...rule.left, ...rule.right];
   if (new Set(ids).size !== ids.length) issues.push('주문 양측에 같은 당사자가 중복되어 있습니다.');
@@ -76,6 +82,7 @@ export type OrderSummaryRow = {
   source: number;
   rule: Rule;
   claim?: '본소' | '반소';
+  appealPart?: AppealRole;
 };
 
 // Use the calculation engine's routing so the preview and actual calculation agree.
@@ -93,14 +100,24 @@ export function summarizeOrders(stages: Stage[], parties: Party[]) {
       ? ['본소', '반소'] : [undefined];
     for (const owner of owners) {
       for (const claim of claims) {
-        try {
-          for (const route of resolveRuleRoutes(stages, index, owner.id, undefined, claim)) {
-            rows.push({ stage: index, owner: owner.id, opponent: route.debtor, source: route.source, rule: route.rule, claim });
+        const directionStage = claim === '반소' ? stages.slice(index).find((s, offset) => s.appealValues?.counter &&
+          s.rules.some(r => (offset === 0 || r.scope === '소송총비용') && r.claim === '반소' && r.appealPart)) : undefined;
+        const parts: (AppealRole | undefined)[] = directionStage?.appealValues?.counter
+          ? (['원고', '피고'] as const).filter(role => {
+            const value = appealPortionValue(directionStage.appealValues!.counter, role);
+            return value !== null && value > BigInt(0);
+          })
+          : [undefined];
+        for (const appealPart of parts) {
+          try {
+            for (const route of resolveRuleRoutes(stages, index, owner.id, undefined, claim, appealPart)) {
+              rows.push({ stage: index, owner: owner.id, opponent: route.debtor, source: route.source, rule: route.rule, claim, appealPart });
+            }
+          } catch (error) {
+            issues.add(`${stageLevel(stage, index)}${claim ? ` ${claim}` : ''}${appealPart ? ` ${appealPart} 불복분` : ''}: ${error instanceof Error ? error.message : '주문 적용 대상을 확인하세요.'}`);
+            if (!stage.rules.length && index < stages.length - 1)
+              issues.add(`${stageLevel(stage, index)} 주문 입력을 생략하려면 상급심 소송총비용 주문이 해당 비용의 전체 당사자 관계를 포함해야 합니다. 일부 관계만 포함되거나 상급심 비용만 정한 경우에는 종전 주문을 입력하세요.`);
           }
-        } catch (error) {
-          issues.add(`${stageLevel(stage, index)}${claim ? ` ${claim}` : ''}: ${error instanceof Error ? error.message : '주문 적용 대상을 확인하세요.'}`);
-          if (!stage.rules.length && index < stages.length - 1)
-            issues.add(`${stageLevel(stage, index)} 주문 입력을 생략하려면 상급심 소송총비용 주문이 해당 비용의 전체 당사자 관계를 포함해야 합니다. 일부 관계만 포함되거나 상급심 비용만 정한 경우에는 종전 주문을 입력하세요.`);
         }
       }
     }

@@ -21,7 +21,7 @@ const react = {
 const loaded = { exports: {} };
 const localRequire = name => {
   if (name === 'react') return react;
-  for (const component of ['CostReview', 'RelationValueInput', 'BurdenOrderSection']) {
+  for (const component of ['CostReview', 'RelationValueInput', 'BurdenOrderSection', 'ApplicationCostAllocation']) {
     if (name === './' + component) return { [component]: () => null };
   }
   if (name.startsWith('./')) return load('src/app/litigation-costs/' + name.slice(2) + '.ts');
@@ -268,6 +268,49 @@ test('반소 측 관계 표시도 입력한 본소·반소 전체 소가와 독�
   assert.deepEqual(calculateLitigationCosts(f.parties, [f.current()], []).main, before.main);
 });
 
+test('항소심 본소 원고만·반소 양측 불복분을 입력하면 청구별 소가와 지위가 연동된다', () => {
+  const f = setup(true);
+  const first = f.current();
+  const appeal = { ...first, id: 'appeal', level: '항소심', value: '', counterValue: '', costs: [], rules: [],
+    members: { a: { role: '', number: '1', value: '', counterRole: '' }, b: { role: '', number: '1', value: '', counterRole: '' } } };
+  states[4] = [first, appeal];
+  states[5] = '항소심';
+  const current = () => states[4][1];
+  const find = (type, label) => nodes(f.render(), n => n.type === type && n.props['aria-label'] === label)[0];
+  const detail = nodes(f.render(), n => n.type === 'label' && text(n).includes('청구별 항소 범위와 불복분 입력'))[0];
+  nodes(detail, n => n.type === 'input')[0].props.onChange({ currentTarget: { checked: true } });
+  assert(current().appealValues);
+  const selectAppellant = (title, id) => {
+    const fieldset = nodes(f.render(), n => n.type === 'fieldset' &&
+      text(nodes(n, child => child.type === 'legend')[0]) === title)[0];
+    assert(fieldset, title);
+    const person = nodes(fieldset, n => n.type === 'label' && text(n).includes(id))[0];
+    assert(person, `${title}: ${id}`);
+    nodes(person, n => n.type === 'input')[0].props.onChange({ target: { checked: true } });
+  };
+  const enter = (label, value) => {
+    const input = find('input', label);
+    assert(input, label);
+    input.props.onChange({ currentTarget: { value, selectionStart: value.length, setSelectionRange() {} } });
+  };
+  selectAppellant('본소 원고 항소인', 'a');
+  enter('본소 원고 불복분 (원)', '20000000');
+  selectAppellant('반소 원고 항소인', 'b');
+  enter('반소 원고 불복분 (원)', '15000000');
+  selectAppellant('반소 피고 항소인', 'a');
+  enter('반소 피고 불복분 (원)', '10000000');
+  assert.equal(current().value, '20000000');
+  assert.equal(current().counterValue, '25000000');
+  assert.deepEqual(['a', 'b'].map(id => current().members[id].role), ['항소인 겸 피항소인', '항소인 겸 피항소인']);
+  assert.equal(find('input', '본소 항소심 소가 (원)').props.readOnly, true);
+  assert.equal(find('input', '반소 항소심 소가 (원)').props.readOnly, true);
+  assert(text(f.render()).includes('반소 항소심 소가: 25,000,000원'));
+  current().rules = [{ id: 'counter-part', claim: '반소', appealPart: '원고', left: ['a'], right: ['b'], mode: '2측 전부 부담', scope: '항소심 비용' }];
+  nodes(nodes(f.render(), n => n.type === 'label' && text(n).includes('청구별 항소 범위와 불복분 입력'))[0],
+    n => n.type === 'input')[0].props.onChange({ currentTarget: { checked: false } });
+  assert(current().appealValues, '불복 부분별 주문이 남아 있으면 상세 입력을 해제하지 않는다');
+});
+
 test('본안·신청비용·송달료 창의 금액은 오른쪽 정렬·콤마 표시하고 저장값은 숫자만 유지', () => {
   const f = setup(true);
   f.current().mainValues = [{ id: 'shared', side: '신청인측', ids: ['a', 'a2'], amount: '2000000' }];
@@ -277,7 +320,8 @@ test('본안·신청비용·송달료 창의 금액은 오른쪽 정렬·콤마 
   states[9] = { incurred: '12000', decision: '5640', mobile: '2' };
   const root = f.render();
   const amounts = nodes(root, n => n.type === 'input' && n.props['aria-label']?.endsWith('(원)'));
-  assert(amounts.length >= 15, '소가·보수·납부액·환급액·송달료 창까지 검사');
+  for (const name of ['본소 전체 소가 (원)', '반소 전체 소가 (원)', '변호사보수액 (원)', '납부액 (원)', '환급액 (원)', '기발생 송달료 (원)'])
+    assert(amounts.some(n => n.props['aria-label'] === name), `${name} 검사`);
   for (const input of amounts) {
     assert(input.props.className.includes('text-right'), input.props['aria-label']);
     const digits = input.props.value.replaceAll(',', '');
@@ -293,4 +337,8 @@ test('본안·신청비용·송달료 창의 금액은 오른쪽 정렬·콤마 
   feeInput.props.onChange({ currentTarget: element });
   assert.equal(f.current().costs[0].paid, '1234567');
   assert.equal(nodes(f.render(), n => n.type === 'input' && n.props['aria-label'] === '변호사보수액 (원)')[0].props.value, '1,234,567');
+  const manual = nodes(f.render(), n => n.type === 'label' && text(n).includes('신청비용 부담률 직접 입력'))[0];
+  assert(manual);
+  nodes(manual, n => n.type === 'input')[0].props.onChange({ currentTarget: { checked: true } });
+  assert.equal(states[7][0].application.useManualAllocation, true);
 });

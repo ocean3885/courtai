@@ -24,6 +24,8 @@ type Props = {
 function formatWon(n: bigint | number): string {
   return BigInt(n).toLocaleString('ko-KR');
 }
+const formatAppealWon = (value: string, selected: boolean): string =>
+  !selected ? '0원' : /^\d{1,16}$/.test(value) ? `${formatWon(BigInt(value))}원` : '미입력';
 
 export function CostStatementModal({
   parties,
@@ -223,6 +225,14 @@ export function CostStatementModal({
                           {s.counterFeeMode && ` · ${s.counterFeeMode === '흡수' ? '흡수' : '합산'}`})
                         </span>
                       )}
+                      {s.appealValues && <span className="text-xs text-slate-600">
+                        {' '}[본소 원고 불복분 {formatAppealWon(s.appealValues.main.plaintiff.amount, !!s.appealValues.main.plaintiff.partyIds.length)}
+                        {' '}+ 본소 피고 불복분 {formatAppealWon(s.appealValues.main.defendant.amount, !!s.appealValues.main.defendant.partyIds.length)}]
+                      </span>}
+                      {s.appealValues?.counter && <span className="text-xs text-slate-600">
+                        {' '}[반소 원고 불복분 {formatAppealWon(s.appealValues.counter.plaintiff.amount, !!s.appealValues.counter.plaintiff.partyIds.length)}
+                        {' '}+ 반소 피고 불복분 {formatAppealWon(s.appealValues.counter.defendant.amount, !!s.appealValues.counter.defendant.partyIds.length)}]
+                      </span>}
                       {idx < stages.length - 1 && ', '}
                     </span>
                   );

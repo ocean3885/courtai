@@ -22,8 +22,21 @@ export type ApplicationLine = {
   exactAmount: Amount; steps: CalculationStep[];
 };
 
-export function reviewAutomaticApplicationCosts(costs: Cost[], parties: Party[], stages: Stage[]) {
+type ApplicationReview = { lines: ApplicationLine[]; errors: string[]; ownerTotals: Map<string, Amount>; expenses: ReviewedExpense[] };
+
+export function reviewAutomaticApplicationCosts(costs: Cost[], parties: Party[], stages: Stage[]): ApplicationReview {
   if (!costs.length) return { lines: [] as ApplicationLine[], errors: [] as string[], ownerTotals: new Map<string, Amount>(), expenses: [] as ReviewedExpense[] };
+  const manualCosts = costs.filter(cost => cost.application?.useManualAllocation);
+  if (manualCosts.length) {
+    const applicantIds = parties.filter(p => p.group === '신청인').map(p => p.id);
+    const manual = reviewApplicationCosts(manualCosts.map(cost => ({ ...cost, payer: applicantIds[0] || '',
+      ids: applicantIds, shared: applicantIds.length > 1, method: cost.method || '균분' })), parties);
+    const automatic = reviewAutomaticApplicationCosts(costs.filter(cost => !cost.application?.useManualAllocation), parties, stages);
+    const ownerTotals = new Map(automatic.ownerTotals);
+    manual.ownerTotals.forEach((amount, id) => ownerTotals.set(id, add(ownerTotals.get(id) ?? nothing, amount)));
+    return { lines: [...automatic.lines, ...manual.lines], errors: [...automatic.errors, ...manual.errors],
+      ownerTotals, expenses: [...automatic.expenses, ...manual.expenses] };
+  }
   const owners = parties.filter(p => p.group === '신청인').map(p => p.id);
   const opponents = parties.filter(p => p.group === '피신청인').map(p => p.id);
   const rates: NonNullable<Cost['application']>['rates'] = {};
@@ -49,7 +62,10 @@ export function reviewAutomaticApplicationCosts(costs: Cost[], parties: Party[],
               throw Error('판결 주문 입력에서 본소·반소의 적용 청구를 확인하세요.');
           }
           const amounts = rules.map(r => burden(r, r.left.includes(owner)));
-          if (rules.length > 1) {
+          if (rules.some(rule => rule.appealPart)) {
+            if (amounts.some(rate => rate.n * amounts[0].d !== amounts[0].n * rate.d))
+              throw Error('반소 불복 부분별 부담 주문이 달라 신청비용을 자동 계산할 수 없습니다. 신청비용 항목에서 부담률을 직접 입력하세요.');
+          } else if (rules.length > 1) {
             const claims = new Set(rules.map(r => r.claim));
             if (rules.length !== 2 || !claims.has('본소') || !claims.has('반소'))
               throw Error('같은 당사자 관계의 판결 주문이 중복되어 있습니다. 판결 주문 입력에서 적용 대상을 정리하세요.');

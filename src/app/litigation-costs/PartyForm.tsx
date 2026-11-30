@@ -13,6 +13,8 @@ import {
   type Group,
   type PartySide,
   type AppellantSelection,
+  type AppealClaimValues,
+  type AppealValues,
   type Party,
   type Member,
   type Stage,
@@ -23,16 +25,19 @@ import {
 import { CostReview } from './CostReview';
 import { RelationValueInput } from './RelationValueInput';
 import { BurdenOrderSection } from './BurdenOrderSection';
+import { ApplicationCostAllocation } from './ApplicationCostAllocation';
 import {
   allocationMemberValue,
   counterEffectiveValue,
   inferredCostClaim,
   needsClaimAllocation,
+  needsAppealPartAllocation,
   opponentAllocationGroups,
   resolveFeeBasisValue,
   stageEffectiveValue,
   stageMemberValue,
 } from './costReview';
+import { appealClaimValue, appealValueIssues } from './appealValues';
 
 const roleOptionsByLevel: Record<Level, readonly string[]> = {
   '1심': ['원고', '피고'],
@@ -59,6 +64,9 @@ const initialParties: Party[] = [
   { id: 'b', name: '', group: '피신청인' },
 ];
 const member = (number = ''): Member => ({ role: '', number, value: '', counterRole: '' });
+const blankAppealClaim = (): AppealClaimValues => ({
+  plaintiff: { partyIds: [], amount: '' }, defendant: { partyIds: [], amount: '' },
+});
 const partyNumber = (party: Party, list: Party[]): string => {
   const sameSideParties = list.filter((candidate) =>
     candidate.group === party.group &&
@@ -320,7 +328,7 @@ function hasStageData(s: Stage): boolean {
     s.value ||
     s.counter ||
     s.costs.length ||
-    s.rules.length || s.mainValues?.length || s.counterValues?.length ||
+    s.rules.length || s.mainValues?.length || s.counterValues?.length || s.appealValues ||
     Object.values(s.members).some(memberHasEntries)
   );
 }
@@ -443,7 +451,12 @@ export default function PartyForm() {
   async function saveCurrentCase() {
     setIsSaving(true);
     setNotice('');
-    const data = { court, caseNumber, applicationDate, parties, stages, applicationCosts };
+    const data = { court, caseNumber, applicationDate, parties,
+      stages: stages.map(s => s.appealValues ? {
+        ...s,
+        value: stageEffectiveValue(s)?.toString() || '',
+        counterValue: s.counter ? counterEffectiveValue(s)?.toString() || '' : '',
+      } : s), applicationCosts };
     try {
       const response = await fetch(recordId ? `/api/litigation-costs/${recordId}` : '/api/litigation-costs', {
         method: recordId ? 'PATCH' : 'POST',
@@ -498,6 +511,31 @@ export default function PartyForm() {
 
   function patchStage(id: string, patch: Partial<Stage>) {
     setStages((old) => old.map((s) => (s.id === id ? { ...s, ...patch } : s)));
+  }
+
+  function updateAppealValues(s: Stage, appealValues: AppealValues) {
+    const main = appealClaimValue(appealValues.main);
+    const counter = appealClaimValue(appealValues.counter);
+    const appellantIds = new Set([appealValues.main, appealValues.counter].filter(Boolean)
+      .flatMap(claim => [...claim!.plaintiff.partyIds, ...claim!.defendant.partyIds]));
+    const members = Object.fromEntries(Object.entries(s.members).map(([id, value]) => {
+      const party = parties.find(candidate => candidate.id === id);
+      const oppositeAppeal = party && [...appellantIds].some(otherId => {
+        const other = parties.find(candidate => candidate.id === otherId);
+        return other && isApplicantSideParty(other) !== isApplicantSideParty(party);
+      });
+      const role = appellantIds.has(id)
+        ? oppositeAppeal ? '항소인 겸 피항소인' : '항소인'
+        : oppositeAppeal ? '피항소인' : '';
+      return [id, { ...value, role }];
+    }));
+    patchStage(s.id, {
+      appealValues,
+      members,
+      appellantSelection: undefined,
+      ...(main === null ? {} : { value: String(main) }),
+      ...(s.counter && counter !== null ? { counterValue: String(counter) } : {}),
+    });
   }
 
   function changeFirstStageNumber(partyId: string, number: string) {
@@ -598,6 +636,8 @@ export default function PartyForm() {
       [...(s.mainValues || []), ...(s.counterValues || [])].some(row => row.ids.includes(id)) ||
       s.costs.some((c) => c.payer === id || c.ids.includes(id)) ||
       s.rules.some((r) => [...r.left, ...r.right].includes(id)) ||
+      Boolean(s.appealValues && [s.appealValues.main, s.appealValues.counter].some(claim =>
+        claim && [...claim.plaintiff.partyIds, ...claim.defendant.partyIds].includes(id))) ||
       Boolean(s.partialCounter?.counterPlaintiffIds.includes(id) || s.partialCounter?.counterDefendantIds.includes(id)) ||
       Object.values(s.members).some(m => Object.hasOwn(m.relationValues || {}, id) || Object.hasOwn(m.counterRelationValues || {}, id))
     );
@@ -605,7 +645,10 @@ export default function PartyForm() {
   function dropParty(p: Party) {
     if (
       stages.some((s) => referenced(s, p.id) || (s.members[p.id] && memberHasEntries(s.members[p.id]))) ||
-      applicationCosts.some((c) => c.payer === p.id || c.ids.includes(p.id) || c.application?.opponentIds.includes(p.id))
+      applicationCosts.some((c) => c.payer === p.id || c.ids.includes(p.id) || c.application?.opponentIds.includes(p.id) ||
+        Object.hasOwn(c.application?.ownerWeights || {}, p.id) || Object.hasOwn(c.application?.opponentWeights || {}, p.id) ||
+        Object.hasOwn(c.application?.rates || {}, p.id) ||
+        Object.values(c.application?.rates || {}).some(rates => Object.hasOwn(rates, p.id)))
     ) {
       setNotice('이 당사자의 심급 정보 또는 연결된 관계별 소가·비용·부담 관계를 먼저 정리하세요.');
       return;
@@ -966,8 +1009,10 @@ export default function PartyForm() {
     const feeBasis = s && c.kind === '변호사보수' ? resolveFeeBasisValue(c, s) : null;
     const feeLimit = feeBasis !== null ? ordinaryFeeLimit(feeBasis) : null;
     const separateClaims = Boolean(s?.counter && needsClaimAllocation(stages, stages.findIndex(v => v.id === s.id), owners));
+    const directionalAppeal = Boolean(s?.counter && (needsAppealPartAllocation(stages, stages.findIndex(v => v.id === s.id), owners) || c.appealPart || c.appealSplit));
     const costClaim = s ? inferredCostClaim(c, s, parties) : undefined;
-    const showClaim = Boolean(s?.counter && (c.kind === '변호사보수' || separateClaims || c.claim || c.claimSplit || c.mainRuleId || c.counterRuleId));
+    const showClaim = Boolean(s?.counter && (c.kind === '변호사보수' || separateClaims ||
+      (s.appealValues && c.kind === '인지대') || c.claim || c.claimSplit || c.mainRuleId || c.counterRuleId));
     const candidateRules =
       s?.rules.filter(
         (r) => owners.length && owners.every((id) => r.left.includes(id) || r.right.includes(id)) &&
@@ -1215,7 +1260,7 @@ export default function PartyForm() {
               names={{ 공통: '본소·반소 공통' }}
               change={(value) => update({
                 claim: (value || undefined) as CostClaim | undefined,
-                claimSplit: undefined,
+                claimSplit: undefined, appealPart: undefined, appealSplit: undefined,
                 ruleId: undefined, mainRuleId: undefined, counterRuleId: undefined,
               })}
             />
@@ -1238,6 +1283,7 @@ export default function PartyForm() {
                 {(['본소', '반소'] as const).map(claim => {
                   const key = claim === '본소' ? 'mainRuleId' : 'counterRuleId';
                   const candidates = candidateRules.filter(r => r.claim === claim || r.claim === '본소와 반소');
+                  if (claim === '반소' && directionalAppeal) return null;
                   if (candidates.length <= 1 && !c[key]) return null;
                   return (
                     <label key={claim} className="block text-sm font-medium text-slate-800">
@@ -1251,6 +1297,21 @@ export default function PartyForm() {
                 })}
               </>
             )}
+          </div>
+        )}
+
+        {s && directionalAppeal && (costClaim === '반소' || costClaim === '공통') && (
+          <div className="space-y-2 rounded-md border border-blue-200 bg-blue-50/40 p-3">
+            <Pick label="반소 비용 적용 불복 부분" value={c.appealPart || '공통'}
+              options={['공통', '원고', '피고']}
+              names={{ 공통: '반소 양측 불복분 공통', 원고: '반소 원고 불복분', 피고: '반소 피고 불복분' }}
+              change={value => update({ appealPart: value === '공통' ? undefined : value as Cost['appealPart'], ruleId: undefined, counterRuleId: undefined })} />
+            {(!c.appealPart || c.appealPart === '공통') && <Pick label="반소 공통비용의 불복 부분별 배분 기준"
+              value={c.appealSplit || ''} options={['소가 비율', '균분']}
+              change={value => update({ appealSplit: (value || undefined) as ClaimSplit | undefined })} />}
+            <p className="text-xs text-slate-600">반소 원고·피고 불복 부분에 다른 부담 주문을 적용할 때 사용합니다. 변호사보수의 한도도 선택한 대리 범위의 소가로 계산합니다.</p>
+            {(c.appealPart || c.appealSplit) && <button className={button} type="button"
+              onClick={() => update({ appealPart: undefined, appealSplit: undefined })}>불복 부분별 비용 설정 해제</button>}
           </div>
         )}
 
@@ -1294,7 +1355,9 @@ export default function PartyForm() {
           </div>
         )}
 
-        {s && !(separateClaims && costClaim === '공통') && (candidateRules.length > 1 || c.ruleId) && (
+        {s && !(separateClaims && costClaim === '공통') &&
+          !(directionalAppeal && (costClaim === '반소' || costClaim === '공통')) &&
+          (candidateRules.length > 1 || c.ruleId) && (
           <label className="block text-sm font-medium text-slate-800">
             비용의 부담 관계 적용
             <select
@@ -1331,6 +1394,18 @@ export default function PartyForm() {
             <p className="text-xs text-slate-600">자기 측 비용 귀속 후 상대방 부담비율을 적용하고, 선택한 기준으로 전체 상대방에게 배분합니다. 중간 절사 없이 계산하며 최종 지급액에서만 1원 미만을 버립니다. 상소에 참여하지 않은 상대방의 몫도 원래 심급의 분모에 유지합니다.</p>
           </div>
         )}
+        {!s && <div className="space-y-2 rounded-md border border-blue-200 bg-blue-50/40 p-3">
+          <label className="inline-flex items-center gap-2 text-sm font-semibold text-blue-950">
+            <input type="checkbox" checked={Boolean(c.application?.useManualAllocation)}
+              onChange={e => update({ application: { opponentIds: c.application?.opponentIds || parties.filter(p => p.group === '피신청인').map(p => p.id),
+                ...c.application, useManualAllocation: e.currentTarget.checked } })} />
+            신청비용 부담률 직접 입력
+          </label>
+          {c.application?.useManualAllocation && <ApplicationCostAllocation manualOnly
+            cost={{ ...c, payer: owners[0] || '', ids: owners, shared: owners.length > 1 }}
+            parties={parties} label={label} update={update} />}
+          {!c.application?.useManualAllocation && <p className="text-xs text-slate-600">판결 주문에서 부담률을 자동 적용합니다. 본소·반소 불복 부분별 주문이 서로 다르면 직접 입력을 선택하세요.</p>}
+        </div>}
       </div>
     );
   }
@@ -1866,9 +1941,9 @@ export default function PartyForm() {
         const isVisible = showAllStages || stages.length === 1 || currentActiveLevel === sLevel;
         if (!isVisible) return null;
 
-        const displayedValue = s.value;
+        const displayedValue = s.appealValues ? stageEffectiveValue(s)?.toString() || '' : s.value;
         const useCalculatedCounterValue = s.useCounterIndividualValues === true;
-        const displayedCounterValue = s.counterValue;
+        const displayedCounterValue = s.appealValues ? counterEffectiveValue(s)?.toString() || '' : s.counterValue;
         const canEditMainIndividualValues = !s.counter || sLevel !== '1심' || Boolean(s.mainValueTarget);
         const counterTarget = s.mainValueTarget === '신청인측' ? '피신청인측' : '신청인측';
         const people = parties.filter((p) => s.members[p.id]);
@@ -1901,18 +1976,22 @@ export default function PartyForm() {
             patchStage(s.id, {
               mainValueTarget: target,
               members: sLevel === '항소심'
-                ? Object.fromEntries(Object.entries(s.members).map(([id, value]) => [id, { ...value, counterRole: '' }]))
+                ? Object.fromEntries(Object.entries(s.members).map(([id, value]) => [id, { ...value, counterRole: '', ...(s.appealValues && s.mainValueTarget !== target ? { role: '' } : {}) }]))
                 : applyMainPartyDefaults(s, sLevel, target),
               partialCounter: s.partialCounter && s.mainValueTarget !== target
                 ? { counterPlaintiffIds: [], counterDefendantIds: [] } : s.partialCounter,
+              ...(s.appealValues && s.mainValueTarget !== target ? {
+                appealValues: { main: blankAppealClaim(), ...(s.counter ? { counter: blankAppealClaim() } : {}) },
+              } : {}),
             });
           } else {
             patchStage(s.id, {
               mainValueTarget: undefined,
               ...(s.counter ? { useIndividualValues: false, useCounterIndividualValues: false } : {}),
               members: Object.fromEntries(Object.entries(s.members).map(([id, value]) =>
-                [id, { ...value, ...(sLevel === '1심' ? { role: '' } : {}), counterRole: '' }])),
+                [id, { ...value, ...(sLevel === '1심' || s.appealValues ? { role: '' } : {}), counterRole: '' }])),
               partialCounter: s.partialCounter ? { counterPlaintiffIds: [], counterDefendantIds: [] } : undefined,
+              ...(s.appealValues ? { appealValues: { main: blankAppealClaim(), ...(s.counter ? { counter: blankAppealClaim() } : {}) } } : {}),
             });
           }
         };
@@ -1930,7 +2009,7 @@ export default function PartyForm() {
                   change={(number) => patchStage(s.id, { number })}
                 />
               </div>
-              {s.counter && sLevel !== '1심' && (
+              {(s.counter || s.appealValues) && sLevel !== '1심' && (
                 <div className="min-w-[180px] flex-1 sm:max-w-xs">
                   <Pick
                     label="본소 원고 측"
@@ -1944,12 +2023,12 @@ export default function PartyForm() {
               <div className="min-w-[220px] flex-1 sm:max-w-xs">
                 <Field
                   claimValue
-                  label={s.counter ? '본소 전체 소가 (원)' : sLevel + ' 소가 (원)'}
+                  label={s.appealValues && s.counter ? '본소 항소심 소가 (원)' : s.counter ? '본소 전체 소가 (원)' : sLevel + ' 소가 (원)'}
                   value={displayedValue}
-                  change={(value) => patchStage(s.id, { value })}
+                  change={s.appealValues ? undefined : (value) => patchStage(s.id, { value })}
                 />
               </div>
-              {sLevel === '항소심' && (
+              {sLevel === '항소심' && !s.appealValues && (
                 <div className="min-w-[180px] flex-1 sm:max-w-xs">
                   <Pick
                     label="항소인 선택"
@@ -2006,7 +2085,7 @@ export default function PartyForm() {
                     const checked = e.target.checked;
                     if (
                       !checked &&
-                      (s.rules.some((r) => r.claim) ||
+                      (s.appealValues?.counter || s.rules.some((r) => r.claim) ||
                         s.partialCounter ||
                         s.counterValue ||
                         s.counterValues?.length ||
@@ -2014,14 +2093,15 @@ export default function PartyForm() {
                         people.some((p) => s.members[p.id].counterValue) ||
                         s.costs.some(c => c.claim || c.claimSplit || c.mainRuleId || c.counterRuleId))
                     ) {
-                      setNotice('일부반소 선택·반소 사건번호·소가·부담 관계·비용 구분 입력을 먼저 비운 뒤 반소 선택을 해제하세요.');
+                      setNotice('청구별 항소 범위·일부반소 선택·반소 사건번호·소가·부담 관계·비용 구분 입력을 먼저 비운 뒤 반소 선택을 해제하세요.');
                       return;
                     }
                     setNotice('');
                     patchStage(s.id, checked
                       ? {
                           counter: '반소', counterFeeMode: '합산', useCounterIndividualValues: false,
-                          ...(sLevel !== '1심' ? { mainValueTarget: undefined } : {}),
+                          ...(sLevel !== '1심' && !s.appealValues ? { mainValueTarget: undefined } : {}),
+                          ...(s.appealValues ? { appealValues: { ...s.appealValues, counter: blankAppealClaim() } } : {}),
                         }
                       : {
                           counter: '', partialCounter: undefined, useCounterIndividualValues: false, counterFeeMode: undefined,
@@ -2032,7 +2112,64 @@ export default function PartyForm() {
                 반소
               </label>
             </div>
-            {!s.counter && (
+            {sLevel === '항소심' && <div className="space-y-3 rounded-lg border border-blue-200 bg-blue-50/40 p-3">
+              <label className="inline-flex items-center gap-2 text-sm font-semibold text-blue-950">
+                <input type="checkbox" className="h-4 w-4 accent-blue-700" checked={Boolean(s.appealValues)}
+                  onChange={e => {
+                    if (e.currentTarget.checked) {
+                      patchStage(s.id, {
+                        mainValueTarget: s.mainValueTarget || firstStage?.mainValueTarget ||
+                          (firstStage ? inferFirstStagePlaintiffSide(firstStage, parties) : undefined),
+                        appealManualValues: { value: s.value, counterValue: s.counterValue },
+                        appealValues: { main: blankAppealClaim(), ...(s.counter ? { counter: blankAppealClaim() } : {}) },
+                      });
+                    } else {
+                      if (s.rules.some(rule => rule.appealPart)) {
+                        setNotice('반소 불복 부분별 부담 주문을 먼저 정리하세요.');
+                        return;
+                      }
+                      patchStage(s.id, { appealValues: undefined, appealManualValues: undefined,
+                        value: s.appealManualValues?.value ?? s.value,
+                        counterValue: s.appealManualValues?.counterValue ?? s.counterValue,
+                        costs: s.costs.map(cost => ({ ...cost, appealPart: undefined, appealSplit: undefined })) });
+                    }
+                  }} />
+                청구별 항소 범위와 불복분 입력
+              </label>
+              {s.appealValues && <>
+                <p className="text-xs text-slate-700">각 청구의 항소인과 불복 금액을 입력하세요. 선택한 불복분의 합계가 해당 청구의 항소심 소가로 계산됩니다.</p>
+                {!s.mainValueTarget && <p role="alert" className="text-xs text-red-700">본소 원고 측을 먼저 선택하세요.</p>}
+                {(['본소', ...(s.counter ? ['반소'] : [])] as const).map(claimName => {
+                  const key = claimName === '본소' ? 'main' : 'counter';
+                  const claim = s.appealValues![key];
+                  if (!claim) return null;
+                  const plaintiffIsApplicant = claimName === '본소'
+                    ? s.mainValueTarget === '신청인측' : s.mainValueTarget === '피신청인측';
+                  const total = appealClaimValue(claim);
+                  return <fieldset key={claimName} className="space-y-3 rounded-md border border-blue-200 bg-white p-3">
+                    <legend className="px-1 text-sm font-bold text-slate-900">{claimName} 항소 범위</legend>
+                    {(['원고', '피고'] as const).map(role => {
+                      const partKey = role === '원고' ? 'plaintiff' : 'defendant';
+                      const part = claim[partKey];
+                      const roleIsApplicant = role === '원고' ? plaintiffIsApplicant : !plaintiffIsApplicant;
+                      const choices = s.mainValueTarget ? people.filter(p => isApplicantSideParty(p) === roleIsApplicant) : [];
+                      const changePart = (patch: Partial<typeof part>) => updateAppealValues(s, {
+                        ...s.appealValues!, [key]: { ...claim, [partKey]: { ...part, ...patch } },
+                      });
+                      return <div key={role} className="grid gap-2 border-t border-slate-100 pt-2 sm:grid-cols-[minmax(0,1fr)_220px]">
+                        <Checks title={`${claimName} ${role} 항소인`} choices={choices.map(p => ({ id: p.id, label: label(p) }))}
+                          selected={part.partyIds} change={partyIds => changePart({ partyIds })} />
+                        <Field claimValue label={`${claimName} ${role} 불복분 (원)`} value={part.amount}
+                          change={amount => changePart({ amount })} />
+                      </div>;
+                    })}
+                    <p className="text-sm font-semibold text-blue-950" role="status">{claimName} 항소심 소가: {total === null ? '입력 확인 필요' : won(total)}</p>
+                  </fieldset>;
+                })}
+                {appealValueIssues(s, parties).map(issue => <p key={issue} role="alert" className="text-xs text-red-700">{issue}</p>)}
+              </>}
+            </div>}
+            {!s.counter && !s.appealValues && (
               <p className="text-xs text-slate-600">전체 소가는 직접 입력하며 개별소가와 별도로 유지합니다. 양측 변호사보수 한도는 위 심급 소가로 계산합니다. 개별소가는 비용 안분에 사용하고, 합산·흡수·기타는 전체 소가와의 관계만 기록합니다.</p>
             )}
             {s.counter && (
@@ -2052,9 +2189,9 @@ export default function PartyForm() {
                   <div className="min-w-[220px] flex-1 sm:max-w-xs">
                     <Field
                       claimValue
-                      label="반소 전체 소가 (원)"
+                      label={s.appealValues ? '반소 항소심 소가 (원)' : '반소 전체 소가 (원)'}
                       value={displayedCounterValue}
-                      change={(counterValue) => patchStage(s.id, { counterValue })}
+                      change={s.appealValues ? undefined : (counterValue) => patchStage(s.id, { counterValue })}
                     />
                   </div>
                   <label className={`${stageCheckbox} border-slate-300 bg-white text-slate-700 has-disabled:cursor-not-allowed has-disabled:text-slate-500`}>
@@ -2178,6 +2315,9 @@ export default function PartyForm() {
                       ...(s.counterValues || []).flatMap((row,i) => row.ids.includes(id) ? [`반소 소가 내역 ${i+1}`] : []),
                       ...s.costs.flatMap((c,i) => c.payer === id || c.ids.includes(id) ? [`비용 ${i+1} (${c.title || c.kind})`] : []),
                       ...s.rules.flatMap((r,i) => [...r.left,...r.right].includes(id) ? [`부담 관계 ${i+1}`] : []),
+                      ...[s.appealValues?.main, s.appealValues?.counter].flatMap((claim, i) =>
+                        claim && [...claim.plaintiff.partyIds, ...claim.defendant.partyIds].includes(id)
+                          ? [`${i ? '반소' : '본소'} 항소 범위`] : []),
                       ...(s.partialCounter?.counterPlaintiffIds.includes(id) || s.partialCounter?.counterDefendantIds.includes(id) ? ['일부반소 대상'] : []),
                       ...Object.entries(s.members).flatMap(([owner, m]) => Object.hasOwn(m.relationValues || {}, id) || Object.hasOwn(m.counterRelationValues || {}, id) ? [`관계별 소가 (${label(parties.find(p => p.id === owner)!)})`] : []),
                     ];
@@ -2196,7 +2336,7 @@ export default function PartyForm() {
                       if (s.members[id]) return [id, s.members[id]];
                       const party = parties.find((candidate) => candidate.id === id);
                       const number = sLevel === '항소심' && party ? partyNumber(party, parties) : '';
-                      const role = sLevel === '항소심' && party && appellantSelection
+                      const role = sLevel === '항소심' && !s.appealValues && party && appellantSelection
                         ? appealRole(party, appellantSelection) : '';
                       return [id, { ...member(number), role }];
                     })),
@@ -2204,7 +2344,7 @@ export default function PartyForm() {
                 }}
               />
             )}
-            {sLevel === '항소심' && people.length > 0 && (
+            {sLevel === '항소심' && people.length > 0 && !s.appealValues && (
               <details className="rounded-lg border border-slate-200 bg-slate-50/40 px-3.5 py-2.5">
                 <summary className="cursor-pointer text-sm font-semibold text-slate-700">
                   당사자별 항소심 지위 상세 설정
@@ -2334,7 +2474,7 @@ export default function PartyForm() {
       {/* 3. 소송비용액확정신청 */}
       <div className="space-y-3.5">
         <Section id="cost-application" title="소송비용액확정신청" open>
-          <p className="rounded-lg border border-blue-200 bg-blue-50/40 p-3 text-sm text-slate-700">신청인 균분 · 피신청인 균분 · 판결 주문 기준으로 자동 계산합니다. 당사자별로 입력한 판결의 부담비율을 적용합니다.</p>
+          <p className="rounded-lg border border-blue-200 bg-blue-50/40 p-3 text-sm text-slate-700">기본값은 신청인·피신청인 균분과 판결 주문 부담률로 자동 계산합니다. 주문이 불복 부분별로 달라 자동 적용할 수 없으면 비용 항목에서 부담률을 직접 입력하세요.</p>
           <div className="flex flex-wrap gap-1.5">
             {['인지대', '송달료', '서기료', '서류 발급비', '기타 비용'].map(
               (kind) => (

@@ -62,5 +62,5 @@ export function describeOrder(rule: Rule, parties: Party[], label: (p: Party) =>
     content = rule.mode === '각자 부담' ? '각자 부담'
       : `${left} ${leftRate.n}/${leftRate.d} 부담 · ${right} ${rightRate.n}/${rightRate.d} 부담`;
   } catch { content = '부담 내용 입력 확인 필요'; }
-  return `${left} ↔ ${right} · ${rule.scope}${rule.claim ? ` · ${rule.claim}` : ''} : ${content}`;
+  return `${left} ↔ ${right} · ${rule.scope}${rule.claim ? ` · ${rule.claim}` : ''}${rule.appealPart ? ` · ${rule.appealPart} 불복분` : ''} : ${content}`;
 }

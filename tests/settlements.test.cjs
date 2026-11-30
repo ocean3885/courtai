@@ -225,6 +225,23 @@ test('2026카확1724 항소심 본소·반소 흡수 계산서의 소가·사건
   assert.doesNotMatch(mainOnly, /2025나203224/);
 });
 
+test('항소심 계산서는 본소·반소 양측 불복분과 각 청구 소가의 산출 근거를 표시한다', () => {
+  const f = fixture('100', '0', '0');
+  const s = f.stages[0];
+  Object.assign(s, { level: '항소심', counter: '반소', counterValue: '999', mainValueTarget: '신청인측', counterFeeMode: '합산',
+    appealValues: {
+      main: { plaintiff: { partyIds: ['a'], amount: '20000000' }, defendant: { partyIds: [], amount: '' } },
+      counter: { plaintiff: { partyIds: ['b'], amount: '15000000' }, defendant: { partyIds: ['a'], amount: '10000000' } },
+    } });
+  s.rules[0].scope = '항소심 비용';
+  s.rules[0].claim = '본소와 반소';
+  const printed = render(Statement, f);
+  assert.match(printed, /제2심 소가 : 45,000,000원/);
+  assert.match(printed, /본소 20,000,000 \/ 반소 25,000,000/);
+  assert.match(printed, /본소 원고 불복분 20,000,000원 \+ 본소 피고 불복분 0원/);
+  assert.match(printed, /반소 원고 불복분 15,000,000원 \+ 반소 피고 불복분 10,000,000원/);
+});
+
 test('신청인 2명·피신청인 3명의 상환액 보고서는 역방향·0원·미입력을 구분', () => {
   const f = fixture();
   f.parties = ['a', 'a2', 'b', 'c', 'd'].map((id, index) => ({ id, name: id, group: index < 2 ? '신청인' : '피신청인' }));

@@ -81,13 +81,21 @@ function OrderEditor({ stage, index, rule, parties, label, change }: {
         </label>
         {stage.counter && <label className="space-y-1 text-xs font-semibold text-slate-700">
           <span>적용 청구</span>
-          <select className={input} value={rule.claim} onChange={e => change({ claim: e.target.value })}>
+          <select className={input} value={rule.claim} onChange={e => change({ claim: e.target.value, appealPart: undefined })}>
             <option value="">청구 선택</option>
             {['본소와 반소', '본소', '반소'].map(value => <option key={value}
               disabled={conflictingOrderPairs(stage, { ...rule, claim: value }).length > 0}>{value}</option>)}
           </select>
         </label>}
       </div>
+      {level === '항소심' && stage.appealValues?.counter && rule.claim === '반소' && <label className="block space-y-1 text-xs font-semibold text-slate-700">
+        <span>반소 주문 적용 불복 부분</span>
+        <select className={input} value={rule.appealPart || ''} onChange={e => change({ appealPart: (e.target.value || undefined) as Rule['appealPart'] })}>
+          <option value="">반소 전체</option>
+          <option value="원고">반소 원고 불복분</option>
+          <option value="피고">반소 피고 불복분</option>
+        </select>
+      </label>}
       {rule.scope === '소송총비용' && <p className="rounded bg-blue-50 p-2 text-xs text-blue-900">
         선택한 당사자 관계의 종전 심급 비용까지 이 주문 비율로 덮어씁니다 (미선택 당사자는 종전 주문 유지).
       </p>}
@@ -217,12 +225,14 @@ export function BurdenOrderSection({ stages, parties, label, onUpdateStageRules 
         <p className="text-xs text-slate-600">각 심급 비용에 최종 적용되는 당사자별 부담 기준입니다 (&lsquo;소송총비용&rsquo; 주문이 있는 관계는 상급심 주문 자동 반영).</p>
         {summary.issues.map(issue => <p key={issue} role="alert" className="text-xs text-red-700">{issue}</p>)}
         {stages.map((stage, index) => {
-          const claims = [...new Set(summary.rows.filter(row => row.stage === index).map(row => row.claim))];
-          return claims.map(claim => {
-            const rows = summary.rows.filter(row => row.stage === index && row.claim === claim);
-            return <div key={stage.id + ':' + (claim || '전체')} className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-              <h4 className="border-b border-slate-200 bg-slate-100 px-4 py-3 text-sm font-bold text-slate-900">{stageLevel(stage, index)} 비용{claim && ' · ' + claim}</h4>
-              <table className="block w-full text-sm md:table md:table-fixed" aria-label={stageLevel(stage, index) + ' 비용' + (claim ? ' · ' + claim : '') + ' 최종 적용 주문'}>
+          const claims = [...new Map(summary.rows.filter(row => row.stage === index)
+            .map(row => [`${row.claim || '전체'}:${row.appealPart || ''}`, { claim: row.claim, appealPart: row.appealPart }])).values()];
+          return claims.map(({ claim, appealPart }) => {
+            const rows = summary.rows.filter(row => row.stage === index && row.claim === claim && row.appealPart === appealPart);
+            const scopeLabel = `${stageLevel(stage, index)} 비용${claim ? ' · ' + claim : ''}${appealPart ? ' · ' + appealPart + ' 불복분' : ''}`;
+            return <div key={stage.id + ':' + scopeLabel} className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+              <h4 className="border-b border-slate-200 bg-slate-100 px-4 py-3 text-sm font-bold text-slate-900">{scopeLabel}</h4>
+              <table className="block w-full text-sm md:table md:table-fixed" aria-label={scopeLabel + ' 최종 적용 주문'}>
                 <thead className="hidden bg-slate-50 text-left text-xs text-slate-600 md:table-header-group"><tr>
                   <th scope="col" className="bg-blue-50/60 px-3 py-2.5 md:w-[22%]">신청인 측</th>
                   <th scope="col" className="bg-blue-50/60 px-3 py-2.5 md:w-[12%]">부담 비율</th>

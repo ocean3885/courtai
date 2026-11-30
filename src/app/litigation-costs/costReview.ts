@@ -1,6 +1,7 @@
 import {
   isApplicantSideParty,
   stageLevel,
+  type AppealRole,
   type Cost,
   type CostClaim,
   type MemberValueType,
@@ -10,6 +11,7 @@ import {
   type Stage,
   type ValueMode,
 } from './caseInput';
+import { appealClaimValue, appealPortionValue, appealValueIssues } from './appealValues';
 import { ordinaryFeeLimit } from './ordinaryFee';
 import { relationAmounts } from './relationValues';
 
@@ -166,11 +168,19 @@ export function sideEffectiveValue(s: Stage, parties: Party[], isApplicantSide: 
 
 // The entered stage values are independent of individual values and relation labels.
 export function stageEffectiveValue(s: Stage): bigint | null {
-  return parseNatural(s.value);
+  return s.appealValues ? appealClaimValue(s.appealValues.main) : parseNatural(s.value);
 }
 
 export function counterEffectiveValue(s: Stage): bigint | null {
-  return s.counter ? parseNatural(s.counterValue) : null;
+  return s.counter ? s.appealValues ? appealClaimValue(s.appealValues.counter) : parseNatural(s.counterValue) : null;
+}
+
+function costCounterValue(cost: Cost, stage: Stage): bigint | null {
+  if (cost.appealPart && cost.appealPart !== '공통') {
+    if (stage.appealValues?.counter) return appealPortionValue(stage.appealValues.counter, cost.appealPart);
+    if (stageLevel(stage, 0) === '항소심') return null;
+  }
+  return counterEffectiveValue(stage);
 }
 
 export function resolveFeeBasisValue(cost: Cost, s: Stage): bigint | null {
@@ -178,7 +188,7 @@ export function resolveFeeBasisValue(cost: Cost, s: Stage): bigint | null {
   if (!s.counter) return main;
   const claim = cost.claim || '공통';
   if (claim === '본소') return main;
-  const counter = counterEffectiveValue(s);
+  const counter = costCounterValue(cost, s);
   if (claim === '반소') return counter;
   if (main === null || counter === null || !s.counterFeeMode) return null;
   return combinePartyValues([main, counter], s.counterFeeMode);
@@ -267,6 +277,15 @@ export function inferredCostClaim(c: Cost, s: Stage, parties: Party[]): CostClai
   if (!s.counter) return '본소';
   if (c.kind !== '인지대') return '공통';
   const owners = (c.shared ? c.ids : [c.payer]).filter(Boolean);
+  if (s.appealValues) {
+    const claims = owners.map(id => {
+      const inClaim = (claim: typeof s.appealValues.main | undefined) => Boolean(claim &&
+        [...claim.plaintiff.partyIds, ...claim.defendant.partyIds].includes(id));
+      const main = inClaim(s.appealValues!.main), counter = inClaim(s.appealValues!.counter);
+      return main === counter ? undefined : main ? '본소' : '반소';
+    });
+    return claims.length && claims[0] && claims.every(claim => claim === claims[0]) ? claims[0] : undefined;
+  }
   const claims = owners.map(id => {
     const m = s.members[id];
     const p = parties.find(p => p.id === id);
@@ -279,25 +298,70 @@ export function inferredCostClaim(c: Cost, s: Stage, parties: Party[]): CostClai
   return claims.length && claims[0] && claims.every(c => c === claims[0]) ? claims[0] : undefined;
 }
 
-function claimPortions(c: Cost, stages: Stage[], index: number, parties: Party[]): { claim?: SpecificClaim; weight: Amount; label: string }[] {
+type ClaimPortion = { claim?: SpecificClaim; appealPart?: AppealRole; weight: Amount; label: string };
+
+export function needsAppealPartAllocation(stages: Stage[], index: number, ownerIds: string[]): boolean {
+  return stages.some((stage, i) => i >= index && stage.rules.some(rule =>
+    (i === index || rule.scope === '소송총비용') && rule.claim === '반소' && rule.appealPart &&
+    ownerIds.some(id => includesOwner(rule, id))));
+}
+
+function claimPortions(c: Cost, stages: Stage[], index: number, parties: Party[]): ClaimPortion[] {
   const s = stages[index];
-  const separate = needsClaimAllocation(stages, index, c.shared ? c.ids : [c.payer]);
+  const owners = (c.shared ? c.ids : [c.payer]).filter(Boolean);
+  const separate = needsClaimAllocation(stages, index, owners);
   const claim = inferredCostClaim(c, s, parties);
-  if (!separate) return [{ claim: claim === '본소' || claim === '반소' ? claim : undefined, weight: fraction(one), label: '' }];
-  if (!claim) throw Error('인지대가 본소·반소 중 어느 청구의 비용인지 선택하세요.');
-  if (claim !== '공통') return [{ claim, weight: fraction(one), label: claim }];
-  const split = c.claimSplit || (c.kind === '변호사보수' ? '소가 비율' : '균분');
-  if (split === '균분') return [
-    { claim: '본소' as const, weight: fraction(one, BigInt(2)), label: '본소 · 공통비용 균분' },
-    { claim: '반소' as const, weight: fraction(one, BigInt(2)), label: '반소 · 공통비용 균분' },
-  ];
-  const main = stageEffectiveValue(s), counter = counterEffectiveValue(s);
-  if (main === null || counter === null || main + counter === zero)
-    throw Error('공통비용의 본소·반소 소가 비율을 계산할 소가를 확인하세요.');
-  return [
-    { claim: '본소' as const, weight: fraction(main, main + counter), label: '본소 · 공통비용 소가 비율' },
-    { claim: '반소' as const, weight: fraction(counter, main + counter), label: '반소 · 공통비용 소가 비율' },
-  ].filter(p => p.weight.n !== zero);
+  if (stageLevel(s, index) === '항소심' && c.appealPart && !s.appealValues?.counter)
+    throw Error('반소 불복 부분별 비용을 적용하려면 항소심 반소 불복분 상세 입력을 확인하세요.');
+  if (s.appealValues && c.kind === '인지대' && !claim)
+    throw Error('본소·반소 모두 항소한 당사자의 인지대는 비용 발생 범위를 직접 선택하세요.');
+  let portions: ClaimPortion[];
+  if (!separate) portions = [{ claim: claim === '본소' || claim === '반소' ? claim : undefined, weight: fraction(one), label: '' }];
+  else if (!claim) throw Error('인지대가 본소·반소 중 어느 청구의 비용인지 선택하세요.');
+  else if (claim !== '공통') portions = [{ claim, weight: fraction(one), label: claim }];
+  else {
+    const split = c.claimSplit || (c.kind === '변호사보수' ? '소가 비율' : '균분');
+    if (split === '균분') portions = [
+      { claim: '본소', weight: fraction(one, BigInt(2)), label: '본소 · 공통비용 균분' },
+      { claim: '반소', weight: fraction(one, BigInt(2)), label: '반소 · 공통비용 균분' },
+    ];
+    else {
+      const main = stageEffectiveValue(s), counter = costCounterValue(c, s);
+      if (main === null || counter === null || main + counter === zero)
+        throw Error('공통비용의 본소·반소 소가 비율을 계산할 소가를 확인하세요.');
+      portions = [
+        { claim: '본소' as const, weight: fraction(main, main + counter), label: '본소 · 공통비용 소가 비율' },
+        { claim: '반소' as const, weight: fraction(counter, main + counter), label: '반소 · 공통비용 소가 비율' },
+      ].filter(p => p.weight.n !== zero);
+    }
+  }
+  if (!portions.some(portion => portion.claim === '반소') || !needsAppealPartAllocation(stages, index, owners)) return portions;
+  const source = stages.slice(index).find((stage, offset) => stage.appealValues?.counter &&
+    stage.rules.some(rule => (offset === 0 || rule.scope === '소송총비용') && rule.claim === '반소' && rule.appealPart));
+  const counterValues = source?.appealValues?.counter;
+  if (!counterValues) throw Error('반소 불복 부분별 주문을 적용하려면 항소심 반소 불복분을 입력하세요.');
+  const plaintiff = appealPortionValue(counterValues, '원고');
+  const defendant = appealPortionValue(counterValues, '피고');
+  if (plaintiff === null || defendant === null || plaintiff + defendant === zero)
+    throw Error('반소 원고·피고 불복분을 확인하세요.');
+  return portions.flatMap(portion => {
+    if (portion.claim !== '반소') return [portion];
+    const prefix = portion.label && portion.label !== '반소' ? `${portion.label} · ` : '';
+    if (c.appealPart && c.appealPart !== '공통') {
+      if ((c.appealPart === '원고' ? plaintiff : defendant) === zero)
+        throw Error('선택한 반소 불복 부분에 항소한 당사자와 금액이 없습니다.');
+      return [{ ...portion, appealPart: c.appealPart, label: `${prefix}반소 ${c.appealPart} 불복분` }];
+    }
+    const active = (['원고', '피고'] as const).filter(role => (role === '원고' ? plaintiff : defendant) > zero);
+    const split = c.appealSplit;
+    if (active.length > 1 && !split) throw Error('반소 양측 불복분의 공통비용 배분 기준(소가 비율/균분)을 선택하세요.');
+    return active.map(role => ({
+      ...portion, appealPart: role,
+      weight: product(portion.weight, fraction(split === '균분' ? one : role === '원고' ? plaintiff : defendant,
+        split === '균분' ? BigInt(active.length) : plaintiff + defendant)),
+      label: `${prefix}반소 ${role} 불복분`,
+    }));
+  });
 }
 
 type RuleRoute = { debtor: string; rule: Rule; source: number; baseRule: Rule };
@@ -309,9 +373,10 @@ function oppositeIds(rule: Rule, owner: string): string[] {
   return rule.left.includes(owner) ? rule.right : rule.left;
 }
 
-export function resolveRuleRoutes(stages: Stage[], index: number, id: string, selected?: string, claim?: SpecificClaim): RuleRoute[] {
+export function resolveRuleRoutes(stages: Stage[], index: number, id: string, selected?: string, claim?: SpecificClaim, appealPart?: AppealRole): RuleRoute[] {
   const matches = (r: Rule, s: Stage) => includesOwner(r, id) &&
-    (!claim || r.claim === claim || r.claim === '본소와 반소' || (!s.counter && !r.claim));
+    (!claim || r.claim === claim || r.claim === '본소와 반소' || (!s.counter && !r.claim)) &&
+    (!r.appealPart || (claim === '반소' && r.appealPart === appealPart));
   let baseRules = stages[index].rules.filter((r) => matches(r, stages[index]));
   if (selected) {
     baseRules = baseRules.filter((r) => r.id === selected);
@@ -386,7 +451,7 @@ export function opponentAllocationGroups(cost: Cost, stages: Stage[], index: num
     for (const owner of (cost.shared ? cost.ids : [cost.payer]).filter(Boolean)) {
       for (const p of portions) {
         const selected = p.claim === '본소' ? cost.mainRuleId || cost.ruleId : p.claim === '반소' ? cost.counterRuleId || cost.ruleId : cost.ruleId;
-        const routes = resolveRuleRoutes(stages, index, owner, selected, p.claim);
+        const routes = resolveRuleRoutes(stages, index, owner, selected, p.claim, p.appealPart);
         groups.push({ owner, claim: p.claim, ids: routes.map(r => r.debtor), method: opponentMethod(routes, owner, cost), multipleRules: new Set(routes.map(r => r.baseRule)).size > 1, laterOrder: routes.some(r => r.source > index) });
       }
     }
@@ -411,6 +476,8 @@ type Line = {
 export function reviewCosts(stages: Stage[], parties: Party[]) {
   const lines: Line[] = [],
     errors: string[] = [];
+  stages.forEach((stage, index) => appealValueIssues(stage, parties).forEach(issue =>
+    errors.push(`${stageLevel(stage, index)} · ${issue}`)));
   const ownerTotals = new Map<string, Amount>();
   const expenses: (ReviewedExpense & { stageId: string })[] = [];
   stages.forEach((s, index) => {
@@ -437,7 +504,7 @@ export function reviewCosts(stages: Stage[], parties: Party[]) {
           pendingTotals.set(owner, owned);
           for (const portion of portions) {
             const selected = portion.claim === '본소' ? c.mainRuleId || c.ruleId : portion.claim === '반소' ? c.counterRuleId || c.ruleId : c.ruleId;
-            const routes = resolveRuleRoutes(stages, index, owner, selected, portion.claim);
+            const routes = resolveRuleRoutes(stages, index, owner, selected, portion.claim, portion.appealPart);
             const method = opponentMethod(routes, owner, c);
             const allZero = routes.every(r => burden(r.rule, r.rule.left.includes(owner)).n === zero);
             if (!allZero && routes.length > 1 && !method)
@@ -467,7 +534,8 @@ export function reviewCosts(stages: Stage[], parties: Party[]) {
                 owner,
                 debtor,
                 ...calculation,
-                order: stageLevel(stages[source], source) + ' · ' + rule.scope,
+                order: stageLevel(stages[source], source) + ' · ' + rule.scope +
+                  (rule.appealPart ? ` · 반소 ${rule.appealPart} 불복분` : ''),
               });
             });
           }
