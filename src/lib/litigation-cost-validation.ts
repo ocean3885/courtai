@@ -1,54 +1,134 @@
+import { stageLevel, type Cost, type Member, type Party, type Rule, type Stage } from '@/app/litigation-costs/caseInput';
+
 export type LitigationCostCaseData = {
+  schemaVersion: 1;
   court: string;
   caseNumber: string;
   applicationDate: string;
-  parties: unknown[];
-  stages: unknown[];
-  applicationCosts: unknown[];
+  parties: Party[];
+  stages: Stage[];
+  applicationCosts: Cost[];
 };
 
-const record = (value: unknown): value is Record<string, unknown> =>
-  Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-const amount = (value: unknown) => typeof value === 'string' && (value === '' || /^\d{1,16}$/.test(value));
-function validAppealClaim(value: unknown): boolean {
-  if (!record(value)) return false;
-  return ['plaintiff', 'defendant'].every(role => {
-    const part = value[role];
-    return record(part) && Array.isArray(part.partyIds) && part.partyIds.length <= 500 &&
-      part.partyIds.every(id => typeof id === 'string' && id.length <= 100) && amount(part.amount);
+type RecordValue = Record<string, unknown>;
+const record = (v: unknown): v is RecordValue => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+const text = (v: unknown, max = 1_000_000) => typeof v === 'string' && v.length <= max;
+const optional = (v: unknown, check: (v: unknown) => boolean) => v === undefined || check(v);
+const amount = (v: unknown) => typeof v === 'string' && (v === '' || /^\d{1,16}$/.test(v));
+const id = (v: unknown) => typeof v === 'string' && v.length > 0 && v.length <= 100;
+const ids = (v: unknown) => Array.isArray(v) && v.length <= 500 && v.every(id) && new Set(v).size === v.length;
+const oneOf = (...values: string[]) => (v: unknown) => typeof v === 'string' && values.includes(v);
+const dictionary = (v: unknown, check: (v: unknown) => boolean) => record(v) && Object.keys(v).length <= 500 && Object.entries(v).every(([key, value]) => id(key) && check(value));
+const side = oneOf('신청인측', '피신청인측');
+const list = (v: unknown, check: (v: unknown) => boolean, max = 500) => Array.isArray(v) && v.length <= max && v.every(check);
+const unique = (rows: unknown[]) => new Set(rows.map(row => (row as RecordValue).id)).size === rows.length;
+
+function validMember(v: unknown): boolean {
+  return record(v) && ['role', 'counterRole', 'number'].every(key => optional(v[key], text)) &&
+    ['value', 'counterValue'].every(key => optional(v[key], amount)) &&
+    optional(v.numberIsDefault, v => typeof v === 'boolean') &&
+    optional(v.valueType, oneOf('개별', '공통', '공통2', '흡수')) &&
+    ['relationValues', 'counterRelationValues'].every(key => optional(v[key], v => dictionary(v, amount)));
+}
+function validAppealClaim(v: unknown): boolean {
+  return record(v) && ['plaintiff', 'defendant'].every(key => {
+    const part = v[key];
+    return record(part) && ids(part.partyIds) && amount(part.amount);
   });
 }
+function validApplication(v: unknown): boolean {
+  return record(v) && optional(v.opponentIds, ids) &&
+    ['useManualAllocation', 'useCommon'].every(key => optional(v[key], v => typeof v === 'boolean')) &&
+    optional(v.opponentMethod, oneOf('균분', '직접 비율')) &&
+    ['ownerWeights', 'opponentWeights'].every(key => optional(v[key], v => dictionary(v, amount))) &&
+    optional(v.rates, v => dictionary(v, v => dictionary(v, v => record(v) && amount(v.n) && amount(v.d))));
+}
+function validCost(v: unknown): boolean {
+  return record(v) && id(v.id) && text(v.kind, 100) &&
+    ['paid', 'refund', 'recognized'].every(key => optional(v[key], amount)) &&
+    ['payer', 'ruleId', 'mainRuleId', 'counterRuleId'].every(key => optional(v[key], v => text(v, 100))) &&
+    ['method', 'title', 'evidence'].every(key => optional(v[key], text)) &&
+    optional(v.side, side) && optional(v.shared, v => typeof v === 'boolean') && optional(v.ids, ids) &&
+    optional(v.claim, oneOf('본소', '반소', '공통')) && optional(v.appealPart, oneOf('원고', '피고', '공통')) &&
+    ['claimSplit', 'appealSplit'].every(key => optional(v[key], oneOf('소가 비율', '균분'))) &&
+    optional(v.opponentMethod, oneOf('균분', '안분')) &&
+    optional(v.stampEntry, v => oneOf('claim', 'appeal')(v)) &&
+    (v.stampEntry === undefined || (v.kind === '인지대' && oneOf('본소', '반소')(v.claim))) &&
+    optional(v.application, validApplication) && optional(v.deliveryDetail, v => record(v) &&
+      ['incurred', 'decision', 'mobile'].every(key => optional(v[key], amount)));
+}
+function validRule(v: unknown): boolean {
+  return record(v) && id(v.id) && ids(v.left) && ids(v.right) &&
+    ['mode', 'scope', 'leftMethod', 'rightMethod'].every(key => optional(v[key], v => text(v, 100))) &&
+    ['n', 'd'].every(key => optional(v[key], amount)) &&
+    optional(v.claim, oneOf('', '본소', '반소', '본소와 반소')) && optional(v.appealPart, oneOf('원고', '피고'));
+}
+function validRecordedValue(v: unknown): boolean {
+  return record(v) && id(v.id) && ids(v.ids) && amount(v.amount) && optional(v.side, side);
+}
+function validStage(v: unknown): boolean {
+  if (!record(v) || !id(v.id)) return false;
+  if (!optional(v.level, oneOf('1심', '항소심', '상고심')) ||
+    !['value', 'counterValue'].every(key => optional(v[key], amount)) ||
+    !['number', 'counterNumber', 'counter'].every(key => optional(v[key], text)) ||
+    !['valueMode', 'applicantValueMode', 'opponentValueMode', 'counterValueMode', 'counterFeeMode']
+      .every(key => optional(v[key], oneOf('합산', '흡수'))) ||
+    !['applicantValueRelation', 'opponentValueRelation', 'counterValueRelation']
+      .every(key => optional(v[key], oneOf('합산', '흡수', '기타'))) ||
+    !['useIndividualValues', 'useCounterIndividualValues'].every(key => optional(v[key], v => typeof v === 'boolean')) ||
+    !optional(v.mainValueTarget, side) || !optional(v.appellantSelection, oneOf('신청인측', '피신청인측', '양측')) ||
+    !optional(v.members, v => dictionary(v, validMember)) ||
+    !['mainValues', 'counterValues'].every(key => optional(v[key], v => list(v, validRecordedValue))) ||
+    !optional(v.costs, v => list(v, validCost) && unique(v as unknown[])) ||
+    !optional(v.rules, v => list(v, validRule) && unique(v as unknown[])) ||
+    !optional(v.partialCounter, v => record(v) && ids(v.counterPlaintiffIds) && ids(v.counterDefendantIds)) ||
+    !optional(v.appealManualValues, v => record(v) && amount(v.value) && amount(v.counterValue))) return false;
+  return optional(v.appealValues, appeal => record(appeal) && v.level === '항소심' &&
+    validAppealClaim(appeal.main) && (v.counter ? validAppealClaim(appeal.counter) : appeal.counter === undefined));
+}
 
-export function validateLitigationCostCaseData(data: unknown): data is LitigationCostCaseData {
-  if (!data || typeof data !== 'object' || Array.isArray(data)) return false;
-  const value = data as Record<string, unknown>;
-  if (
-    typeof value.court !== 'string' || value.court.length > 200 ||
-    typeof value.caseNumber !== 'string' || value.caseNumber.length > 200 ||
-    typeof value.applicationDate !== 'string' || value.applicationDate.length > 20 ||
-    !Array.isArray(value.parties) || value.parties.length > 500 ||
-    !Array.isArray(value.stages) || value.stages.length > 20 ||
-    !Array.isArray(value.applicationCosts) || value.applicationCosts.length > 500
-  ) return false;
+// An unfinished draft may contain empty values; its object structure must still be safe to load.
+export function validateLitigationCostCaseData(v: unknown): boolean {
+  if (!record(v) || (v.schemaVersion !== undefined && v.schemaVersion !== 1) ||
+    !text(v.court, 200) || !text(v.caseNumber, 200) || !text(v.applicationDate, 20) ||
+    !list(v.parties, p => record(p) && id(p.id) && text(p.name) &&
+      oneOf('신청인', '피신청인', '신청외')(p.group) && optional(p.side, side)) ||
+    !unique(v.parties as unknown[]) || !list(v.stages, validStage, 20) || !unique(v.stages as unknown[]) ||
+    !list(v.applicationCosts, validCost) || !unique(v.applicationCosts as unknown[])) return false;
+  const partyIds = new Set((v.parties as Party[]).map(party => party.id));
+  const known = (values: string[]) => values.every(value => !value || partyIds.has(value));
+  const costReferences = (cost: Cost) => known([cost.payer || '', ...(cost.ids || []), ...(cost.application?.opponentIds || []),
+    ...Object.keys(cost.application?.ownerWeights || {}), ...Object.keys(cost.application?.opponentWeights || {}),
+    ...Object.entries(cost.application?.rates || {}).flatMap(([owner, rates]) => [owner, ...Object.keys(rates)])]);
+  for (const stage of v.stages as Stage[]) {
+    if (!known(Object.keys(stage.members || {})) || !(stage.costs || []).every(costReferences) ||
+      !(stage.rules || []).every(rule => known([...rule.left, ...rule.right])) ||
+      ![...(stage.mainValues || []), ...(stage.counterValues || [])].every(row => known(row.ids)) ||
+      !Object.values(stage.members || {}).every(member => known([...Object.keys(member.relationValues || {}), ...Object.keys(member.counterRelationValues || {})])) ||
+      ![stage.appealValues?.main, stage.appealValues?.counter].every(claim => !claim || known([...claim.plaintiff.partyIds, ...claim.defendant.partyIds])) ||
+      (stage.partialCounter && !known([...stage.partialCounter.counterPlaintiffIds, ...stage.partialCounter.counterDefendantIds]))) return false;
+  }
+  return (v.applicationCosts as Cost[]).every(costReferences) && new TextEncoder().encode(JSON.stringify(v)).byteLength <= 1_000_000;
+}
 
-  if (!value.stages.every(stage => {
-    if (!record(stage)) return true;
-    if (stage.appealManualValues !== undefined &&
-      (!record(stage.appealManualValues) || !amount(stage.appealManualValues.value) || !amount(stage.appealManualValues.counterValue))) return false;
-    if (Array.isArray(stage.costs) && stage.costs.some(cost => record(cost) &&
-      ((cost.appealPart !== undefined && !['공통', '원고', '피고'].includes(String(cost.appealPart))) ||
-       (cost.appealSplit !== undefined && !['소가 비율', '균분'].includes(String(cost.appealSplit))) ||
-       (record(cost.application) && cost.application.useManualAllocation !== undefined &&
-        typeof cost.application.useManualAllocation !== 'boolean')))) return false;
-    if (Array.isArray(stage.rules) && stage.rules.some(rule => record(rule) &&
-      rule.appealPart !== undefined && !['원고', '피고'].includes(String(rule.appealPart)))) return false;
-    if (stage.appealValues === undefined) return true;
-    const appeal = stage.appealValues;
-    return stage.level === '항소심' && record(appeal) && validAppealClaim(appeal.main) &&
-      (stage.counter ? validAppealClaim(appeal.counter) : appeal.counter === undefined) &&
-      amount(stage.value) && amount(stage.counterValue);
-  })) return false;
-  if (value.applicationCosts.some(cost => record(cost) && record(cost.application) &&
-    cost.application.useManualAllocation !== undefined && typeof cost.application.useManualAllocation !== 'boolean')) return false;
-  return Buffer.byteLength(JSON.stringify(data), 'utf8') <= 1_000_000;
+export function parseLitigationCostCaseData(value: unknown): LitigationCostCaseData | null {
+  if (!validateLitigationCostCaseData(value)) return null;
+  const v = value as RecordValue;
+  const normalizeCost = (value: unknown): Cost => {
+    const cost = value as Partial<Cost> & Pick<Cost, 'id' | 'kind'>;
+    return { payer: '', paid: '', refund: '0', shared: false, ids: cost.payer ? [cost.payer] : [],
+      method: '', evidence: '', title: '', ...cost,
+      ...(cost.application ? { application: { ...cost.application, opponentIds: cost.application.opponentIds ?? [] } } : {}) };
+  };
+  return { schemaVersion: 1, court: v.court as string, caseNumber: v.caseNumber as string,
+    applicationDate: v.applicationDate as string, parties: v.parties as Party[],
+    stages: (v.stages as Stage[]).map((stage, index) => ({
+      ...stage, number: stage.number ?? '', value: stage.value ?? '', counter: stage.counter ?? '',
+      counterValue: stage.counterValue ?? '', level: stageLevel(stage, index),
+      members: Object.fromEntries(Object.entries(stage.members || {}).map(([id, member]) =>
+        [id, { ...member, role: member.role ?? '', number: member.number ?? '', value: member.value ?? '', counterRole: member.counterRole ?? '' } as Member])),
+      costs: (stage.costs || []).map(normalizeCost),
+      rules: (stage.rules || []).map(rule => ({ ...rule, mode: rule.mode ?? '', n: rule.n ?? '', d: rule.d ?? '',
+        scope: rule.scope ?? '', claim: rule.claim ?? '', leftMethod: rule.leftMethod ?? '', rightMethod: rule.rightMethod ?? '' } as Rule)),
+    })), applicationCosts: (v.applicationCosts as unknown[]).map(normalizeCost) };
 }

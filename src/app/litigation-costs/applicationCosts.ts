@@ -1,12 +1,13 @@
-import { stageLevel, type ApplicationPolicy, type Cost, type Party, type Stage } from './caseInput';
+import { costOwnerIds, stageLevel, type ApplicationPolicy, type Cost, type Party, type Stage } from './caseInput';
 import { add, burden, calculateSteps, expenseNet, fraction, nothing, product, resolveRuleRoutes, type Amount, type CalculationStep, type ReviewedExpense } from './costReview';
 import { orderIssues } from './burdenOrders';
+import { calculationSupportIssues } from './calculationSupport';
 
 const natural = (value: string | undefined, label: string) => {
   if (!value || !/^\d{1,16}$/.test(value)) throw Error(label + '을 확인하세요.');
   return BigInt(value);
 };
-export const applicationOwners = (c: Cost) => (c.shared ? c.ids : [c.payer]).filter(Boolean);
+export const applicationOwners = (c: Cost) => costOwnerIds(c);
 
 function shares(ids: string[], method: string, values?: Record<string, string>): Amount[] {
   if (ids.length === 1) return [fraction(BigInt(1))];
@@ -25,6 +26,8 @@ export type ApplicationLine = {
 type ApplicationReview = { lines: ApplicationLine[]; errors: string[]; ownerTotals: Map<string, Amount>; expenses: ReviewedExpense[] };
 
 export function reviewAutomaticApplicationCosts(costs: Cost[], parties: Party[], stages: Stage[]): ApplicationReview {
+  const unsupported = calculationSupportIssues(stages);
+  if (unsupported.length) return { lines: [], errors: unsupported, ownerTotals: new Map(), expenses: [] };
   if (!costs.length) return { lines: [] as ApplicationLine[], errors: [] as string[], ownerTotals: new Map<string, Amount>(), expenses: [] as ReviewedExpense[] };
   const manualCosts = costs.filter(cost => cost.application?.useManualAllocation);
   if (manualCosts.length) {

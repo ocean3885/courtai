@@ -1,6 +1,7 @@
 import { type Party, type Stage } from './caseInput';
 import { add, burden, nothing, resolveRuleRoutes, subtract, truncateWon, type Amount, type reviewCosts } from './costReview';
 import { type reviewApplicationCosts } from './applicationCosts';
+import { relationKey } from './relationIndex';
 
 export function absoluteAmount(amount: Amount): Amount {
   return amount.n < BigInt(0) ? subtract(nothing, amount) : amount;
@@ -32,18 +33,23 @@ export function settleCosts(
   application: ReturnType<typeof reviewApplicationCosts>,
   stages: Stage[] = [],
 ) {
-  const total = (owner: string, debtor: string) => main.lines
-    .filter(l => l.owner === owner && l.debtor === debtor)
-    .reduce((sum, l) => add(sum, l.amount), nothing);
+  const mainAmounts = new Map<string, Amount>(), applicationAmounts = new Map<string, Amount>();
+  const relationships = new Set<string>();
+  for (const [lines, amounts] of [[main.lines, mainAmounts], [application.lines, applicationAmounts]] as const) {
+    for (const line of lines) {
+      const key = relationKey(line.owner, line.debtor);
+      amounts.set(key, add(amounts.get(key) ?? nothing, line.amount));
+      relationships.add(key);
+      relationships.add(relationKey(line.debtor, line.owner));
+    }
+  }
+  const total = (owner: string, debtor: string) => mainAmounts.get(relationKey(owner, debtor)) ?? nothing;
   return parties.filter(p => p.group === '신청인').flatMap(a =>
-    parties.filter(b => b.group === '피신청인' && [...main.lines, ...application.lines].some(l =>
-      (l.owner === a.id && l.debtor === b.id) || (l.owner === b.id && l.debtor === a.id),
-    )).map(b => {
+    parties.filter(b => b.group === '피신청인' && relationships.has(relationKey(a.id, b.id))).map(b => {
       const forward = total(a.id, b.id);
       const reverse = total(b.id, a.id);
       const net = subtract(forward, reverse);
-      const applicationAmount = application.lines.filter(l => l.owner === a.id && l.debtor === b.id)
-        .reduce((sum, l) => add(sum, l.amount), nothing);
+      const applicationAmount = applicationAmounts.get(relationKey(a.id, b.id)) ?? nothing;
       const combinedAmount = add(net, applicationAmount);
       const respondentRecoveryExcluded = !main.ownerTotals.has(b.id) && cannotRecover(stages, b.id, a.id);
       let missing = '';

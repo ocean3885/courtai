@@ -6,11 +6,12 @@ const root = path.resolve(__dirname, '..');
 module.exports = function loader(mocks = {}) {
   const cache = new Map();
   function load(file) {
-    const filename = path.resolve(root, file);
+    let filename = path.resolve(root, file);
+    if (!fs.existsSync(filename) && filename.endsWith('.ts') && fs.existsSync(filename + 'x')) filename += 'x';
     if (cache.has(filename)) return cache.get(filename).exports;
     const loadedModule = { exports: {} }; cache.set(filename, loadedModule);
     const source = ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
-      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, esModuleInterop: true },
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, esModuleInterop: true, jsx: ts.JsxEmit.ReactJSX },
     }).outputText;
     const localRequire = name => {
       if (Object.hasOwn(mocks, name)) return mocks[name];

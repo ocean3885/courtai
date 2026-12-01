@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { isApplicantSideParty, type Cost, type Party, type Stage } from './caseInput';
 import { money, type Amount, type ReviewedExpense } from './costReview';
 import { calculateLitigationCosts, expenseRemark, type LitigationCalculation } from './litigationCalculation';
@@ -47,14 +47,14 @@ function SettlementDetails({ rows, formula, label }: { rows: Settlement[]; formu
 
 export function CostReview({ parties, stages, applicationCosts, applicationCaseNumber, label }: Props) {
   const [showStatementModal, setShowStatementModal] = useState(false);
-  if (stages.some(stage => stage.counter && stage.partialCounter)) {
+  const calculation = useMemo(() => calculateLitigationCosts(parties, stages, applicationCosts), [parties, stages, applicationCosts]);
+  if (!calculation.supported) {
     return <section id="cost-review" aria-label="소송비용 계산 및 상환액 산출"
       className="scroll-mt-24 rounded-xl border border-amber-300 bg-amber-50 p-5 text-sm text-amber-950">
       <h2 className="text-lg font-bold">소송비용 계산 및 상환액 산출</h2>
       <p className="mt-2">일부반소 당사자 선택은 저장됩니다. 해당 범위의 상환액 계산과 PDF 인쇄는 아직 지원하지 않아 결과를 표시하지 않습니다.</p>
     </section>;
   }
-  const calculation = calculateLitigationCosts(parties, stages, applicationCosts);
   const { main, application, settlements } = calculation;
   const { lines, errors } = main;
   const report = buildSettlementReport(calculation);
@@ -74,7 +74,7 @@ export function CostReview({ parties, stages, applicationCosts, applicationCaseN
     const remark = expenseRemark(expense);
     return <tr key={key} className="border-t border-slate-100 align-top">
       <td className="whitespace-nowrap px-3 py-2.5 text-slate-600">{scope}</td>
-      <th scope="row" className="px-3 py-2.5 text-left font-medium text-slate-900">{expense.cost.title || expense.cost.kind}</th>
+      <th scope="row" className="px-3 py-2.5 text-left font-medium text-slate-900">{expense.displayName || expense.cost.title || expense.cost.kind}</th>
       <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">{applicantSide ? won(expense.recognized) : '—'}</td>
       <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">{applicantSide ? '—' : won(expense.recognized)}</td>
       <td className="min-w-[260px] max-w-[440px] break-words px-3 py-2.5 text-xs leading-relaxed text-slate-600">{remark || '—'}</td>

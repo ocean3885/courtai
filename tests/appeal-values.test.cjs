@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const load = require('./load-ts.cjs')();
 const { appealValueIssues } = load('src/app/litigation-costs/appealValues.ts');
-const { reviewCosts, stageEffectiveValue, counterEffectiveValue, resolveFeeBasisValue, inferredCostClaim, money } = load('src/app/litigation-costs/costReview.ts');
+const { reviewCosts, stageEffectiveValue, counterEffectiveValue, resolveFeeBasisValue, inferredCostClaim, inferredCostAppealPart, money } = load('src/app/litigation-costs/costReview.ts');
 const { calculateLitigationCosts, describeOrder } = load('src/app/litigation-costs/litigationCalculation.ts');
 const { validateLitigationCostCaseData } = load('src/lib/litigation-cost-validation.ts');
 const { conflictingOrderPairs, summarizeOrders } = load('src/app/litigation-costs/burdenOrders.ts');
@@ -94,7 +94,7 @@ test('본소와 반소에 모두 항소한 당사자의 인지대는 청구를 �
   s.costs = [stamp];
   s.rules = [rule('all', '본소와 반소', '2측 전부 부담')];
   assert.equal(inferredCostClaim(stamp, s, parties), undefined);
-  assert.match(reviewCosts([s], parties).errors.join(' '), /비용 발생 범위를 직접 선택/);
+  assert.match(reviewCosts([s], parties).errors.join(' '), /청구별 인지대 내역으로 지정/);
   stamp.claim = '반소';
   assert.equal(inferredCostClaim(stamp, s, parties), '반소');
   assert.deepEqual(reviewCosts([s], parties).errors, []);
@@ -116,6 +116,64 @@ test('항소심 반소 부분별 소송총비용 주문은 1심 비용에도 입
   assert.deepEqual(result.errors, []);
   assert.deepEqual(result.lines.filter(line => line.amount.n > 0n).map(line => [line.order, money(line.amount)]),
     [['항소심 · 소송총비용 · 반소 원고 불복분', '60원']]);
+});
+
+test('반소 항소 인지대는 귀속 당사자의 불복 부분으로 자동 연결하고 해당 주문만 적용한다', () => {
+  const s = appeal();
+  s.costs = [cost('plaintiff-stamp', 'b', '인지대', 100), cost('defendant-stamp', 'a', '인지대', 200, { claim: '반소' })];
+  s.rules = [
+    rule('plaintiff', '반소', '1측 전부 부담', { appealPart: '원고' }),
+    rule('defendant', '반소', '2측 전부 부담', { appealPart: '피고' }),
+  ];
+  assert.deepEqual(s.costs.map(c => inferredCostAppealPart(c, s)), ['원고', '피고']);
+  const result = reviewCosts([s], parties);
+  assert.deepEqual(result.errors, []);
+  assert.deepEqual(result.lines.map(line => [line.owner, line.kind, money(line.amount)]), [
+    ['b', '인지대 · 반소 원고 불복분', '100원'],
+    ['a', '인지대 · 반소 피고 불복분', '200원'],
+  ]);
+  assert(s.costs.every(c => c.appealPart === undefined), '자동 결과를 저장값에 고정하지 않는다');
+});
+
+test('인지대 불복분 직접 지정과 저장된 공통비용 배분은 자동 연결보다 우선한다', () => {
+  const s = appeal();
+  const stamp = cost('stamp', 'b', '인지대', 100, { claim: '반소' });
+  s.costs = [stamp];
+  s.rules = [
+    rule('plaintiff', '반소', '1측 전부 부담', { appealPart: '원고' }),
+    rule('defendant', '반소', '2측 전부 부담', { appealPart: '피고' }),
+  ];
+  stamp.appealPart = '피고';
+  assert.equal(inferredCostAppealPart(stamp, s), '피고');
+  assert.deepEqual(reviewCosts([s], parties).lines.map(line => money(line.amount)), ['0원']);
+  stamp.appealPart = '공통';
+  assert.equal(inferredCostAppealPart(stamp, s), '공통');
+  assert.match(reviewCosts([s], parties).errors.join(' '), /공통비용 배분 기준/);
+  stamp.appealSplit = '균분';
+  delete stamp.appealPart;
+  assert.equal(inferredCostAppealPart(stamp, s), undefined, '기존 공통비용 설정을 유지');
+  const savedResult = reviewCosts([s], parties);
+  assert.deepEqual(savedResult.errors, []);
+  assert.deepEqual(savedResult.lines.map(line => money(line.amount)), ['50원', '0원']);
+  delete stamp.appealSplit;
+  assert.equal(inferredCostAppealPart(stamp, s), '원고', '설정 해제 시 자동 연결 복귀');
+});
+
+test('불복분 자동 연결은 당해 항소심 인지대에 한정하고 혼합·누락 당사자는 추정하지 않는다', () => {
+  const s = appeal();
+  const stamp = cost('stamp', 'b', '인지대', 100);
+  assert.equal(inferredCostAppealPart({ ...stamp, kind: '변호사보수' }, s), undefined);
+  assert.equal(inferredCostAppealPart({ ...stamp, kind: '송달료' }, s), undefined);
+  assert.equal(inferredCostAppealPart(stamp, { ...s, level: '1심' }), undefined);
+  assert.equal(inferredCostAppealPart(stamp, { ...s, level: '상고심' }), undefined);
+  assert.equal(inferredCostAppealPart(stamp, { ...s, appealValues: undefined }), undefined);
+  assert.equal(inferredCostAppealPart({ ...stamp, payer: '' }, s), undefined);
+  assert.equal(inferredCostAppealPart({ ...stamp, payer: 'unknown' }, s), undefined);
+  assert.equal(inferredCostAppealPart({ ...stamp, shared: true, ids: ['a', 'b'] }, s), undefined);
+  s.appealValues.counter.plaintiff.partyIds.push('b2');
+  assert.equal(inferredCostAppealPart({ ...stamp, shared: true, ids: ['b', 'b2'] }, s), '원고');
+  s.appealValues.counter.defendant.partyIds.push('b');
+  assert.equal(inferredCostAppealPart(stamp, s), undefined);
 });
 
 test('반소 불복 부분별 주문이 다르면 신청비용 자동 적용을 막고 직접 부담률을 계산한다', () => {

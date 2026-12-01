@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getUserIdFromRequest } from '@/lib/auth';
 import { query } from '@/lib/db';
-import { validateLitigationCostCaseData } from '@/lib/litigation-cost-validation';
+import { restoreLitigationCase } from '@/app/litigation-costs/caseMigration';
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -21,7 +21,9 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
       FROM litigation_cost_cases WHERE id = $1 AND user_id = $2
     `, [id, userId])).rows[0];
     if (!record) return NextResponse.json({ error: '자료를 찾을 수 없습니다.' }, { status: 404 });
-    return NextResponse.json(record);
+    const data = restoreLitigationCase(record.data);
+    if (!data) return NextResponse.json({ error: '저장 자료의 구조가 올바르지 않아 불러올 수 없습니다.' }, { status: 422 });
+    return NextResponse.json({ ...record, data });
   } catch (error) {
     console.error('Litigation cost case fetch error:', error);
     return NextResponse.json({ error: '자료를 불러오지 못했습니다.' }, { status: 500 });
@@ -35,8 +37,8 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
     const { id } = await params;
     if (!validId(id)) return NextResponse.json({ error: '자료를 찾을 수 없습니다.' }, { status: 404 });
 
-    const data: unknown = await request.json();
-    if (!validateLitigationCostCaseData(data)) {
+    const data = restoreLitigationCase(await request.json());
+    if (!data) {
       return NextResponse.json({ error: '저장 자료의 형식이 올바르지 않습니다.' }, { status: 400 });
     }
     const title = data.caseNumber.trim() || `${data.court.trim()} 소송비용액확정`.trim();

@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const ts = require('typescript');
-const load = require('./load-ts.cjs')();
+const load = require('./load-ts.cjs')({ react: new Proxy({}, { get: (_, key) => react[key] }) });
 const { calculateLitigationCosts } = load('src/app/litigation-costs/litigationCalculation.ts');
 const source = ts.transpileModule(fs.readFileSync('src/app/litigation-costs/PartyForm.tsx', 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX },
@@ -375,4 +375,119 @@ test('저장된 기본 부담 주문만 연결된 당사자는 삭제할 수 있
     assert.equal(f.current().rules.length, edited ? 1 : 0);
     if (edited) assert.match(states[8].message, /1심 부담 주문 1/);
   }
+});
+
+function detailedStampFixture() {
+  const f = setup(true);
+  f.current().level = '항소심';
+  states[5] = '항소심';
+  f.current().costs = [];
+  f.current().appealValues = {
+    main: { plaintiff: { partyIds: ['a'], amount: '20000000' }, defendant: { partyIds: [], amount: '' } },
+    counter: { plaintiff: { partyIds: ['b'], amount: '15000000' }, defendant: { partyIds: ['a'], amount: '10000000' } },
+  };
+  f.current().rules = ['본소', '반소'].map(claim => ({ id: claim, claim, left: ['a', 'a2'], right: ['b', 'b2'],
+    mode: '2측 전부 부담', scope: '항소심 비용', leftMethod: '균분', rightMethod: '균분' }));
+  return f;
+}
+function stampSection(f, side = '신청인측') {
+  return nodes(f.render(), n => n.type === 'section' && n.props['aria-label'] === side + ' 인지대')[0];
+}
+function clickText(root, title) {
+  const button = nodes(root, n => n.type === 'button' && text(n) === title)[0];
+  assert(button, title); button.props.onClick();
+}
+function enterAmount(root, label, value) {
+  const field = nodes(root, n => n.type === 'input' && n.props['aria-label'] === label)[0];
+  assert(field, label);
+  field.props.onChange({ currentTarget: { value, selectionStart: value.length, setSelectionRange() {} } });
+}
+
+test('청구별 인지대 구역은 금액·0원 내역을 자동 생성하지 않고 범위 선택·자동 복귀 UI를 제거', () => {
+  const f = detailedStampFixture();
+  const root = f.render();
+  assert.equal(f.current().costs.length, 0);
+  assert(text(root).includes('본소 항소 인지대'));
+  assert(text(root).includes('반소 항소 인지대 · 피고 불복분'));
+  assert.equal(nodes(root, n => n.type === 'select' && n.props['aria-label'] === '비용 발생 범위').length, 0);
+  assert.equal(nodes(root, n => n.type === 'button' && text(n) === '자동 연결로 돌아가기').length, 0);
+  clickText(stampSection(f), '+ 본소 항소 인지대');
+  clickText(stampSection(f), '+ 반소 항소 인지대 · 피고 불복분');
+  clickText(stampSection(f, '피신청인측'), '+ 반소 항소 인지대 · 원고 불복분');
+  assert.deepEqual(f.current().costs.map(c => [c.claim, c.appealPart, c.payer, c.paid, c.stampEntry]), [
+    ['본소', undefined, 'a', '', 'appeal'], ['반소', '피고', 'a', '', 'appeal'], ['반소', '원고', 'b', '', 'appeal'],
+  ]);
+  assert.equal(nodes(f.render(), n => n.type === 'select' && n.props['aria-label'] === '반소 비용 적용 불복 부분').length, 0);
+});
+
+test('다수 항소인은 비용 한 건에서 귀속자를 선택하고 공동지출 균분·안분을 유지', () => {
+  const f = detailedStampFixture();
+  f.current().appealValues.main.plaintiff.partyIds.push('a2');
+  clickText(stampSection(f), '+ 본소 항소 인지대');
+  assert.equal(f.current().costs.length, 1);
+  assert.equal(f.current().costs[0].payer, '');
+  assert.deepEqual(f.current().costs[0].ids, []);
+  let card = nodes(stampSection(f), n => n.type === 'div' && n.props.className === 'space-y-3 rounded-lg border border-slate-200 bg-white p-3.5 shadow-2xs')[0];
+  clickText(card, '신청인 1 a');
+  card = nodes(stampSection(f), n => n.type === 'div' && n.props.className === 'space-y-3 rounded-lg border border-slate-200 bg-white p-3.5 shadow-2xs')[0];
+  clickText(card, '신청인 2 a2');
+  assert.equal(f.current().costs[0].shared, true);
+  assert.deepEqual(f.current().costs[0].ids, ['a', 'a2']);
+  assert.equal(f.current().costs[0].method, '안분');
+  clickText(stampSection(f), '균분(1/n)');
+  assert.equal(f.current().costs[0].method, '균분');
+});
+
+test('항소범위 변경은 기존 금액·귀속을 보존하고 명시적으로 다른 청구로 옮길 때만 재연결', () => {
+  const f = detailedStampFixture();
+  clickText(stampSection(f), '+ 본소 항소 인지대');
+  enterAmount(stampSection(f), '납부액 (원)', '1234');
+  const fieldset = nodes(f.render(), n => n.type === 'fieldset' &&
+    text(nodes(n, child => child.type === 'legend')[0]) === '본소 항소 범위')[0];
+  const selected = nodes(fieldset, n => n.type === 'label' && text(n).includes('신청인 1 a'))[0];
+  nodes(selected, n => n.type === 'input')[0].props.onChange({ target: { checked: false } });
+  assert.equal(f.current().costs[0].paid, '1234');
+  assert.equal(f.current().costs[0].payer, 'a');
+  assert.equal(f.current().costs[0].claim, '본소');
+  assert(text(stampSection(f)).includes('항소범위 변경으로 확인이 필요한 인지대'));
+  clickText(stampSection(f), '기존 금액을 이 구역으로 이동 · 반소 항소 인지대 · 피고 불복분');
+  assert.equal(f.current().costs[0].paid, '1234');
+  assert.equal(f.current().costs[0].claim, '반소');
+  assert.equal(f.current().costs[0].appealPart, '피고');
+});
+
+test('기존 공동 인지대는 불러온 상태로 보존하고 합계 검증 후에만 청구별로 분리', () => {
+  const f = detailedStampFixture();
+  f.current().costs = [{ id: 'legacy', payer: 'a', kind: '인지대', paid: '500', refund: '100', recognized: '320',
+    claim: '공통', claimSplit: '균분', shared: true, ids: ['a', 'a2'], method: '안분', title: '', evidence: '영수증' }];
+  f.current().appealValues.main.plaintiff.partyIds.push('a2');
+  f.current().appealValues.counter.defendant.partyIds.push('a2');
+  const before = structuredClone(f.current().costs);
+  f.render();
+  assert.deepEqual(f.current().costs, before);
+  for (const title of ['본소 항소 인지대', '반소 항소 인지대 · 피고 불복분']) {
+    enterAmount(stampSection(f), title + ' 납부액 (원)', '200');
+    enterAmount(stampSection(f), title + ' 환급액 (원)', '50');
+    enterAmount(stampSection(f), title + ' 인정액 (원)', '150');
+  }
+  clickText(stampSection(f), '합계 확인 후 나누기');
+  assert.deepEqual(f.current().costs, before, '합계 불일치 시 원본 보존');
+  assert(text(stampSection(f)).includes('납부액 합계가 기존 내역과 같아야 합니다.'));
+  for (const title of ['본소 항소 인지대', '반소 항소 인지대 · 피고 불복분']) {
+    enterAmount(stampSection(f), title + ' 납부액 (원)', '250');
+    enterAmount(stampSection(f), title + ' 인정액 (원)', '160');
+  }
+  clickText(stampSection(f), '합계 확인 후 나누기');
+  assert.equal(f.current().costs.length, 2);
+  assert.deepEqual(f.current().costs.map(c => [c.claim, c.paid, c.refund, c.recognized]),
+    [['본소', '250', '50', '160'], ['반소', '250', '50', '160']]);
+  assert(f.current().costs.every(c => c.shared && c.method === '안분' && c.ids.join(',') === 'a,a2' && c.evidence === '영수증'));
+});
+
+test('체크된 항소인이 없는 측에는 인지대 추가를 제공하지 않으며 다른 비목은 유지', () => {
+  const f = detailedStampFixture();
+  f.current().appealValues.counter.plaintiff = { partyIds: [], amount: '' };
+  assert.equal(nodes(stampSection(f, '피신청인측'), n => n.type === 'button').length, 0);
+  assert(text(stampSection(f, '피신청인측')).includes('항소인을 먼저 선택하세요.'));
+  assert(nodes(f.render(), n => n.type === 'button' && text(n) === '+ 송달료').length > 0);
 });

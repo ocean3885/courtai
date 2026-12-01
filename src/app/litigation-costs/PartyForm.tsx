@@ -1,13 +1,18 @@
 'use client';
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { ordinaryFeeFormula, ordinaryFeeLimit } from './ordinaryFee';
+import { ordinaryFeeLimit } from './ordinaryFee';
 import { formatAmountInput, changeAmountInput } from './amountInput';
+import { Field, Pick, input, button, small } from './formControls';
+import { CostEditor } from './CostEditor';
+import { StampCostSection } from './StampCostSection';
 
 import {
+  costOwnerIds,
   levels,
   stageLevel,
   isApplicantSideParty,
+  isApplicantCost,
   type Level,
   type RecordedValue,
   type Rule,
@@ -20,25 +25,19 @@ import {
   type Member,
   type Stage,
   type Cost,
-  type CostClaim,
-  type ClaimSplit,
 } from './caseInput';
 import { CostReview } from './CostReview';
 import { RelationValueInput } from './RelationValueInput';
 import { BurdenOrderSection } from './BurdenOrderSection';
-import { ApplicationCostAllocation } from './ApplicationCostAllocation';
 import {
-  allocationMemberValue,
   counterEffectiveValue,
-  inferredCostClaim,
-  needsClaimAllocation,
-  needsAppealPartAllocation,
-  opponentAllocationGroups,
-  resolveFeeBasisValue,
   stageEffectiveValue,
   stageMemberValue,
 } from './costReview';
 import { appealClaimValue, appealValueIssues } from './appealValues';
+import { useCaseDraft } from './useCaseDraft';
+import { patchCaseStage, changeAppealValues, createStageCost } from './caseCommands';
+import { listSavedCases, loadLitigationCase, saveLitigationCase, deleteLitigationCase, type SavedLitigationCase } from './caseRepository';
 
 const roleOptionsByLevel: Record<Level, readonly string[]> = {
   '1심': ['원고', '피고'],
@@ -55,7 +54,6 @@ const mainDefendantRoleByLevel: Record<Level, string> = {
   항소심: '피항소인',
   상고심: '피상고인',
 };
-const splitOptions = ['균분', '안분'] as const;
 const valueTargetLabels: Record<PartySide, string> = {
   신청인측: '신청인 측',
   피신청인측: '피신청인 측',
@@ -139,103 +137,13 @@ const sortStagesByLevel = (list: Stage[]): Stage[] =>
       levels.indexOf(stageLevel(a, list.indexOf(a))) - levels.indexOf(stageLevel(b, list.indexOf(b)))
   );
 const uid = () => crypto.randomUUID();
-const button =
-  'rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40';
-type SavedLitigationCase = {
-  id: number;
-  title: string;
-  court: string;
-  case_number: string;
-  application_date: string;
-  updated_at: string;
-};
-const input =
-  'mt-1 block h-11 w-full min-w-0 rounded-md border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 focus:border-blue-600 focus:outline-2 focus:outline-blue-600';
 const stageCheckbox =
   'inline-flex h-11 cursor-pointer items-center gap-2 rounded-lg border px-3.5 text-sm font-semibold';
 const grid = 'grid gap-3 sm:grid-cols-2 lg:grid-cols-3';
-const box = 'space-y-3 rounded-lg border border-slate-200 bg-white p-3.5 shadow-2xs';
-const small = 'text-sm text-slate-600';
 
 const natural = (v: string) => (/^\d{1,16}$/.test(v) ? BigInt(v) : null);
 const won = (v: bigint) => v.toLocaleString('ko-KR') + '원';
 
-function Field({
-  label,
-  value,
-  change,
-  numeric = false,
-  claimValue = false,
-  compact = false,
-  disabled = false,
-}: {
-  label: string;
-  value: string;
-  change?: (v: string) => void;
-  numeric?: boolean;
-  claimValue?: boolean;
-  compact?: boolean;
-  disabled?: boolean;
-}) {
-  const isNumeric = numeric || claimValue;
-  const parsed = isNumeric && value !== '' ? natural(value) : null;
-  const invalid = !disabled && !!change && isNumeric && value !== '' && parsed === null;
-  const fieldInput = compact ? input.replace('h-11', 'h-9').replace('py-2', 'py-1') : input;
-  return (
-    <label className={`block min-w-0 font-medium text-slate-800 ${compact ? 'text-xs' : 'text-sm'}`}>
-      <span>{label}</span>
-      <input
-        className={isNumeric ? `${fieldInput} text-right tabular-nums read-only:bg-slate-50 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500` : fieldInput}
-        value={isNumeric ? formatAmountInput(value) : value}
-        aria-label={label}
-        inputMode={isNumeric ? 'numeric' : 'text'}
-        aria-invalid={invalid}
-        disabled={disabled}
-        readOnly={!change}
-        onChange={change && ((e) => {
-          if (isNumeric) {
-            changeAmountInput(e.currentTarget, change);
-          } else {
-            const raw = e.currentTarget.value;
-            change(raw);
-          }
-        })}
-      />
-      {invalid && (
-        <span className="mt-1 block text-xs text-red-700">
-          0 이상의 정수를 입력하세요 (최대 16자리).
-        </span>
-      )}
-    </label>
-  );
-}
-function Pick({
-  label,
-  value,
-  options,
-  names,
-  change,
-}: {
-  label: string;
-  value: string;
-  options: readonly string[];
-  names?: Record<string, string>;
-  change: (v: string) => void;
-}) {
-  return (
-    <label className="block text-sm font-medium text-slate-800">
-      {label}
-      <select className={input} aria-label={label} value={value} onChange={(e) => change(e.target.value)}>
-        <option value="">선택</option>
-        {options.map((x) => (
-          <option key={x} value={x}>
-            {names?.[x] || x}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-}
 function Section({
   id,
   title,
@@ -350,16 +258,10 @@ function hasStageData(s: Stage): boolean {
 }
 
 export default function PartyForm() {
-  const [court, setCourt] = useState('');
-  const [caseNumber, setCaseNumber] = useState('');
-  const [applicationDate, setApplicationDate] = useState('');
-  const [parties, setParties] = useState<Party[]>(initialParties);
-  const [stages, setStages] = useState<Stage[]>(() => [
-    { ...stage('first', '1심'), members: { a: member('1'), b: member('1') } },
-  ]);
-  const [activeStageLevel, setActiveStageLevel] = useState<Level>('1심');
-  const [showAllStages, setShowAllStages] = useState(false);
-  const [applicationCosts, setApplicationCosts] = useState<Cost[]>([]);
+  const { court, setCourt, caseNumber, setCaseNumber, applicationDate, setApplicationDate,
+    parties, setParties, stages, setStages, activeStageLevel, setActiveStageLevel,
+    showAllStages, setShowAllStages, applicationCosts, setApplicationCosts } = useCaseDraft(initialParties,
+      () => [{ ...stage('first', '1심'), members: { a: member('1'), b: member('1') } }]);
   const [notification, setNotification] = useState({ message: '', autoDismiss: false });
   const notice = notification.message;
   const [savedCases, setSavedCases] = useState<SavedLitigationCase[]>([]);
@@ -387,13 +289,8 @@ export default function PartyForm() {
 
   useEffect(() => {
     let active = true;
-    fetch('/api/litigation-costs')
-      .then(async (response) => {
-        if (response.status === 401) throw new Error('로그인 후 저장 자료를 불러올 수 있습니다.');
-        if (!response.ok) throw new Error('저장 자료 목록을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.');
-        const cases: SavedLitigationCase[] = await response.json();
-        if (active) setSavedCases(cases);
-      })
+    listSavedCases()
+      .then(cases => { if (active) setSavedCases(cases); })
       .catch((error: unknown) => {
         if (active) setSavedCasesError(error instanceof Error ? error.message : '저장 자료 목록을 불러오지 못했습니다.');
       })
@@ -408,10 +305,7 @@ export default function PartyForm() {
     setIsLoadingSaved(true);
     setNotice('');
     try {
-      const response = await fetch(`/api/litigation-costs/${id}`);
-      const result = await response.json();
-      if (response.status === 401) throw new Error('로그인 후 저장 자료를 불러올 수 있습니다.');
-      if (!response.ok) throw new Error(result.error || '저장 자료를 불러오지 못했습니다.');
+      const result = await loadLitigationCase(id);
       const data = result.data;
       const firstStage = data.stages[0];
       const level = firstStage ? stageLevel(firstStage, 0) : '1심';
@@ -440,10 +334,7 @@ export default function PartyForm() {
     setDeletingId(targetId);
     setNotice('');
     try {
-      const response = await fetch(`/api/litigation-costs/${targetId}`, { method: 'DELETE' });
-      const result = await response.json();
-      if (response.status === 401) throw new Error('로그인 후 삭제할 수 있습니다.');
-      if (!response.ok) throw new Error(result.error || '삭제하지 못했습니다.');
+      const result = await deleteLitigationCase(targetId);
       setSavedCases((old) => old.filter((item) => item.id !== targetId));
       setConfirmDeleteId(null);
       if (recordId === targetId) {
@@ -470,22 +361,14 @@ export default function PartyForm() {
         counterValue: s.counter ? counterEffectiveValue(s)?.toString() || '' : '',
       } : s), applicationCosts };
     try {
-      const response = await fetch(recordId ? `/api/litigation-costs/${recordId}` : '/api/litigation-costs', {
-        method: recordId ? 'PATCH' : 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data),
-      });
-      const result = await response.json();
-      if (response.status === 401) throw new Error('로그인 후 저장할 수 있습니다.');
-      if (!response.ok) throw new Error(result.error || '저장하지 못했습니다.');
+      const result = await saveLitigationCase(recordId, data);
       setRecordId(result.id);
       setConfirmDeleteId(null);
       setNotice(result.message || '저장되었습니다.', true);
-      const listResponse = await fetch('/api/litigation-costs');
-      if (listResponse.ok) {
-        setSavedCases(await listResponse.json());
+      try {
+        setSavedCases(await listSavedCases());
         setSavedCasesError('');
-      }
+      } catch (error) { setSavedCasesError(error instanceof Error ? error.message : '목록을 갱신하지 못했습니다.'); }
     } catch (error) {
       setNotice(error instanceof Error ? error.message : '저장 중 오류가 발생했습니다.');
     } finally {
@@ -528,32 +411,11 @@ export default function PartyForm() {
   const firstStage = stages.find((s, index) => stageLevel(s, index) === '1심');
 
   function patchStage(id: string, patch: Partial<Stage>) {
-    setStages((old) => old.map((s) => (s.id === id ? { ...s, ...patch } : s)));
+    setStages((old) => patchCaseStage(old, id, patch));
   }
 
   function updateAppealValues(s: Stage, appealValues: AppealValues) {
-    const main = appealClaimValue(appealValues.main);
-    const counter = appealClaimValue(appealValues.counter);
-    const appellantIds = new Set([appealValues.main, appealValues.counter].filter(Boolean)
-      .flatMap(claim => [...claim!.plaintiff.partyIds, ...claim!.defendant.partyIds]));
-    const members = Object.fromEntries(Object.entries(s.members).map(([id, value]) => {
-      const party = parties.find(candidate => candidate.id === id);
-      const oppositeAppeal = party && [...appellantIds].some(otherId => {
-        const other = parties.find(candidate => candidate.id === otherId);
-        return other && isApplicantSideParty(other) !== isApplicantSideParty(party);
-      });
-      const role = appellantIds.has(id)
-        ? oppositeAppeal ? '항소인 겸 피항소인' : '항소인'
-        : oppositeAppeal ? '피항소인' : '';
-      return [id, { ...value, role }];
-    }));
-    patchStage(s.id, {
-      appealValues,
-      members,
-      appellantSelection: undefined,
-      ...(main === null ? {} : { value: String(main) }),
-      ...(s.counter && counter !== null ? { counterValue: String(counter) } : {}),
-    });
+    patchStage(s.id, changeAppealValues(s, appealValues, parties));
   }
 
   function changeFirstStageNumber(partyId: string, number: string) {
@@ -599,7 +461,7 @@ export default function PartyForm() {
       });
       return changed ? next : current;
     });
-  }, [applyMainPartyDefaults, parties, stages]);
+  }, [applyMainPartyDefaults, parties, stages, setStages]);
 
   function toggleStageLevel(lv: Level, checked: boolean) {
     if (checked) {
@@ -713,34 +575,8 @@ export default function PartyForm() {
     );
   }
 
-  function isApplicantCost(c: Cost): boolean {
-    if (c.side) return c.side === '신청인측';
-    const firstOwner = (c.shared ? c.ids[0] : c.payer) || c.payer;
-    const ownerParty = parties.find((p) => p.id === firstOwner);
-    return !ownerParty || isApplicantSideParty(ownerParty);
-  }
-
-  function createSideStageCost(s: Stage, sideGroup: 'applicant' | 'opponent', kind: string): Cost {
-    const sidePeople = parties.filter(
-      (p) =>
-        s.members[p.id] && (sideGroup === 'applicant' ? isApplicantSideParty(p) : !isApplicantSideParty(p))
-    );
-    const assignedFeeIds = new Set(s.costs.filter(c => c.kind === '변호사보수').flatMap(c => c.shared ? c.ids : [c.payer]));
-    const available = sidePeople.filter(p => kind !== '변호사보수' || !assignedFeeIds.has(p.id));
-    const target = available.length === 1 ? available[0].id : '';
-    return {
-      id: uid(),
-      side: sideGroup === 'applicant' ? '신청인측' : '피신청인측',
-      payer: target,
-      kind,
-      paid: '',
-      refund: '0',
-      shared: false,
-      ids: target ? [target] : [],
-      method: kind === '변호사보수' || kind === '인지대' ? '안분' : '균분',
-      evidence: '',
-      title: '',
-    };
+  function createSideStageCost(s: Stage, side: 'applicant' | 'opponent', kind: string): Cost {
+    return createStageCost(s, parties, side, kind, uid());
   }
 
   function createApplicationCost(kind: string): Cost {
@@ -1052,425 +888,11 @@ export default function PartyForm() {
   }
 
   function costEditor(c: Cost, update: (patch: Partial<Cost>) => void, remove: () => void, s?: Stage) {
-    const paid = natural(c.paid),
-      refund = natural(c.refund);
-    const net = paid !== null && refund !== null && paid >= refund ? paid - refund : null;
-    const costIsApplicant = isApplicantCost(c);
-    const eligible = s
-      ? parties.filter(
-          (p) => s.members[p.id] && (costIsApplicant ? isApplicantSideParty(p) : !isApplicantSideParty(p))
-        )
-      : parties.filter(p => p.group === '신청인');
-    const owners = s ? (c.shared ? c.ids : [c.payer]).filter(Boolean) : eligible.map(p => p.id);
-    const normalizedMethod = c.method === '소가 비율' ? '안분' : c.method;
-    const weights = owners.map((id) => {
-      if (normalizedMethod === '균분') return BigInt(1);
-      const party = parties.find((p) => p.id === id);
-      return s && party ? allocationMemberValue(s, party) : null;
-    });
-    const sum = weights.reduce<bigint>((total, w) => total + (w ?? BigInt(0)), BigInt(0));
-    const feeBasis = s && c.kind === '변호사보수' ? resolveFeeBasisValue(c, s) : null;
-    const feeLimit = feeBasis !== null ? ordinaryFeeLimit(feeBasis) : null;
-    const separateClaims = Boolean(s?.counter && needsClaimAllocation(stages, stages.findIndex(v => v.id === s.id), owners));
-    const directionalAppeal = Boolean(s?.counter && (needsAppealPartAllocation(stages, stages.findIndex(v => v.id === s.id), owners) || c.appealPart || c.appealSplit));
-    const costClaim = s ? inferredCostClaim(c, s, parties) : undefined;
-    const showClaim = Boolean(s?.counter && (c.kind === '변호사보수' || separateClaims ||
-      (s.appealValues && c.kind === '인지대') || c.claim || c.claimSplit || c.mainRuleId || c.counterRuleId));
-    const candidateRules =
-      s?.rules.filter(
-        (r) => owners.length && owners.every((id) => r.left.includes(id) || r.right.includes(id)) &&
-          (!separateClaims || costClaim === '공통' || r.claim === costClaim || r.claim === '본소와 반소')
-      ) || [];
-    const opponentGroups = s ? opponentAllocationGroups(c, stages, stages.findIndex(v => v.id === s.id), parties) : [];
-    const showOpponentAllocation = Boolean(c.opponentMethod || opponentGroups.some(g => g.ids.length > 1 && (g.multipleRules || g.laterOrder || s?.members[g.owner]?.relationValues || s?.members[g.owner]?.counterRelationValues)));
-    const automaticMethods = new Set(opponentGroups.map(g => g.method));
-    const automaticOpponentMethod = automaticMethods.size === 1 ? opponentGroups[0]?.method || '' : '';
-    const allowsRefund =
-      c.kind !== '변호사보수' &&
-      (c.kind.endsWith('송달료') || c.kind === '인지대' || c.kind === '기타 비용' || c.refund !== '0');
-    const hasDeliveryDetail = !s && (c.kind.includes('송달료') || Boolean(c.deliveryDetail));
-
-    const otherFeeTakenIds = new Set(
-      s && c.kind === '변호사보수'
-        ? s.costs
-            .filter((other) => other.id !== c.id && other.kind === '변호사보수')
-            .flatMap((other) => (other.shared ? other.ids : [other.payer]).filter(Boolean))
-        : []
-    );
-
-    const targetCounts = (['신청인', '피신청인', '신청외'] as const).map(group => {
-      const count = eligible.filter(p => p.group === group && owners.includes(p.id)).length;
-      return count ? group + ' ' + count + '명' : '';
-    }).filter(Boolean).join(' + ');
-
-    function setCostOwners(nextIds: string[]) {
-      const ids = nextIds.filter(id => !otherFeeTakenIds.has(id));
-      update({
-        payer: ids[0] || '', shared: ids.length > 1, ids,
-      });
-    }
-
-    function toggleOwnerParty(partyId: string) {
-      if (otherFeeTakenIds.has(partyId)) return;
-      if (owners.includes(partyId)) {
-        if (eligible.length === 1) return;
-        setCostOwners(owners.filter((id) => id !== partyId));
-      } else {
-        setCostOwners([...owners, partyId]);
-      }
-    }
-
-    return (
-      <div key={c.id} className={s ? box : 'min-w-0 space-y-2 rounded-lg border border-slate-200 bg-white p-3 shadow-2xs'}>
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <strong className="text-sm font-bold text-slate-900">{c.kind}</strong>
-            {eligible.length === 1 && owners.length === 1 && (
-              <span className="rounded bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">
-                {s ? '부담대상' : '비용 귀속자'} · {label(eligible[0])}
-              </span>
-            )}
-            {c.paid !== '' && (
-              <span className={small}>
-                {net === null ? (
-                  <span className="font-medium text-amber-800">금액 확인</span>
-                ) : (
-                  <span>
-                    {c.kind === '변호사보수' ? '입력 보수' : '실지출'} <strong className="font-semibold text-slate-900">{won(net)}</strong>
-                  </span>
-                )}
-              </span>
-            )}
-          </div>
-          <button className={button} onClick={remove}>
-            삭제
-          </button>
-        </div>
-
-        {/* 해당 측 당사자가 2인 이상일 때만 당사자 선택 칩 & 기준 : [균분] [안분] 노출 */}
-        {s && (eligible.length > 1 || owners.length === 0) && (
-          <div className="rounded-md bg-slate-50 p-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="mr-1 text-xs font-semibold text-slate-600">{s ? '부담대상' : '비용 귀속자'}</span>
-                {eligible.map((p) => {
-                  const selected = owners.includes(p.id);
-                  const disabled = otherFeeTakenIds.has(p.id);
-                  return (
-                    <button
-                      key={p.id}
-                      type="button"
-                      disabled={disabled}
-                      aria-pressed={selected}
-                      title={disabled ? '같은 심급의 다른 변호사보수 항목에 이미 선택된 당사자입니다.' : undefined}
-                      onClick={() => toggleOwnerParty(p.id)}
-                      className={`rounded-md border px-2.5 py-1 text-sm transition-colors ${
-                        selected
-                          ? costIsApplicant
-                            ? 'border-blue-600 bg-blue-700 font-semibold text-white'
-                            : 'border-slate-800 bg-slate-900 font-semibold text-white'
-                          : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40'
-                      }`}
-                    >
-                      {selected ? '✓ ' : ''}
-                      {label(p)}
-                    </button>
-                  );
-                })}
-                {s && (
-                  <button
-                    type="button"
-                    onClick={() => setCostOwners(eligible.map((p) => p.id))}
-                    className="rounded border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100"
-                  >
-                    전원 선택
-                  </button>
-                )}
-              </div>
-
-              {s && owners.length > 1 && (
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xs font-semibold text-slate-600">기준 :</span>
-                  {splitOptions.map((opt) => (
-                    <button
-                      key={opt}
-                      type="button"
-                      aria-pressed={normalizedMethod === opt}
-                      onClick={() => update({ method: opt })}
-                      className={`rounded border px-2.5 py-1 text-sm font-medium ${
-                        normalizedMethod === opt
-                          ? 'border-blue-500 bg-blue-100 text-blue-950'
-                          : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-100'
-                      }`}
-                    >
-                      {opt === '균분' ? '균분(1/n)' : '소가 비율 안분'}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {s && owners.length > 1 && <p className="mt-2 text-sm font-semibold">{targetCounts}, 총 {owners.length}명{normalizedMethod === '균분' ? '에게 균분' : normalizedMethod === '안분' ? '에게 소가 비율 안분' : ' 선택'}</p>}
-            {s && owners.length > 1 && normalizedMethod === '안분' && (
-              <p className="mt-2 text-xs text-slate-600">
-                {owners.map((id,i) => {
-                  const m = s.members[id];
-                  const who = [m?.role, m?.number, label(parties.find(p=>p.id===id)!)].filter(Boolean).join(' ');
-                  return who + ' · ' + (weights[i] === null ? '기준 확인 필요' : won(weights[i]!));
-                }).join(' / ')}
-                {weights.some((w) => w === null) &&
-                  ' · 안분 대상의 공통소가를 입력하거나 해당 청구의 당사자별 소가(비용 안분용)를 선택하세요.'}
-                {weights.every(w=>w !== null) && !sum && ' · 기준 소가 합계 확인 필요'}
-              </p>
-            )}
-          </div>
-        )}
-
-        {/* 송달료 세부 구성 (기발생 + 결정정본 + 모바일단문) */}
-        <div className={hasDeliveryDetail ? 'grid items-end gap-2.5 sm:grid-cols-3' : undefined}>
-        {hasDeliveryDetail && (
-          <div className="contents">
-            <span className="col-span-full text-xs font-semibold text-blue-950">송달료 세부 금액 · 합계 자동 계산</span>
-            <div className="contents">
-              <Field
-                numeric
-                label="기발생 송달료 (원)"
-                compact
-                value={c.deliveryDetail?.incurred || ''}
-                change={(v) => {
-                  const detail = {
-                    incurred: v,
-                    decision: c.deliveryDetail?.decision ?? '',
-                    mobile: c.deliveryDetail?.mobile || '',
-                  };
-                  const total = BigInt(detail.incurred || '0') + BigInt(detail.decision || '0') + BigInt(detail.mobile || '0');
-                  update({ deliveryDetail: detail, paid: total > 0n ? total.toString() : '' });
-                }}
-              />
-              <Field
-                numeric
-                label="결정정본 송달료 (원)"
-                compact
-                value={c.deliveryDetail?.decision ?? ''}
-                change={(v) => {
-                  const detail = {
-                    incurred: c.deliveryDetail?.incurred || '',
-                    decision: v,
-                    mobile: c.deliveryDetail?.mobile || '',
-                  };
-                  const total = BigInt(detail.incurred || '0') + BigInt(detail.decision || '0') + BigInt(detail.mobile || '0');
-                  update({ deliveryDetail: detail, paid: total > 0n ? total.toString() : '' });
-                }}
-              />
-              <Field
-                numeric
-                label="모바일단문 (원)"
-                compact
-                value={c.deliveryDetail?.mobile || ''}
-                change={(v) => {
-                  const detail = {
-                    incurred: c.deliveryDetail?.incurred || '',
-                    decision: c.deliveryDetail?.decision ?? '',
-                    mobile: v,
-                  };
-                  const total = BigInt(detail.incurred || '0') + BigInt(detail.decision || '0') + BigInt(detail.mobile || '0');
-                  update({ deliveryDetail: detail, paid: total > 0n ? total.toString() : '' });
-                }}
-              />
-            </div>
-          </div>
-        )}
-
-        <div
-          className={
-            hasDeliveryDetail
-              ? 'contents'
-              : c.kind === '변호사보수'
-              ? 'grid gap-2.5'
-              : c.kind === '기타 비용'
-                ? 'grid gap-2.5 sm:grid-cols-3'
-                : 'grid gap-2.5 sm:grid-cols-2'
-          }
-        >
-          {c.kind === '기타 비용' && (
-            <Field compact={!s} label="비용명" value={c.title} change={(title) => update({ title })} />
-          )}
-          {!hasDeliveryDetail && <Field
-            numeric
-            label={c.kind === '변호사보수' ? '변호사보수액 (원)' : '납부액 (원)'}
-            compact={!s}
-            value={c.paid}
-            change={(paid) => update({ paid })}
-          />}
-          {allowsRefund && !hasDeliveryDetail && (
-            <Field
-              numeric
-              label="환급액 (원)"
-              compact={!s}
-              value={c.refund}
-              change={(refund) => update({ refund })}
-            />
-          )}
-        </div>
-        </div>
-
-        {showClaim && (
-          <div className="space-y-2 rounded-md border border-blue-100 bg-blue-50/40 p-3">
-            <Pick
-              label={c.kind === '변호사보수' ? '보수 대리 범위' : '비용 발생 범위'}
-              value={costClaim || ''}
-              options={['본소', '반소', '공통']}
-              names={{ 공통: '본소·반소 공통' }}
-              change={(value) => update({
-                claim: (value || undefined) as CostClaim | undefined,
-                claimSplit: undefined, appealPart: undefined, appealSplit: undefined,
-                ruleId: undefined, mainRuleId: undefined, counterRuleId: undefined,
-              })}
-            />
-            {c.kind === '인지대' && !c.claim && costClaim && (
-              <p className="text-xs text-slate-600">제기한 측의 지위·소가 대상에 따라 {costClaim} 비용으로 연결했습니다. 다른 청구의 비용이면 변경하세요.</p>
-            )}
-            {!separateClaims && (c.claimSplit || c.mainRuleId || c.counterRuleId) && (
-              <button type="button" className={button} onClick={() => update({ claimSplit: undefined, mainRuleId: undefined, counterRuleId: undefined })}>청구별 배분 설정 해제</button>
-            )}
-            {separateClaims && costClaim === '공통' && (
-              <>
-                <Pick
-                  label="공통비용의 본소·반소 배분 기준"
-                  value={c.claimSplit || (c.kind === '변호사보수' ? '소가 비율' : '균분')}
-                  options={['소가 비율', '균분']}
-                  change={(value) => update({ claimSplit: (value || undefined) as ClaimSplit | undefined })}
-                />
-                <p className="text-xs text-slate-600">본소·반소별 부담 주문을 적용하기 위한 구분입니다. 당사자 사이의 균분·안분과는 별도로 계산합니다.</p>
-                {c.ruleId && <button type="button" className={button} onClick={() => update({ ruleId: undefined })}>기존 전액 부담 관계 해제</button>}
-                {(['본소', '반소'] as const).map(claim => {
-                  const key = claim === '본소' ? 'mainRuleId' : 'counterRuleId';
-                  const candidates = candidateRules.filter(r => r.claim === claim || r.claim === '본소와 반소');
-                  if (claim === '반소' && directionalAppeal) return null;
-                  if (candidates.length <= 1 && !c[key]) return null;
-                  return (
-                    <label key={claim} className="block text-sm font-medium text-slate-800">
-                      {claim} 부분의 부담 관계
-                      <select className={input} value={c[key] || ''} onChange={e => update({ [key]: e.target.value || undefined, ruleId: undefined })}>
-                        <option value="">해당 청구의 상대방별로 자동 적용</option>
-                        {candidates.map(r => <option key={r.id} value={r.id}>관계 {s!.rules.indexOf(r) + 1}만 적용 · {r.right.concat(r.left).map(id => label(parties.find(p => p.id === id)!)).join(', ')}</option>)}
-                      </select>
-                    </label>
-                  );
-                })}
-              </>
-            )}
-          </div>
-        )}
-
-        {s && directionalAppeal && (costClaim === '반소' || costClaim === '공통') && (
-          <div className="space-y-2 rounded-md border border-blue-200 bg-blue-50/40 p-3">
-            <Pick label="반소 비용 적용 불복 부분" value={c.appealPart || '공통'}
-              options={['공통', '원고', '피고']}
-              names={{ 공통: '반소 양측 불복분 공통', 원고: '반소 원고 불복분', 피고: '반소 피고 불복분' }}
-              change={value => update({ appealPart: value === '공통' ? undefined : value as Cost['appealPart'], ruleId: undefined, counterRuleId: undefined })} />
-            {(!c.appealPart || c.appealPart === '공통') && <Pick label="반소 공통비용의 불복 부분별 배분 기준"
-              value={c.appealSplit || ''} options={['소가 비율', '균분']}
-              change={value => update({ appealSplit: (value || undefined) as ClaimSplit | undefined })} />}
-            <p className="text-xs text-slate-600">반소 원고·피고 불복 부분에 다른 부담 주문을 적용할 때 사용합니다. 변호사보수의 한도도 선택한 대리 범위의 소가로 계산합니다.</p>
-            {(c.appealPart || c.appealSplit) && <button className={button} type="button"
-              onClick={() => update({ appealPart: undefined, appealSplit: undefined })}>불복 부분별 비용 설정 해제</button>}
-          </div>
-        )}
-
-        {s && c.kind === '변호사보수' && (
-          <div className="space-y-2 rounded-lg border border-blue-200 bg-blue-50/40 p-3">
-            <p className="text-sm font-semibold text-blue-950">소가 기준 보수 한도 계산</p>
-            <p className="text-xs leading-relaxed text-slate-600">변호사보수의 소송비용 산입에 관한 규칙 별표 기준</p>
-            {feeBasis !== null && feeLimit !== null ? (
-              <div className="space-y-2 text-sm text-slate-800">
-                <p className="break-words">
-                  적용 소가 <strong className="tabular-nums">{won(feeBasis)}</strong>
-                  <span className="ml-1 text-xs text-slate-600">
-                    ({!s.counter ? '본소' : (c.claim || '공통') === '공통' ? `본소·반소 ${s.counterFeeMode}` : c.claim})
-                  </span>
-                </p>
-                <p className="break-words text-xs leading-relaxed tabular-nums">
-                  한도 계산식: {ordinaryFeeFormula(feeBasis)} = <strong>{won(feeLimit)}</strong>
-                </p>
-                {feeBasis <= BigInt(3000000) && <p className="text-xs text-slate-600">소가 300만원 이하 구간의 보수 한도는 30만원입니다.</p>}
-                <div className="border-t border-blue-200 pt-2">
-                  {net !== null ? (
-                    <>
-                      <p className="break-words text-xs leading-relaxed">입력 보수 {won(net)}와 규칙상 한도 {won(feeLimit)} 중 작은 금액 적용</p>
-                      <p className="mt-1 font-semibold text-blue-950">소송비용 산입액 <span className="tabular-nums">{won(feeLimit < net ? feeLimit : net)}</span></p>
-                    </>
-                  ) : (
-                    <p className="text-xs text-slate-600">변호사보수액을 입력하면 한도와 비교한 소송비용 산입액을 표시합니다.</p>
-                  )}
-                </div>
-              </div>
-            ) : (
-              <p className="text-xs leading-relaxed text-slate-600">
-                {!s.counter || c.claim === '본소'
-                  ? '해당 심급의 본소 소가를 확인하세요.'
-                  : c.claim === '반소'
-                    ? '반소 전체 소가를 확인하세요.'
-                    : '본소·반소 전체 소가와 합산·흡수 선택을 확인하세요.'}
-                {' '}입력을 완료하면 보수 한도 계산식을 표시합니다.
-              </p>
-            )}
-          </div>
-        )}
-
-        {s && !(separateClaims && costClaim === '공통') &&
-          !(directionalAppeal && (costClaim === '반소' || costClaim === '공통')) &&
-          (candidateRules.length > 1 || c.ruleId) && (
-          <label className="block text-sm font-medium text-slate-800">
-            비용의 부담 관계 적용
-            <select
-              className={input}
-              value={c.ruleId || ''}
-              onChange={(e) => update({ ruleId: e.target.value })}
-            >
-              <option value="">해당 상대방별로 자동 적용</option>
-              {candidateRules.map((r) => (
-                <option key={r.id} value={r.id}>
-                  관계 {s.rules.indexOf(r) + 1}만 적용 ·{' '}
-                  {r.left.map((id) => label(parties.find((p) => p.id === id)!)).join(', ')} /{' '}
-                  {r.right.map((id) => label(parties.find((p) => p.id === id)!)).join(', ')}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        {s && showOpponentAllocation && (
-          <div className="space-y-2 rounded-md border border-slate-200 bg-slate-50 p-3">
-            <Pick
-              label="상대방 전체 비용 배분 기준"
-              value={c.opponentMethod || automaticOpponentMethod}
-              options={['균분', '안분']}
-              names={{ 균분: '균분 — 전체 상대방 수 기준', 안분: '안분 — 관계별 소가 또는 상대방 소가 비율' }}
-              change={value => update({ opponentMethod: (value || undefined) as Cost['opponentMethod'] })}
-            />
-            {opponentGroups.map((g, i) => (
-              <p key={i} className="text-xs text-slate-700">
-                {label(parties.find(p => p.id === g.owner)!)}의 {g.claim ? g.claim + ' ' : ''}비용 →{' '}
-                {g.ids.map(id => label(parties.find(p => p.id === id)!)).join(', ')} · 전체 {g.ids.length}명
-              </p>
-            ))}
-            <p className="text-xs text-slate-600">자기 측 비용 귀속 후 상대방 부담비율을 적용하고, 선택한 기준으로 전체 상대방에게 배분합니다. 중간 절사 없이 계산하며 최종 지급액에서만 1원 미만을 버립니다. 상소에 참여하지 않은 상대방의 몫도 원래 심급의 분모에 유지합니다.</p>
-          </div>
-        )}
-        {!s && <div className="space-y-2 rounded-md border border-blue-200 bg-blue-50/40 p-3">
-          <label className="inline-flex items-center gap-2 text-sm font-semibold text-blue-950">
-            <input type="checkbox" checked={Boolean(c.application?.useManualAllocation)}
-              onChange={e => update({ application: { opponentIds: c.application?.opponentIds || parties.filter(p => p.group === '피신청인').map(p => p.id),
-                ...c.application, useManualAllocation: e.currentTarget.checked } })} />
-            신청비용 부담률 직접 입력
-          </label>
-          {c.application?.useManualAllocation && <ApplicationCostAllocation manualOnly
-            cost={{ ...c, payer: owners[0] || '', ids: owners, shared: owners.length > 1 }}
-            parties={parties} label={label} update={update} />}
-          {!c.application?.useManualAllocation && <p className="text-xs text-slate-600">판결 주문에서 부담률을 자동 적용합니다. 본소·반소 불복 부분별 주문이 서로 다르면 직접 입력을 선택하세요.</p>}
-        </div>}
-      </div>
-    );
+    return <CostEditor key={c.id} cost={c} stage={s} parties={parties} stages={stages} label={label} update={update} remove={remove} />;
+  }
+  function renderStampCosts(s: Stage, side: PartySide) {
+    return <StampCostSection stage={s} stages={stages} parties={parties} side={side} label={label}
+      onCostsChange={costs => patchStage(s.id, { costs })} />;
   }
   return (
     <div className="space-y-3.5">
@@ -2021,8 +1443,8 @@ export default function PartyForm() {
           ? people.filter(p => isApplicantSideParty(p) !== (s.mainValueTarget === '신청인측')) : [];
         const counterDefendantCandidates = s.mainValueTarget
           ? people.filter(p => isApplicantSideParty(p) === (s.mainValueTarget === '신청인측')) : [];
-        const applicantCosts = s.costs.filter((c) => isApplicantCost(c));
-        const opponentCosts = s.costs.filter((c) => !isApplicantCost(c));
+        const applicantCosts = s.costs.filter((c) => isApplicantCost(c, parties));
+        const opponentCosts = s.costs.filter((c) => !isApplicantCost(c, parties));
         const appellantSelection = s.appellantSelection ||
           (sLevel === '항소심' ? inferAppellantSelection(s, parties) : undefined);
         const hasAppealRoleExceptions = sLevel === '항소심' && people.some((p) =>
@@ -2032,7 +1454,7 @@ export default function PartyForm() {
         const assignedFeePartyIds = new Set(
           s.costs
             .filter((c) => c.kind === '변호사보수')
-            .flatMap((c) => (c.shared ? c.ids : [c.payer]).filter(Boolean))
+            .flatMap((c) => costOwnerIds(c))
         );
         const allApplicantsFeeAssigned =
           applicantPeople.length > 0 && applicantPeople.every((p) => assignedFeePartyIds.has(p.id));
@@ -2202,7 +1624,7 @@ export default function PartyForm() {
                       patchStage(s.id, { appealValues: undefined, appealManualValues: undefined,
                         value: s.appealManualValues?.value ?? s.value,
                         counterValue: s.appealManualValues?.counterValue ?? s.counterValue,
-                        costs: s.costs.map(cost => ({ ...cost, appealPart: undefined, appealSplit: undefined })) });
+                        costs: s.costs.map(cost => cost.kind === '인지대' ? cost : ({ ...cost, appealPart: undefined, appealSplit: undefined })) });
                     }
                   }} />
                 청구별 불복금액으로 항소심 소가 산정
@@ -2464,7 +1886,7 @@ export default function PartyForm() {
                       신청인 측 지출 비용 ({applicantCosts.length}건)
                     </span>
                     <div className="flex flex-wrap gap-1.5">
-                      {['변호사보수', '인지대', '송달료', '기타 비용'].map((kind) => (
+                      {['변호사보수', '송달료', '기타 비용'].map((kind) => (
                         <button
                           className={button}
                           key={kind}
@@ -2483,7 +1905,7 @@ export default function PartyForm() {
                       ))}
                     </div>
                   </div>
-                  {applicantCosts.map((c) =>
+                  {applicantCosts.filter(c => c.kind !== '인지대').map((c) =>
                     costEditor(
                       c,
                       (patch) =>
@@ -2494,6 +1916,7 @@ export default function PartyForm() {
                       s
                     )
                   )}
+                  {renderStampCosts(s, '신청인측')}
                 </div>
               </div>
 
@@ -2507,7 +1930,7 @@ export default function PartyForm() {
                       피신청인 측 지출 비용 ({opponentCosts.length}건)
                     </span>
                     <div className="flex flex-wrap gap-1.5">
-                      {['변호사보수', '인지대', '송달료', '기타 비용'].map((kind) => (
+                      {['변호사보수', '송달료', '기타 비용'].map((kind) => (
                         <button
                           className={button}
                           key={kind}
@@ -2526,7 +1949,7 @@ export default function PartyForm() {
                       ))}
                     </div>
                   </div>
-                  {opponentCosts.map((c) =>
+                  {opponentCosts.filter(c => c.kind !== '인지대').map((c) =>
                     costEditor(
                       c,
                       (patch) =>
@@ -2537,6 +1960,7 @@ export default function PartyForm() {
                       s
                     )
                   )}
+                  {renderStampCosts(s, '피신청인측')}
                 </div>
               </div>
             </div>

@@ -48,6 +48,7 @@ export type Cost = {
   recognized?: string;
   ruleId?: string;
   claim?: CostClaim;
+  stampEntry?: 'claim' | 'appeal';
   appealPart?: AppealRole | '공통';
   appealSplit?: ClaimSplit;
   claimSplit?: ClaimSplit;
@@ -120,4 +121,26 @@ export function stageLevel(s: { level?: string }, index: number): Level {
 export function isApplicantSideParty(p: Party): boolean {
   if (p.side) return p.side === '신청인측';
   return p.group === '신청인';
+}
+
+export type CostOwnership = { type: 'individual'; partyId: string } |
+  { type: 'shared'; partyIds: string[]; method: '균분' | '안분' | '직접 비율' | undefined };
+
+export function costOwnership(cost: Cost): CostOwnership {
+  if (!cost.shared) return { type: 'individual', partyId: cost.payer };
+  const method = cost.method === '소가 비율' ? '안분' : cost.method;
+  return { type: 'shared', partyIds: cost.ids,
+    method: method === '균분' || method === '안분' || method === '직접 비율' ? method : undefined };
+}
+
+export function costOwnerIds(cost: Cost): string[] {
+  const ownership = costOwnership(cost);
+  return (ownership.type === 'individual' ? [ownership.partyId] : ownership.partyIds).filter(Boolean);
+}
+
+export function isApplicantCost(cost: Cost, parties: Party[]): boolean {
+  if (cost.side) return cost.side === '신청인측';
+  const firstOwner = costOwnerIds(cost)[0] || cost.payer;
+  const party = parties.find(p => p.id === firstOwner);
+  return !party || isApplicantSideParty(party);
 }

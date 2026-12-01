@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getUserIdFromRequest } from '@/lib/auth';
 import { query } from '@/lib/db';
-import { validateLitigationCostCaseData } from '@/lib/litigation-cost-validation';
+import { restoreLitigationCase } from '@/app/litigation-costs/caseMigration';
 
 export async function GET(request: NextRequest) {
   try {
@@ -26,8 +26,8 @@ export async function POST(request: NextRequest) {
     const userId = await getUserIdFromRequest(request);
     if (!userId) return NextResponse.json({ error: '인증이 필요합니다.' }, { status: 401 });
 
-    const data: unknown = await request.json();
-    if (!validateLitigationCostCaseData(data)) {
+    const data = restoreLitigationCase(await request.json());
+    if (!data) {
       return NextResponse.json({ error: '저장 자료의 형식이 올바르지 않습니다.' }, { status: 400 });
     }
 

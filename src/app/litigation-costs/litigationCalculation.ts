@@ -3,6 +3,7 @@ import { reviewCosts, stageEffectiveValue, counterEffectiveValue, combinePartyVa
 import { reviewAutomaticApplicationCosts } from './applicationCosts';
 import { settleCosts } from './settlements';
 import { ordinaryFeeFormula } from './ordinaryFee';
+import { calculationSupportIssues } from './calculationSupport';
 
 const sum = (expenses: ReviewedExpense[]) => expenses.reduce((total, e) => total + e.recognized, BigInt(0));
 
@@ -28,9 +29,10 @@ export function calculateLitigationCosts(parties: Party[], stages: Stage[], cost
   const mainTotals = sideTotals(main.expenses);
   const applicationTotal = sum(application.expenses);
   return {
+    supported: calculationSupportIssues(stages).length === 0,
     main, application, stageResults, mainTotals, applicationTotal,
     totals: { applicant: mainTotals.applicant + applicationTotal, respondent: mainTotals.respondent },
-    errors: [...main.errors, ...application.errors],
+    errors: [...new Set([...main.errors, ...application.errors])],
     settlements: settleCosts(parties, main, application, stages),
     roundingDescription: '본소·반소 배분이 필요한 경우 이를 먼저 적용한 뒤, 공동비용 귀속 → 부담률 적용 → 상대방별 배분 순서로 계산합니다. 중간 절사 없이 본안비용을 합산·상계하고 확정신청비용을 더한 뒤, 당사자 관계별 최종 지급액에서만 소수점 이하(1원 미만)를 버립니다.',
   };

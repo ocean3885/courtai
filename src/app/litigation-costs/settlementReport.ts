@@ -1,5 +1,6 @@
 import { add, nothing, type Amount, type CalculationStep } from './costReview';
 import { type LitigationCalculation } from './litigationCalculation';
+import { indexRelationLines, relationKey } from './relationIndex';
 
 type Calculation = Pick<LitigationCalculation, 'main' | 'application' | 'settlements'>;
 type FormulaLine = { amount: Amount; steps: CalculationStep[]; stageId?: string; order?: string; basis?: string };
@@ -24,10 +25,13 @@ function expression(lines: FormulaLine[]): string {
   ].join(' × ')).join(' + ');
 }
 
-export function settlementFormula(row: Calculation['settlements'][number], calculation: Calculation): string {
-  const forward = expression(calculation.main.lines.filter(line => line.owner === row.a.id && line.debtor === row.b.id));
-  const reverse = expression(calculation.main.lines.filter(line => line.owner === row.b.id && line.debtor === row.a.id));
-  const application = expression(calculation.application.lines.filter(line => line.owner === row.a.id && line.debtor === row.b.id));
+function reportIndex(calculation: Calculation) {
+  return { main: indexRelationLines(calculation.main.lines), application: indexRelationLines(calculation.application.lines) };
+}
+export function settlementFormula(row: Calculation['settlements'][number], calculation: Calculation, index = reportIndex(calculation)): string {
+  const forward = expression(index.main.get(relationKey(row.a.id, row.b.id)) || []);
+  const reverse = expression(index.main.get(relationKey(row.b.id, row.a.id)) || []);
+  const application = expression(index.application.get(relationKey(row.a.id, row.b.id)) || []);
   let formula = forward || '0';
   if (reverse) formula += ` − ${reverse.includes(' + ') ? `(${reverse})` : reverse}`;
   if (application) formula += ` + ${application}`;
@@ -37,8 +41,9 @@ export function settlementFormula(row: Calculation['settlements'][number], calcu
 export function buildSettlementReport(calculation: Calculation) {
   const groups: { rows: Calculation['settlements']; formula: string }[] = [];
   const keys = new Map<string, number>();
+  const relations = reportIndex(calculation);
   for (const row of calculation.settlements) {
-    const formula = row.missing ? '' : settlementFormula(row, calculation);
+    const formula = row.missing ? '' : settlementFormula(row, calculation, relations);
     const key = row.missing || row.payable.n === BigInt(0)
       ? JSON.stringify([row.a.id, row.b.id])
       : JSON.stringify([row.payer.id, row.negative, String(row.payable.n), formula,

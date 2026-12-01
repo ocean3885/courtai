@@ -41,6 +41,10 @@ export function CostStatementModal({
   const [isEditingCaseNumber, setIsEditingCaseNumber] = useState(false);
 
   const calculation = suppliedCalculation ?? calculateLitigationCosts(parties, stages, applicationCosts);
+  if (!calculation.supported) return <div role="dialog" aria-label="계산 지원 범위 확인" className="fixed inset-0 z-50 bg-white p-6">
+    <p role="alert">{calculation.errors.join(' ')}</p>
+    <button type="button" onClick={onClose}>닫기</button>
+  </div>;
   const { main, application, settlements, stageResults } = calculation;
   const applicants = parties.filter(p => p.group === '신청인');
   const respondents = parties.filter(p => p.group === '피신청인');
@@ -275,7 +279,7 @@ export function CostStatementModal({
                       const applicantSide = expense.owners.some(id => parties.some(p => p.id === id && isApplicantSideParty(p)));
                       return <tr key={expense.cost.id}>
                         <td className={cell}>{level}</td>
-                        <td className={cell}>{expense.cost.title || expense.cost.kind}</td>
+                        <td className={cell}>{expense.displayName || expense.cost.title || expense.cost.kind}</td>
                         <td className={cell + ' text-right'}>{applicantSide ? formatWon(expense.recognized) : ''}</td>
                         <td className={cell + ' text-right'}>{!applicantSide ? formatWon(expense.recognized) : ''}</td>
                         <td className={cell}><div>{expense.owners.map(name).join(', ')}</div>{expenseRemark(expense)}</td>

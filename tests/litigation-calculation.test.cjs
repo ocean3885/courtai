@@ -145,6 +145,32 @@ test('공통 결과를 전달받은 인쇄는 입력 비용을 별도로 재계�
   assert(rows.includes('합계9,385,4607,600,000본안비용 ＋ 신청비용'));
 });
 
+test('청구별 항소 인지대의 명칭·귀속·인정액을 화면과 PDF에 같은 결과로 표시', () => {
+  const f = sample35081();
+  const s = f.stages[0];
+  s.level = '항소심';
+  s.counter = '반소';
+  s.counterValue = '10000000';
+  s.counterFeeMode = '합산';
+  s.appealValues = {
+    main: { plaintiff: { partyIds: ['a', 'a2'], amount: '20000000' }, defendant: { partyIds: [], amount: '' } },
+    counter: { plaintiff: { partyIds: ['b'], amount: '15000000' }, defendant: { partyIds: ['a', 'a2'], amount: '10000000' } },
+  };
+  s.rules = ['본소', '반소'].map(claim => rule({ id: claim, claim, scope: '항소심 비용' }));
+  s.costs = [expense('stamp', 'a', '인지대', '400', {
+    stampEntry: 'appeal', claim: '반소', appealPart: '피고', shared: true, ids: ['a', 'a2'], method: '균분',
+  })];
+  f.applicationCosts = [];
+  const result = calculate(f);
+  assert.deepEqual(result.errors, []);
+  assert.equal(result.mainTotals.applicant, 400n);
+  for (const type of [View, Statement]) {
+    const content = text(html(type, f, { calculation: result }));
+    assert(content.includes('반소 항소 인지대 · 피고 불복분'));
+    assert(content.includes('400'));
+  }
+});
+
 test('환급·검토 인정액과 첫 번째가 아닌 신청인 비용도 정확한 측의 총액에 산입', () => {
   const f = sample35081();
   f.stages[0].costs = [expense('second-fee', 'a2', '변호사보수', '9000000')];
