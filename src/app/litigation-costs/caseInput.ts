@@ -16,6 +16,7 @@ export type Party = { id: string; group: Group; side?: PartySide; name: string }
 export type Member = {
   role: string;
   number: string;
+  numberIsDefault?: boolean;
   value: string;
   valueType?: MemberValueType;
   counterRole: string;

@@ -318,23 +318,28 @@ test('항소심 본소 원고만·반소 양측 불복분을 입력하면 청구
   assert(current().appealValues, '불복 부분별 주문이 남아 있으면 상세 입력을 해제하지 않는다');
 });
 
-test('본안·신청비용·송달료 창의 금액은 오른쪽 정렬·콤마 표시하고 저장값은 숫자만 유지', () => {
+test('본안·신청비용·송달료 금액은 오른쪽 정렬·콤마 표시하고 저장값은 숫자만 유지', () => {
   const f = setup(true);
   f.current().mainValues = [{ id: 'shared', side: '신청인측', ids: ['a', 'a2'], amount: '2000000' }];
   f.current().costs.push({ id: 'stamp', payer: 'a', kind: '인지대', paid: '1234567', refund: '12345', ids: ['a'], shared: false, method: '' });
   states[7] = [{ id: 'delivery', kind: '송달료', paid: '17642', refund: '1000', payer: 'a', ids: ['a'], shared: false, method: '', deliveryDetail: { incurred: '12000', decision: '5640', mobile: '2' } }];
-  states[8] = true;
-  states[9] = { incurred: '12000', decision: '5640', mobile: '2' };
   const root = f.render();
   const amounts = nodes(root, n => n.type === 'input' && n.props['aria-label']?.endsWith('(원)'));
-  for (const name of ['본소 전체 소가 (원)', '반소 전체 소가 (원)', '변호사보수액 (원)', '납부액 (원)', '환급액 (원)', '기발생 송달료 (원)'])
-    assert(amounts.some(n => n.props['aria-label'] === name), `${name} 검사`);
+  const labels = amounts.map(input => input.props['aria-label']);
+  for (const label of [
+    '본소 전체 소가 (원)', '반소 전체 소가 (원)', '변호사보수액 (원)', '납부액 (원)', '환급액 (원)',
+    '기발생 송달료 (원)', '결정정본 송달료 (원)',
+  ]) {
+    assert(labels.includes(label), label);
+  }
+  assert(labels.some(label => label.includes('모바일')), '모바일 송달료 금액도 검사');
+  assert(labels.some(label => label.endsWith('공통 소가 (원)')), '공통소가 금액도 검사');
   for (const input of amounts) {
     assert(input.props.className.includes('text-right'), input.props['aria-label']);
     const digits = input.props.value.replaceAll(',', '');
     assert.equal(input.props.value, /^\d+$/.test(digits) ? BigInt(digits).toLocaleString('ko-KR') : digits, input.props['aria-label']);
   }
-  const fields = nodes(root, n => n.type === 'label' && n.props.className === 'block text-sm font-medium text-slate-800');
+  const fields = nodes(root, n => n.type === 'label' && n.props.className?.startsWith('block min-w-0 font-medium text-slate-800'));
   for (const field of fields) {
     const input = nodes(field, n => n.type === 'input')[0];
     if (input?.props['aria-label']?.endsWith('(원)')) assert.equal(text(field), input.props['aria-label'], '입력칸 위 중복 금액 없음');
@@ -348,4 +353,26 @@ test('본안·신청비용·송달료 창의 금액은 오른쪽 정렬·콤마 
   assert(manual);
   nodes(manual, n => n.type === 'input')[0].props.onChange({ currentTarget: { checked: true } });
   assert.equal(states[7][0].application.useManualAllocation, true);
+});
+
+test('저장된 기본 부담 주문만 연결된 당사자는 삭제할 수 있고 편집 주문은 보호', () => {
+  for (const edited of [false, true]) {
+    const f = setup();
+    const button = name => nodes(f.render(), n => n.type === 'button' && text(n).trim() === name)[0];
+    button('새 자료').props.onClick();
+    button('+ 신청인 추가').props.onClick();
+
+    const stage = f.current();
+    const [defaultOrder] = stage.rules;
+    stage.rules = [Object.fromEntries(Object.entries(defaultOrder).reverse())];
+    if (edited) stage.rules[0].mode = '각자 부담';
+    states[12] = 14;
+
+    const remove = nodes(f.render(), n => n.type === 'button' && n.props['aria-label'] === '신청인 1 삭제')[0];
+    remove.props.onClick();
+    assert.equal(states[3].some(p => p.id === 'a'), edited);
+    assert.equal(Object.hasOwn(f.current().members, 'a'), edited);
+    assert.equal(f.current().rules.length, edited ? 1 : 0);
+    if (edited) assert.match(states[8].message, /1심 부담 주문 1/);
+  }
 });

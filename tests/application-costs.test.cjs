@@ -154,7 +154,7 @@ test('화면은 최종 지급액에서만 절사하고 미확인 상태에는 �
   const c = cost('1'); c.application.rates.a.b = { n: '1', d: '2' };
   const markup = renderReview({ costs: [c], mainPaid: '105' });
   assert(markup.includes('aria-label="상환액 산식"'));
-  assert(markup.includes('106원')); // 본안105원 + 판결 주문상 전액 부담인 신청비용1원
+  assert.match(markup, /b → a에게 <strong[^>]*>106원<\/strong>/); // 본안105원 + 판결 주문상 전액 부담인 신청비용1원
   assert(markup.includes('최종 지급액에서만 1원 미만 버림'));
   assert(!markup.includes('전액 산입 가정'));
   assert(renderReview({ respondentPaid: null }).includes('aria-label="상환액 산식"'));
@@ -162,7 +162,7 @@ test('화면은 최종 지급액에서만 절사하고 미확인 상태에는 �
   c.paid = '';
   for (const props of [{ costs: [c] }, { mainRules: false }, { mainPaid: null }]) {
     const html = renderReview(props);
-    assert(!html.includes('본안 차액 + 신청비용 부담액 합계'));
     assert(!html.includes('aria-label="상환액 산식"'));
+    assert(!html.includes('최종 지급액에서만 1원 미만 버림'));
   }
 });
