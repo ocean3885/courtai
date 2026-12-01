@@ -10,6 +10,7 @@ import {
   isApplicantSideParty,
   type Level,
   type RecordedValue,
+  type Rule,
   type Group,
   type PartySide,
   type Party,
@@ -61,21 +62,31 @@ const stage = (id: string, level: Level = '1심'): Stage => ({
   counter: '',
   counterValue: '',
   costs: [],
-  rules: level === '1심' ? [
-    {
-      id: uid(),
-      left: ['a'],
-      right: ['b'],
-      mode: '2측 전부 부담',
-      n: '1',
-      d: '1',
-      scope: level === '1심' ? '1심 비용' : '소송총비용',
-      claim: '',
-      leftMethod: '균분',
-      rightMethod: '균분',
-    },
-  ] : [],
+  rules: level === '1심' ? [defaultFirstOrder(id)] : [],
 });
+
+function defaultFirstOrder(stageId: string): Rule {
+  return {
+    id: stageId + '-default-order',
+    left: ['a'],
+    right: ['b'],
+    mode: '2측 전부 부담',
+    n: '1',
+    d: '1',
+    scope: '1심 비용',
+    claim: '',
+    leftMethod: '균분',
+    rightMethod: '균분',
+  };
+}
+
+function isDefaultFirstOrder(stageId: string, order: Rule) {
+  const { left, right, ...defaults } = defaultFirstOrder(stageId);
+  return left.length === order.left.length && left.every((id, index) => id === order.left[index]) &&
+    right.length === order.right.length && right.every((id, index) => id === order.right[index]) &&
+    (Object.keys(defaults) as (keyof typeof defaults)[]).every((key) => defaults[key] === order[key]);
+}
+
 const sortStagesByLevel = (list: Stage[]): Stage[] =>
   [...list].sort(
     (a, b) =>
@@ -312,6 +323,8 @@ export default function PartyForm() {
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [isLoadingSaved, setIsLoadingSaved] = useState(false);
+  const [caseRevision, setCaseRevision] = useState(0);
+  const caseOperationPending = isSaving || isLoadingSaved || deletingId !== null;
 
   function setNotice(message: string, autoDismiss = false) {
     setNotification({ message, autoDismiss });
@@ -342,10 +355,7 @@ export default function PartyForm() {
   }, []);
 
   async function loadSavedCase(id: string) {
-    if (!id) {
-      startNewCase();
-      return;
-    }
+    if (caseOperationPending) return;
     setIsLoadingSaved(true);
     setNotice('');
     try {
@@ -354,6 +364,8 @@ export default function PartyForm() {
       if (response.status === 401) throw new Error('로그인 후 저장 자료를 불러올 수 있습니다.');
       if (!response.ok) throw new Error(result.error || '저장 자료를 불러오지 못했습니다.');
       const data = result.data;
+      const firstStage = data.stages[0];
+      const level = firstStage ? stageLevel(firstStage, 0) : '1심';
       setCourt(data.court);
       setCaseNumber(data.caseNumber);
       setApplicationDate(data.applicationDate);
@@ -364,7 +376,8 @@ export default function PartyForm() {
       setConfirmDeleteId(null);
       setSavedModalOpen(false);
       setShowAllStages(false);
-      setActiveStageLevel(stageLevel(data.stages[0], 0));
+      setActiveStageLevel(level);
+      setCaseRevision((revision) => revision + 1);
       setNotice('저장 자료를 불러왔습니다.');
     } catch (error) {
       setNotice(error instanceof Error ? error.message : '저장 자료를 불러오지 못했습니다.');
@@ -374,6 +387,7 @@ export default function PartyForm() {
   }
 
   async function deleteSavedCase(targetId: number) {
+    if (caseOperationPending) return;
     setDeletingId(targetId);
     setNotice('');
     try {
@@ -384,15 +398,7 @@ export default function PartyForm() {
       setSavedCases((old) => old.filter((item) => item.id !== targetId));
       setConfirmDeleteId(null);
       if (recordId === targetId) {
-        setCourt('');
-        setCaseNumber('');
-        setApplicationDate('');
-        setParties(initialParties.map((party) => ({ ...party })));
-        setStages([{ ...stage('first', '1심'), members: { a: member(), b: member() } }]);
-        setActiveStageLevel('1심');
-        setShowAllStages(false);
-        setApplicationCosts([]);
-        setRecordId(null);
+        resetCase();
         setNotice('불러온 저장 자료가 삭제되어 새 입력 화면으로 초기화되었습니다.');
       } else {
         setNotice(result.message || '저장 자료를 삭제했습니다.');
@@ -405,6 +411,7 @@ export default function PartyForm() {
   }
 
   async function saveCurrentCase() {
+    if (caseOperationPending) return;
     setIsSaving(true);
     setNotice('');
     const data = { court, caseNumber, applicationDate, parties, stages, applicationCosts };
@@ -432,7 +439,7 @@ export default function PartyForm() {
     }
   }
 
-  function startNewCase() {
+  function resetCase() {
     setCourt('');
     setCaseNumber('');
     setApplicationDate('');
@@ -443,6 +450,12 @@ export default function PartyForm() {
     setApplicationCosts([]);
     setRecordId(null);
     setConfirmDeleteId(null);
+    setCaseRevision((revision) => revision + 1);
+  }
+
+  function startNewCase() {
+    if (caseOperationPending) return;
+    resetCase();
     setNotice('새 자료를 입력합니다.');
   }
 
@@ -472,7 +485,11 @@ export default function PartyForm() {
       setNotice('');
       setStages((old) => {
         const defaultMembers = lv === '1심' ? Object.fromEntries(parties.map((p) => [p.id, member()])) : {};
-        return sortStagesByLevel([...old, { ...stage(uid(), lv), members: defaultMembers }]);
+        const next = stage(uid(), lv);
+        const rules = next.rules.filter((order) =>
+          [...order.left, ...order.right].every((id) => Object.hasOwn(defaultMembers, id))
+        );
+        return sortStagesByLevel([...old, { ...next, members: defaultMembers, rules }]);
       });
       setActiveStageLevel(lv);
       return;
@@ -496,21 +513,45 @@ export default function PartyForm() {
       old.map((s, i) => (stageLevel(s, i) === '1심' ? { ...s, members: { ...s.members, [id]: member() } } : s))
     );
   }
-  function referenced(s: Stage, id: string) {
-    return (
-      [...(s.mainValues || []), ...(s.counterValues || [])].some(row => row.ids.includes(id)) ||
-      s.costs.some((c) => c.payer === id || c.ids.includes(id)) ||
-      s.rules.some((r) => [...r.left, ...r.right].includes(id)) ||
-      Boolean(s.partialCounter?.counterPlaintiffIds.includes(id) || s.partialCounter?.counterDefendantIds.includes(id)) ||
-      Object.values(s.members).some(m => Object.hasOwn(m.relationValues || {}, id) || Object.hasOwn(m.counterRelationValues || {}, id))
-    );
+  function partyLinks(s: Stage, id: string, removableOrder?: Rule) {
+    return [
+      ...(s.mainValues || []).flatMap((row, i) => row.ids.includes(id) ? [`공통소가 묶음 ${i + 1}`] : []),
+      ...(s.counterValues || []).flatMap((row, i) => row.ids.includes(id) ? [`반소 소가 내역 ${i + 1}`] : []),
+      ...s.costs.flatMap((c, i) => c.payer === id || c.ids.includes(id) ? [`비용 ${i + 1} (${c.title || c.kind})`] : []),
+      ...s.rules.flatMap((r, i) => r !== removableOrder && [...r.left, ...r.right].includes(id) ? [`부담 주문 ${i + 1}`] : []),
+      ...(s.partialCounter?.counterPlaintiffIds.includes(id) || s.partialCounter?.counterDefendantIds.includes(id) ? ['일부반소 대상'] : []),
+      ...parties.flatMap((party) => {
+        const m = s.members[party.id];
+        return Object.hasOwn(m?.relationValues || {}, id) || Object.hasOwn(m?.counterRelationValues || {}, id)
+          ? [`${label(party)}의 관계별 소가`] : [];
+      }),
+    ];
   }
+
   function dropParty(p: Party) {
-    if (
-      stages.some((s) => referenced(s, p.id) || (s.members[p.id] && memberHasEntries(s.members[p.id]))) ||
-      applicationCosts.some((c) => c.payer === p.id || c.ids.includes(p.id) || c.application?.opponentIds.includes(p.id))
-    ) {
-      setNotice('이 당사자의 심급 정보 또는 연결된 관계별 소가·비용·부담 관계를 먼저 정리하세요.');
+    const firstStage = stages.find((s, i) => stageLevel(s, i) === '1심');
+    const firstOrder = firstStage?.rules[0];
+    const removableOrder = firstStage?.rules.length === 1 &&
+      firstOrder &&
+      isDefaultFirstOrder(firstStage.id, firstOrder) &&
+      (firstOrder.left.includes(p.id) || firstOrder.right.includes(p.id)) &&
+      stages.every((s) => s.costs.length === 0) &&
+      applicationCosts.length === 0
+      ? firstOrder
+      : undefined;
+
+    const links = stages.flatMap((s, index) => {
+      const entries = partyLinks(s, p.id, removableOrder);
+      if (s.members[p.id] && memberHasEntries(s.members[p.id])) entries.push('당사자 지위·번호·소가 입력');
+      return entries.map((entry) => `${stageLevel(s, index)} ${entry}`);
+    });
+    for (const [index, cost] of applicationCosts.entries()) {
+      if (cost.payer === p.id || cost.ids.includes(p.id) || cost.application?.opponentIds.includes(p.id)) {
+        links.push(`신청비용 ${index + 1} (${cost.title || cost.kind})`);
+      }
+    }
+    if (links.length) {
+      setNotice(`${label(p)}: ${links.join(', ')}의 연결을 먼저 정리하세요.`);
       return;
     }
     setNotice('');
@@ -519,6 +560,7 @@ export default function PartyForm() {
       old.map((s) => ({
         ...s,
         members: Object.fromEntries(Object.entries(s.members).filter(([id]) => id !== p.id)),
+        rules: s.rules.filter((order) => order !== removableOrder),
       }))
     );
   }
@@ -766,6 +808,18 @@ export default function PartyForm() {
                         <RelationValueInput stage={s} party={p} parties={parties} counter={hasCounterValue}
                           enabled={individualValuesEnabled} label={label} change={patch => changeMember(p.id, patch)} />
                       </div>
+                    )}
+                    {([
+                      ['relationValues', false],
+                      ['counterRelationValues', true],
+                    ] as const).map(([key, counter]) =>
+                      m[key] && (bundle || !hasClaimValue || counter !== hasCounterValue) && (
+                        <button key={key} type="button"
+                          className="col-span-full justify-self-start rounded border border-slate-300 px-2 py-1 text-xs"
+                          onClick={() => changeMember(p.id, { [key]: undefined })}>
+                          {label(p)} {counter && '반소 '}관계별 입력 해제
+                        </button>
+                      )
                     )}
                   </div>
                 );
@@ -1293,6 +1347,7 @@ export default function PartyForm() {
           <button
             type="button"
             className={button}
+            disabled={caseOperationPending}
             onClick={() => {
               setSavedSearchQuery('');
               setConfirmDeleteId(null);
@@ -1301,8 +1356,8 @@ export default function PartyForm() {
           >
             저장 자료 불러오기{savedCases.length > 0 ? ` (${savedCases.length})` : ''}
           </button>
-          <button type="button" className={button} onClick={startNewCase}>새 자료</button>
-          <button type="button" className={button} disabled={isSaving} onClick={() => void saveCurrentCase()}>
+          <button type="button" className={button} disabled={caseOperationPending} onClick={startNewCase}>새 자료</button>
+          <button type="button" className={button} disabled={caseOperationPending} onClick={() => void saveCurrentCase()}>
             {isSaving ? '저장 중...' : recordId ? '수정 저장' : '저장'}
           </button>
           {recordId !== null && (
@@ -1311,7 +1366,7 @@ export default function PartyForm() {
                 <span className="text-xs font-semibold text-red-900">삭제할까요?</span>
                 <button
                   type="button"
-                  disabled={deletingId === recordId}
+                  disabled={caseOperationPending}
                   onClick={() => void deleteSavedCase(recordId)}
                   className="rounded bg-red-600 px-2 py-0.5 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-40"
                 >
@@ -1473,7 +1528,7 @@ export default function PartyForm() {
                               <>
                                 <button
                                   type="button"
-                                  disabled={deletingId === item.id}
+                                  disabled={caseOperationPending}
                                   onClick={() => void deleteSavedCase(item.id)}
                                   className="rounded-md bg-red-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-40"
                                 >
@@ -1491,7 +1546,7 @@ export default function PartyForm() {
                               <>
                                 <button
                                   type="button"
-                                  disabled={isLoadingSaved}
+                                  disabled={caseOperationPending}
                                   onClick={() => void loadSavedCase(String(item.id))}
                                   className="rounded-md bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white shadow-2xs hover:bg-blue-700 disabled:opacity-40"
                                 >
@@ -1999,14 +2054,7 @@ export default function PartyForm() {
                   const removed = people.find((p) => !ids.includes(p.id));
                   if (removed) {
                     const id = removed.id;
-                    const links = [
-                      ...(s.mainValues || []).flatMap((row,i) => row.ids.includes(id) ? [`공통소가 묶음 ${i+1}`] : []),
-                      ...(s.counterValues || []).flatMap((row,i) => row.ids.includes(id) ? [`반소 소가 내역 ${i+1}`] : []),
-                      ...s.costs.flatMap((c,i) => c.payer === id || c.ids.includes(id) ? [`비용 ${i+1} (${c.title || c.kind})`] : []),
-                      ...s.rules.flatMap((r,i) => [...r.left,...r.right].includes(id) ? [`부담 관계 ${i+1}`] : []),
-                      ...(s.partialCounter?.counterPlaintiffIds.includes(id) || s.partialCounter?.counterDefendantIds.includes(id) ? ['일부반소 대상'] : []),
-                      ...Object.entries(s.members).flatMap(([owner, m]) => Object.hasOwn(m.relationValues || {}, id) || Object.hasOwn(m.counterRelationValues || {}, id) ? [`관계별 소가 (${label(parties.find(p => p.id === owner)!)})`] : []),
-                    ];
+                    const links = partyLinks(s, id);
                     if (links.length || memberHasEntries(s.members[id])) {
                       setNotice(links.length ? `${label(removed)}: ${links.join(', ')}의 연결을 먼저 정리하세요.` : `${label(removed)}의 지위·번호·소가 입력을 먼저 정리하세요.`);
                       return;
@@ -2155,6 +2203,7 @@ export default function PartyForm() {
             <p className="mt-2">일부반소의 당사자별 주문 연결은 아직 지원하지 않습니다. 선택한 반소 당사자는 저장할 수 있습니다.</p>
           </section>
         : <BurdenOrderSection
+            key={caseRevision}
             stages={stages}
             parties={parties}
             label={label}

@@ -173,8 +173,14 @@ export function BurdenOrderSection({ stages, parties, label, onUpdateStageRules 
                 omittedOrders.current[stage.id] = stage.rules;
                 onUpdateStageRules(stage.id, []);
               } else {
-                onUpdateStageRules(stage.id, omittedOrders.current[stage.id]?.length
-                  ? omittedOrders.current[stage.id]
+                const previous = omittedOrders.current[stage.id];
+                const participating = new Set(parties.filter(p => stage.members[p.id]).map(p => p.id));
+                onUpdateStageRules(stage.id, previous?.length
+                  ? previous.map(rule => ({
+                      ...rule,
+                      left: rule.left.filter(id => participating.has(id)),
+                      right: rule.right.filter(id => participating.has(id)),
+                    }))
                   : [suggestedOrder(stage, parties, index, crypto.randomUUID())]);
               }
             }} />
