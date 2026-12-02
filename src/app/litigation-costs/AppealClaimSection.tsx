@@ -1,0 +1,114 @@
+'use client';
+
+import { useState, type ReactNode } from 'react';
+import { appealAppellantSide, appealClaimValue } from './appealValues';
+import { isApplicantSideParty, type AppealAppellantSide, type AppealClaimValues, type Party, type Stage } from './caseInput';
+import { button, Field } from './formControls';
+
+type Props = {
+  stage: Stage;
+  claimName: '본소' | '반소';
+  parties: Party[];
+  label: (party: Party) => string;
+  change: (claim: AppealClaimValues) => void;
+  changeCounterNumber: (value: string) => void;
+  children: ReactNode;
+};
+
+export function AppealClaimSection({ stage, claimName, parties, label, change, changeCounterNumber, children }: Props) {
+  const [pendingSide, setPendingSide] = useState<AppealAppellantSide | null>(null);
+  const claim = stage.appealValues![claimName === '본소' ? 'main' : 'counter']!;
+  const selection = appealAppellantSide(claim);
+  const people = parties.filter(p => stage.members[p.id]);
+  const plaintiffIsApplicant = claimName === '본소'
+    ? stage.mainValueTarget === '신청인측' : stage.mainValueTarget === '피신청인측';
+  const groups = (['원고', '피고'] as const).map(role => ({
+    role, key: role === '원고' ? 'plaintiff' as const : 'defendant' as const,
+    people: stage.mainValueTarget ? people.filter(p =>
+      isApplicantSideParty(p) === (role === '원고' ? plaintiffIsApplicant : !plaintiffIsApplicant)) : [],
+  }));
+  const active = (side: AppealAppellantSide, role: '원고' | '피고') => side === role || side === '양측';
+  function applySelection(side: AppealAppellantSide) {
+    const next = { ...claim, appellantSide: side };
+    for (const group of groups) {
+      const part = claim[group.key];
+      next[group.key] = active(side, group.role)
+        ? { ...part, partyIds: part.partyIds.length ? part.partyIds : group.people.length === 1 ? [group.people[0].id] : [] }
+        : { partyIds: [], amount: '' };
+    }
+    change(next);
+    setPendingSide(null);
+  }
+  function select(side: AppealAppellantSide) {
+    if (groups.some(group => !active(side, group.role) &&
+      (claim[group.key].partyIds.length || claim[group.key].amount))) setPendingSide(side);
+    else applySelection(side);
+  }
+  const total = appealClaimValue(claim);
+  const totalValue = total === null ? '' : total.toString();
+
+  return <fieldset className="min-w-0 space-y-4 rounded-xl border border-slate-200 bg-white p-3.5 sm:p-4" data-claim={claimName}>
+    <legend className="px-1 text-base font-bold text-slate-900">{claimName}</legend>
+    <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-600">
+      {groups.map(group => <p key={group.role}>
+        <span className="font-semibold text-slate-800">{claimName} {group.role}</span>: {group.people.map(label).join(', ') || '당사자 선택 전'}
+      </p>)}
+    </div>
+    {claimName === '반소' && <Field label="반소 사건번호" value={stage.counterNumber || ''}
+      change={changeCounterNumber} />}
+    <fieldset>
+      <legend className="text-sm font-semibold text-slate-800">{claimName} 항소한 측</legend>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {(['원고', '피고', '양측', '없음'] as const).map(side => <label key={side}
+          className={`inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm has-disabled:cursor-not-allowed has-disabled:opacity-50 ${selection === side ? 'border-blue-600 bg-blue-50 font-semibold text-blue-950' : 'border-slate-300 text-slate-700'}`}>
+          <input type="radio" name={`${stage.id}-${claimName}-appellant-side`} checked={selection === side}
+            disabled={!stage.mainValueTarget} onChange={() => select(side)} className="accent-blue-700" />
+          {side === '없음' ? '항소 없음' : side === '양측' ? side : side + ' 측'}
+        </label>)}
+      </div>
+    </fieldset>
+    {pendingSide && <div role="alert" className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+      <p>항소한 측을 변경하면 제외되는 측의 항소인 선택과 불복금액이 지워집니다. 비용 안분용 소가는 유지됩니다.</p>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className={button} onClick={() => applySelection(pendingSide)}>항소한 측 변경</button>
+        <button type="button" className={button} onClick={() => setPendingSide(null)}>취소</button>
+      </div>
+    </div>}
+    {selection === '미선택' && <p className="text-sm text-slate-600">항소한 측을 선택하세요. 해당 청구에 항소가 없으면 항소 없음을 선택하세요.</p>}
+    <div className="grid items-start gap-4 md:grid-cols-2">
+      {groups.map(group => {
+        const part = claim[group.key];
+        const isActive = active(selection, group.role);
+        return <div key={group.role} className="min-w-0 space-y-2 border-t border-slate-100 pt-3">
+          <h4 className="text-sm font-semibold text-slate-800">{claimName} {group.role} 측</h4>
+          {isActive ? <>
+            <fieldset>
+              <legend className="text-sm text-slate-700">{claimName} {group.role} 항소인</legend>
+              {group.people.length === 1 && part.partyIds.includes(group.people[0].id) ? <p className="mt-2 text-sm text-slate-800">{label(group.people[0])} · 자동 선택</p>
+                : <div className="mt-2 flex flex-wrap gap-2">{group.people.map(p => <label key={p.id}
+                    className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-800">
+                    <input type="checkbox" className="accent-blue-700" checked={part.partyIds.includes(p.id)} onChange={e => {
+                      const partyIds = e.target.checked ? [...part.partyIds, p.id] : part.partyIds.filter(id => id !== p.id);
+                      change({ ...claim, [group.key]: { ...part, partyIds } });
+                    }} />{label(p)}
+                  </label>)}</div>}
+            </fieldset>
+            {!part.partyIds.length && <p role="status" className="text-xs text-amber-800">실제 항소한 당사자를 선택하세요.</p>}
+            <Field claimValue label={`${claimName} ${group.role} 불복금액 (원)`} value={part.amount}
+              disabled={!part.partyIds.length} change={amount => change({ ...claim, [group.key]: { ...part, amount } })} />
+            <p className="text-xs text-slate-600">선택한 항소인들의 해당 불복분 금액입니다.</p>
+            {!!part.partyIds.length && (!/^\d{1,16}$/.test(part.amount) || BigInt(part.amount) === BigInt(0)) &&
+              <p role="status" className="text-xs text-amber-800">0원보다 큰 불복금액을 입력하세요.</p>}
+          </> : <p className="text-sm text-slate-500">{selection === '미선택' ? '항소범위 선택 전' : '항소 없음'}</p>}
+        </div>;
+      })}
+    </div>
+    <div className="max-w-sm" aria-live="polite">
+      <Field claimValue label={`${claimName} 항소심 소가 (원)`} value={totalValue} />
+      <p className="mt-1 text-xs text-slate-600" role="status">{total === null
+        ? selection === '미선택' ? '항소범위 선택 전' : '항소인·불복금액 입력 필요'
+        : selection === '없음' ? '항소 없음 · 0원' : '선택한 불복금액으로 자동 계산'}</p>
+    </div>
+    {children}
+  </fieldset>;
+}

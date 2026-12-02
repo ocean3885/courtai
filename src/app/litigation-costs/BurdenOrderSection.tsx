@@ -10,6 +10,9 @@ type Props = {
   parties: Party[];
   label: (p: Party) => string;
   onUpdateStageRules: (stageId: string, rules: Rule[]) => void;
+  stageId?: string;
+  summaryOnly?: boolean;
+  omittedOrdersRef?: { current: Record<string, Rule[]> };
 };
 
 const modes = [
@@ -147,20 +150,21 @@ function OrderShare({ rule, owner, applicant }: { rule: Rule; owner: string; app
   return <strong className={applicant ? 'text-base text-blue-900' : 'text-base text-slate-900'}>{rate.n === BigInt(0) ? '0' : rate.n === rate.d ? '전부' : String(rate.n) + '/' + String(rate.d)}</strong>;
 }
 
-export function BurdenOrderSection({ stages, parties, label, onUpdateStageRules }: Props) {
-  const omittedOrders = useRef<Record<string, Rule[]>>({});
+export function BurdenOrderSection({ stages, parties, label, onUpdateStageRules, stageId, summaryOnly, omittedOrdersRef }: Props) {
+  const localOmittedOrders = useRef<Record<string, Rule[]>>({});
+  const omittedOrders = omittedOrdersRef || localOmittedOrders;
   const summary = summarizeOrders(stages, parties);
   const partyName = (id: string) => {
     const party = parties.find(p => p.id === id);
     return party ? label(party) : '삭제된 당사자';
   };
   return (
-    <section id="cost-burden-orders" className="space-y-4 rounded-xl border border-slate-300 bg-white p-5 shadow-sm" aria-label="판결의 소송비용부담 주문">
+    <section id={stageId ? `cost-burden-orders-${stageId}` : 'cost-burden-orders'} className="space-y-4 rounded-xl border border-slate-300 bg-white p-3 sm:p-5" aria-label={summaryOnly ? '당사자 관계별 최종 적용 주문' : '판결의 소송비용부담 주문'}>
       <div className="space-y-1 border-b border-slate-200 pb-3">
-        <h2 className="text-lg font-bold text-slate-900">판결의 소송비용부담 주문</h2>
+        <h2 className="text-lg font-bold text-slate-900">{summaryOnly ? '당사자 관계별 최종 적용 주문' : '판결의 소송비용부담 주문'}</h2>
         <p className="text-xs text-slate-600">판결문 주문대로 적용 대상·비용 범위·부담 비율을 설정하세요. 상급심 &apos;소송총비용&apos; 주문이 종전 심급 전체에 적용되면 종전 주문은 생략할 수 있습니다.</p>
       </div>
-      {stages.length > 1 && <details className="rounded-lg border border-slate-200 p-3">
+      {!stageId && stages.length > 1 && <details className="rounded-lg border border-slate-200 p-3">
         <summary className="cursor-pointer text-sm font-semibold text-slate-700">입력한 모든 주문의 부담 방식 한 번에 변경</summary>
         <p className="my-2 text-xs text-slate-600">적용 대상·비용 범위는 유지하고, 입력된 모든 주문의 부담 방식만 일괄 변경합니다.</p>
         <div className="flex flex-wrap gap-2">{modes.map(([mode, title]) => <button key={mode} type="button" className={button} onClick={() => {
@@ -168,7 +172,8 @@ export function BurdenOrderSection({ stages, parties, label, onUpdateStageRules 
             s.rules.map(r => ({ ...r, mode }))));
         }}>{title}</button>)}</div>
       </details>}
-      {stages.map((stage, index) => {
+      {!summaryOnly && stages.map((stage, index) => {
+        if (stageId && stage.id !== stageId) return null;
         const level = stageLevel(stage, index);
         const canOmit = index < stages.length - 1;
         const omitted = canOmit && stage.rules.length === 0;
@@ -226,8 +231,8 @@ export function BurdenOrderSection({ stages, parties, label, onUpdateStageRules 
           }}>+ 적용 대상이 다른 주문 추가</button>}
         </div>;
       })}
-      <div className="space-y-3 rounded-lg border border-blue-200 bg-blue-50/30 p-4">
-        <h3 className="text-sm font-bold text-slate-900">당사자 관계별 최종 적용 주문</h3>
+      {!stageId && <div className="space-y-3 rounded-lg border border-blue-200 bg-blue-50/30 p-4">
+        {!summaryOnly && <h3 className="text-sm font-bold text-slate-900">당사자 관계별 최종 적용 주문</h3>}
         <p className="text-xs text-slate-600">각 심급 비용에 최종 적용되는 당사자별 부담 기준입니다 (&lsquo;소송총비용&rsquo; 주문이 있는 관계는 상급심 주문 자동 반영).</p>
         {summary.issues.map(issue => <p key={issue} role="alert" className="text-xs text-red-700">{issue}</p>)}
         {stages.map((stage, index) => {
@@ -278,7 +283,7 @@ export function BurdenOrderSection({ stages, parties, label, onUpdateStageRules 
             </div>;
           });
         })}
-      </div>
+      </div>}
     </section>
   );
 }

@@ -32,7 +32,8 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
   const weights = owners.map((id) => {
     if (normalizedMethod === '균분') return BigInt(1);
     const party = parties.find((p) => p.id === id);
-    return s && party ? allocationMemberValue(s, party) : null;
+    return s && party ? allocationMemberValue(s, party,
+      c.claim === '본소' || c.claim === '반소' ? c.claim : !s.counter ? '본소' : undefined) : null;
   });
   const sum = weights.reduce<bigint>((total, w) => total + (w ?? BigInt(0)), BigInt(0));
   const feeBasis = s && c.kind === '변호사보수' ? resolveFeeBasisValue(c, s) : null;
@@ -182,7 +183,9 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
           </div>
 
           {s && owners.length > 1 && <p className="mt-2 text-sm font-semibold">{targetCounts}, 총 {owners.length}명{normalizedMethod === '균분' ? '에게 균분' : normalizedMethod === '안분' ? '에게 소가 비율 안분' : ' 선택'}</p>}
-          {s && owners.length > 1 && normalizedMethod === '안분' && (
+          {s?.allocationByClaim && s.counter && c.claim !== '본소' && c.claim !== '반소' && owners.length > 1 && normalizedMethod === '안분'
+            ? <p className="mt-2 text-xs text-slate-600">본소·반소로 비용을 나눈 뒤 각 청구의 당사자별 소가 비율로 안분합니다.</p>
+            : s && owners.length > 1 && normalizedMethod === '안분' && (
             <p className="mt-2 text-xs text-slate-600">
               {owners.map((id,i) => {
                 const m = s.members[id];

@@ -91,7 +91,8 @@ export function stageMemberValue(s: Stage, id: string, counter = false): bigint 
   return bundle ? bundleMemberValue(s, bundle, id, counter) : individualMemberValue(s, id, counter);
 }
 
-export function allocationMemberValue(s: Stage, p: Party): bigint | null {
+export function allocationMemberValue(s: Stage, p: Party, claim?: '본소' | '반소'): bigint | null {
+  if (s.allocationByClaim && claim) return stageMemberValue(s, p.id, claim === '반소');
   if (!s.counter || !s.mainValueTarget || (s.mainValueTarget === '신청인측') === isApplicantSideParty(p)) {
     return stageMemberValue(s, p.id);
   }
@@ -236,7 +237,7 @@ function reviewExpense(cost: Cost, s: Stage, parties: Party[]): ReviewedExpense 
     owners: costOwnerIds(cost),
     paid: BigInt(cost.paid), refund: BigInt(cost.refund), net, recognized, feeBasis, feeLimit };
 }
-function weights(ids: string[], method: string, s: Stage, parties: Party[]) {
+function weights(ids: string[], method: string, s: Stage, parties: Party[], claim?: '본소' | '반소') {
   if (!ids.length || ids.some((id) => !s.members[id])) throw Error('해당 심급의 대상 당사자를 확인하세요.');
   if (ids.length === 1) return [fraction(one)];
   if (method !== '균분' && method !== '소가 비율' && method !== '안분')
@@ -244,7 +245,7 @@ function weights(ids: string[], method: string, s: Stage, parties: Party[]) {
   const values = ids.map((id) => {
     if (method === '균분') return one;
     const party = parties.find((p) => p.id === id);
-    const value = party ? allocationMemberValue(s, party) : null;
+    const value = party ? allocationMemberValue(s, party, claim) : null;
     if (value !== null) return value;
     throw Error('안분 대상의 공통소가를 입력하거나, 해당 청구의 당사자별 소가(비용 안분용)를 선택하고 금액을 입력하세요.');
   });
@@ -591,16 +592,17 @@ export function reviewCosts(stages: Stage[], parties: Party[]) {
         const expense = reviewExpense(c, s, parties);
         const value = fraction(expense.recognized);
         if (c.shared && owners.length < 2) throw Error('공동 지출의 귀속 당사자를 두 명 이상 선택하세요.');
-        const shares = c.stampEntry === 'appeal-total' ? owners.map(() => fraction(one)) : weights(owners, c.method, s, parties);
+        const shares = c.stampEntry === 'appeal-total' || s.allocationByClaim
+          ? owners.map(() => fraction(one)) : weights(owners, c.method, s, parties);
         const contexts = resolveCostContext(c, stages, index, parties);
         const pending: Line[] = [];
         const pendingTotals = new Map<string, Amount>();
         for (const [j, { owner, portions }] of contexts.entries()) {
-          const owned = c.stampEntry === 'appeal-total'
-            ? portions.reduce((sum, { portion }) => add(sum, product(value, product(portion.weight, portion.ownerWeight!))), nothing)
-            : product(value, shares[j]);
-          pendingTotals.set(owner, owned);
+          let owned = nothing;
           for (const { portion, routes, method } of portions) {
+            const ownerShare = portion.ownerWeight || (s.allocationByClaim
+              ? weights(owners, c.method, s, parties, portion.claim)[j] : shares[j]);
+            owned = add(owned, product(value, product(portion.weight, ownerShare)));
             const allZero = routes.every(r => burden(r.rule, r.rule.left.includes(owner)).n === zero);
             if (!allZero && routes.length > 1 && !method)
               throw Error('상대방 전체의 비용 배분 기준(균분/안분)을 선택하세요.');
@@ -612,12 +614,12 @@ export function reviewCosts(stages: Stage[], parties: Party[]) {
             const relatedSum = related?.reduce((sum, n) => sum + n, zero);
             if (related && !relatedSum) throw Error('안분할 관계별 소가 합계가 0원입니다.');
             const parts = allZero ? routes.map(() => fraction(one)) : related
-              ? related.map(n => fraction(n, relatedSum!)) : weights(counterpartIds, method || '', s, parties);
+              ? related.map(n => fraction(n, relatedSum!)) : weights(counterpartIds, method || '', s, parties, portion.claim);
             routes.forEach(({ debtor, rule, source }, k) => {
               const rate = burden(rule, rule.left.includes(owner));
               const calculation = calculateSteps(value, [
                 { label: '본소·반소 배분', factor: portion.weight },
-                { label: '공동비용 귀속', factor: portion.ownerWeight || shares[j] },
+                { label: '공동비용 귀속', factor: ownerShare },
                 { label: '부담률 적용', factor: rate },
                 { label: related ? '상대방별 배분 (관계별 소가)' : '상대방별 배분', factor: parts[k] },
               ]);
@@ -635,6 +637,7 @@ export function reviewCosts(stages: Stage[], parties: Party[]) {
               });
             });
           }
+          pendingTotals.set(owner, owned);
         }
         lines.push(...pending);
         pendingTotals.forEach((amount, owner) => ownerTotals.set(owner, add(ownerTotals.get(owner) ?? nothing, amount)));

@@ -46,6 +46,20 @@ function setup() {
   return { stages, render, appealSection, editor };
 }
 
+test('심급 내 주문 편집은 전체 심급의 순서·생략 가능 여부를 유지하고 요약은 별도 표시한다', () => {
+  const { stages } = setup();
+  const render = options => expand(BurdenOrderSection({ stages, parties, label,
+    onUpdateStageRules() {}, ...options }));
+  const embedded = render({ stageId: 'first' });
+  assert(text(embedded).includes('1심 주문 입력 생략'));
+  assert(!text(embedded).includes('항소심 판결 주문'));
+  assert(!text(embedded).includes('당사자 관계별 최종 적용 주문'));
+  const summary = render({ summaryOnly: true });
+  assert(text(summary).includes('당사자 관계별 최종 적용 주문'));
+  assert(!text(summary).includes('주문 1 삭제'));
+  assert.equal(nodes(summary, n => n.type === 'section')[0].props.id, 'cost-burden-orders');
+});
+
 test('화면에서 항소심 주문 확인 → 총비용 선택 → 비율 변경 시 관계별 최종 적용과 1심 참여자 보존', () => {
   const { stages, render, appealSection } = setup();
   const click = title => {

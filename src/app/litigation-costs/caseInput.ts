@@ -10,7 +10,8 @@ export type PartySide = '신청인측' | '피신청인측';
 export type AppellantSelection = PartySide | '양측';
 export type AppealRole = '원고' | '피고';
 export type AppealPortion = { partyIds: string[]; amount: string };
-export type AppealClaimValues = { plaintiff: AppealPortion; defendant: AppealPortion };
+export type AppealAppellantSide = AppealRole | '양측' | '없음' | '미선택';
+export type AppealClaimValues = { plaintiff: AppealPortion; defendant: AppealPortion; appellantSide?: AppealAppellantSide };
 export type AppealValues = { main: AppealClaimValues; counter?: AppealClaimValues };
 export type Party = { id: string; group: Group; side?: PartySide; name: string };
 export type Member = {
@@ -103,8 +104,12 @@ export type Stage = {
   mainValueTarget?: PartySide;
   appellantSelection?: AppellantSelection;
   appealValues?: AppealValues;
+  // Preserve detailed entry while the user edits manual stage values.
+  appealValuesDraft?: AppealValues;
   appealManualValues?: { value: string; counterValue: string };
   useIndividualValues?: boolean;
+  // Missing on older cases: retain their side-based allocation until edited.
+  allocationByClaim?: boolean;
   members: Record<string, Member>;
   counter: string;
   partialCounter?: PartialCounterParties;

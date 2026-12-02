@@ -31,7 +31,7 @@ function validMember(v: unknown): boolean {
     ['relationValues', 'counterRelationValues'].every(key => optional(v[key], v => dictionary(v, amount)));
 }
 function validAppealClaim(v: unknown): boolean {
-  return record(v) && ['plaintiff', 'defendant'].every(key => {
+  return record(v) && optional(v.appellantSide, oneOf('원고', '피고', '양측', '없음', '미선택')) && ['plaintiff', 'defendant'].every(key => {
     const part = v[key];
     return record(part) && ids(part.partyIds) && amount(part.amount);
   });
@@ -80,7 +80,7 @@ function validStage(v: unknown): boolean {
       .every(key => optional(v[key], oneOf('합산', '흡수'))) ||
     !['applicantValueRelation', 'opponentValueRelation', 'counterValueRelation']
       .every(key => optional(v[key], oneOf('합산', '흡수', '기타'))) ||
-    !['useIndividualValues', 'useCounterIndividualValues'].every(key => optional(v[key], v => typeof v === 'boolean')) ||
+    !['useIndividualValues', 'useCounterIndividualValues', 'allocationByClaim'].every(key => optional(v[key], v => typeof v === 'boolean')) ||
     !optional(v.mainValueTarget, side) || !optional(v.appellantSelection, oneOf('신청인측', '피신청인측', '양측')) ||
     !optional(v.members, v => dictionary(v, validMember)) ||
     !['mainValues', 'counterValues'].every(key => optional(v[key], v => list(v, validRecordedValue))) ||
@@ -88,8 +88,8 @@ function validStage(v: unknown): boolean {
     !optional(v.rules, v => list(v, validRule) && unique(v as unknown[])) ||
     !optional(v.partialCounter, v => record(v) && ids(v.counterPlaintiffIds) && ids(v.counterDefendantIds)) ||
     !optional(v.appealManualValues, v => record(v) && amount(v.value) && amount(v.counterValue))) return false;
-  return optional(v.appealValues, appeal => record(appeal) && v.level === '항소심' &&
-    validAppealClaim(appeal.main) && (v.counter ? validAppealClaim(appeal.counter) : appeal.counter === undefined));
+  return ['appealValues', 'appealValuesDraft'].every(key => optional(v[key], appeal => record(appeal) && v.level === '항소심' &&
+    validAppealClaim(appeal.main) && (v.counter ? validAppealClaim(appeal.counter) : appeal.counter === undefined)));
 }
 
 // An unfinished draft may contain empty values; its object structure must still be safe to load.
@@ -110,7 +110,8 @@ export function validateLitigationCostCaseData(v: unknown): boolean {
       !(stage.rules || []).every(rule => known([...rule.left, ...rule.right])) ||
       ![...(stage.mainValues || []), ...(stage.counterValues || [])].every(row => known(row.ids)) ||
       !Object.values(stage.members || {}).every(member => known([...Object.keys(member.relationValues || {}), ...Object.keys(member.counterRelationValues || {})])) ||
-      ![stage.appealValues?.main, stage.appealValues?.counter].every(claim => !claim || known([...claim.plaintiff.partyIds, ...claim.defendant.partyIds])) ||
+      ![stage.appealValues?.main, stage.appealValues?.counter, stage.appealValuesDraft?.main, stage.appealValuesDraft?.counter]
+        .every(claim => !claim || known([...claim.plaintiff.partyIds, ...claim.defendant.partyIds])) ||
       (stage.partialCounter && !known([...stage.partialCounter.counterPlaintiffIds, ...stage.partialCounter.counterDefendantIds]))) return false;
   }
   return (v.applicationCosts as Cost[]).every(costReferences) && new TextEncoder().encode(JSON.stringify(v)).byteLength <= 1_000_000;

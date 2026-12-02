@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const load = require('./load-ts.cjs')();
-const { appealValueIssues } = load('src/app/litigation-costs/appealValues.ts');
+const { appealAppellantSide, appealClaimValue, appealValueIssues } = load('src/app/litigation-costs/appealValues.ts');
 const { reviewCosts, stageEffectiveValue, counterEffectiveValue, resolveFeeBasisValue, inferredCostClaim, inferredCostAppealPart, money } = load('src/app/litigation-costs/costReview.ts');
 const { calculateLitigationCosts, describeOrder } = load('src/app/litigation-costs/litigationCalculation.ts');
 const { validateLitigationCostCaseData } = load('src/lib/litigation-cost-validation.ts');
@@ -22,6 +22,39 @@ function appeal() {
     costs: [], rules: [],
   };
 }
+
+test('새 항소범위의 미선택·항소 없음·항소인 미선택을 구별하고 기존 저장값을 해석한다', () => {
+  const blank = { plaintiff: { partyIds: [], amount: '' }, defendant: { partyIds: [], amount: '' } };
+  assert.equal(appealClaimValue({ ...blank, appellantSide: '미선택' }), null);
+  assert.equal(appealClaimValue({ ...blank, appellantSide: '없음' }), 0n);
+  assert.equal(appealClaimValue({ ...blank, appellantSide: '원고' }), null);
+  assert.equal(appealClaimValue({ ...blank, appellantSide: '양측' }), null);
+  const claim = appeal().appealValues.main;
+  assert.equal(appealAppellantSide(claim), '원고');
+  assert.equal(appealClaimValue({ ...claim, appellantSide: '원고' }), 20000000n);
+  assert.equal(appealClaimValue({ ...claim, appellantSide: '없음' }), null, '선택과 저장 항소인이 모순되면 계산하지 않음');
+  assert.equal(appealClaimValue(blank), 0n, '기존 자료의 항소 없는 청구 유지');
+});
+
+test('항소범위 보관 입력과 선택 상태를 저장·복원하며 잘못된 선택·참조는 거부한다', () => {
+  const { restoreLitigationCase } = load('src/app/litigation-costs/caseMigration.ts');
+  const s = appeal();
+  s.appealValues.main.appellantSide = '원고';
+  s.appealValues.counter.appellantSide = '양측';
+  s.appealValuesDraft = structuredClone(s.appealValues);
+  s.allocationByClaim = true;
+  delete s.appealValues;
+  const data = { court: '', caseNumber: '', applicationDate: '', parties, stages: [s], applicationCosts: [] };
+  const restored = restoreLitigationCase(JSON.parse(JSON.stringify(data)));
+  assert(restored);
+  assert.deepEqual(restored.stages[0].appealValuesDraft, s.appealValuesDraft);
+  assert.equal(restored.stages[0].allocationByClaim, true);
+  s.appealValuesDraft.main.appellantSide = '잘못된 선택';
+  assert.equal(validateLitigationCostCaseData(data), false);
+  s.appealValuesDraft.main.appellantSide = '원고';
+  s.appealValuesDraft.main.plaintiff.partyIds = ['삭제된 당사자'];
+  assert.equal(validateLitigationCostCaseData(data), false);
+});
 
 test('본소 원고만, 반소 양측 항소: 항소심 소가·보수 한도 기준·저장 형식에 같은 합계 사용', () => {
   const s = appeal();
