@@ -1,10 +1,11 @@
 'use client';
 import { useState } from 'react';
-import { costOwnerIds, isApplicantCost, type Cost, type Party, type PartySide, type Stage } from './caseInput';
+import { costOwnerIds, isApplicantCost, stageLevel, type Cost, type Party, type PartySide, type Stage } from './caseInput';
 import { inferredCostClaim, inferredCostAppealPart } from './costReview';
 import { bindStampScope, splitStampCost, stampScopeIssue, stampScopes, type StampScope } from './stampCosts';
 import { createStageCost } from './caseCommands';
 import { CostEditor } from './CostEditor';
+import { AppealStampSection } from './AppealStampSection';
 import { Field, button } from './formControls';
 const uid = () => crypto.randomUUID();
 function LegacyStampSplit({ cost, scopes, replaceCost }: {
@@ -60,21 +61,7 @@ export function StampCostSection({ stage: s, stages, parties, side, label, onCos
   const replaceCost = (cost: Cost, next: Cost[]) => onCostsChange(s.costs.flatMap(current => current.id === cost.id ? next : [current]));
   const editor = (cost: Cost) => <CostEditor key={cost.id} cost={cost} stage={s} parties={parties} stages={stages} label={label}
     update={patch => replaceCost(cost, [{ ...cost, ...patch }])} remove={() => replaceCost(cost, [])} />;
-  const legacy = costs.filter(cost => !scopes.some(scope => matches(cost, scope)));
-  return <section aria-label={side + ' 인지대'} className="space-y-3 border-t border-slate-200 pt-3">
-    {scopes.map(scope => <div key={scope.key} className="space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 className="text-sm font-bold text-slate-900">{scope.label}</h4>
-        <button type="button" className={button} onClick={() => onCostsChange([...s.costs, createStageCost(s, parties, side === '신청인측' ? 'applicant' : 'opponent', '인지대', uid(), scope)])}>+ {scope.label}</button>
-      </div>
-      {scope.ownerIds.length === 1 && <p className="text-xs text-slate-600">납부대상 · {label(parties.find(p => p.id === scope.ownerIds[0])!)}</p>}
-      {scope.ownerIds.length > 1 && <p className="text-xs text-slate-600">개별 납부는 해당 당사자를, 공동지출은 귀속 당사자들과 균분·안분 기준을 선택하세요.</p>}
-      {costs.filter(cost => matches(cost, scope)).map(editor)}
-    </div>)}
-    {!scopes.length && <p className="text-xs text-slate-600">인지대를 입력하려면 본소·반소 항소범위에서 해당 측 항소인을 먼저 선택하세요.</p>}
-    {legacy.length > 0 && <div className="space-y-3">
-      <h4 className="text-sm font-bold text-slate-800">기존 인지대 · 확인 필요한 내역</h4>
-      {legacy.map(cost => <div key={cost.id} className="space-y-2">
+  const legacyEditor = (cost: Cost) => <div key={cost.id} className="space-y-2">
         {editor(cost)}
         {cost.stampEntry && stampScopeIssue(cost, s) && <div className="flex flex-wrap gap-2">
           {scopes.filter(scope => costOwnerIds(cost).length > 0 &&
@@ -93,7 +80,25 @@ export function StampCostSection({ stage: s, stages, parties, side, label, onCos
           <LegacyStampSplit key={cost.id + ':' + cost.paid + ':' + cost.refund + ':' + cost.recognized}
             cost={cost} scopes={scopes} replaceCost={next => replaceCost(cost, next)} />
         </>}
-      </div>)}
+      </div>;
+  const legacy = costs.filter(cost => !scopes.some(scope => matches(cost, scope)));
+  if (stageLevel(s, 0) === '항소심') return <AppealStampSection stage={s} stages={stages} parties={parties} side={side}
+    label={label} onCostsChange={onCostsChange} costs={costs}
+    legacy={costs.filter(cost => cost.stampEntry !== 'appeal-total').map(legacyEditor)} />;
+  return <section aria-label={side + ' 인지대'} className="space-y-3 border-t border-slate-200 pt-3">
+    {scopes.map(scope => <div key={scope.key} className="space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h4 className="text-sm font-bold text-slate-900">{scope.label}</h4>
+        <button type="button" className={button} onClick={() => onCostsChange([...s.costs, createStageCost(s, parties, side === '신청인측' ? 'applicant' : 'opponent', '인지대', uid(), scope)])}>+ {scope.label}</button>
+      </div>
+      {scope.ownerIds.length === 1 && <p className="text-xs text-slate-600">납부대상 · {label(parties.find(p => p.id === scope.ownerIds[0])!)}</p>}
+      {scope.ownerIds.length > 1 && <p className="text-xs text-slate-600">개별 납부는 해당 당사자를, 공동지출은 귀속 당사자들과 균분·안분 기준을 선택하세요.</p>}
+      {costs.filter(cost => matches(cost, scope)).map(editor)}
+    </div>)}
+    {!scopes.length && <p className="text-xs text-slate-600">인지대를 입력하려면 본소·반소 항소범위에서 해당 측 항소인을 먼저 선택하세요.</p>}
+    {legacy.length > 0 && <div className="space-y-3">
+      <h4 className="text-sm font-bold text-slate-800">기존 인지대 · 확인 필요한 내역</h4>
+      {legacy.map(legacyEditor)}
     </div>}
   </section>;
 }

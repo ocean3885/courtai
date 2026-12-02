@@ -1491,6 +1491,48 @@ export default function PartyForm() {
             {sLevel !== '1심' && !people.length && (
               <p className={small}>{sLevel} 판결문에 기재된 참여 당사자를 선택하세요.</p>
             )}
+            {showParticipantChecks && (
+              <div className="space-y-2">
+                <Checks
+                  title={sLevel + ' 참여 당사자'}
+                  choices={parties.map((p) => ({
+                    id: p.id,
+                    side: isApplicantSideParty(p) ? '신청인측' : '피신청인측',
+                    label: label(p),
+                  }))}
+                  selected={people.map((p) => p.id)}
+                  change={(ids) => {
+                    const removed = people.find((p) => !ids.includes(p.id));
+                    if (removed) {
+                      const id = removed.id;
+                      const links = partyLinks(s, id);
+                      const member = s.members[id];
+                      const hasDetails = sLevel === '항소심'
+                        ? Boolean(member.value || member.counterValue || member.relationValues || member.counterRelationValues)
+                        : memberHasEntries(member);
+                      if (links.length || hasDetails) {
+                        setNotice(links.length ? `${label(removed)}: ${links.join(', ')}의 연결을 먼저 정리하세요.` : `${label(removed)}의 지위·번호·소가 입력을 먼저 정리하세요.`);
+                        return;
+                      }
+                    }
+                    setNotice('');
+                    patchStage(s.id, {
+                      members: Object.fromEntries(ids.map((id) => {
+                        if (s.members[id]) return [id, s.members[id]];
+                        const party = parties.find((candidate) => candidate.id === id);
+                        const number = sLevel === '항소심' && party ? partyNumber(party, parties) : '';
+                        const role = sLevel === '항소심' && !s.appealValues && party && appellantSelection
+                          ? appealRole(party, appellantSelection) : '';
+                        return [id, { ...member(number), role }];
+                      })),
+                    });
+                  }}
+                />
+                {sLevel === '항소심' && <p className="text-xs leading-relaxed text-slate-600">
+                  항소심에 참여한 신청인·피신청인을 먼저 모두 선택하세요. 본소·반소 항소 범위에는 여기서 선택한 당사자만 표시됩니다. 각 항소 범위에서는 실제 항소한 당사자를 선택하세요.
+                </p>}
+              </div>
+            )}
             <div className="flex flex-wrap items-end gap-3">
               <div className="min-w-[200px] flex-1 sm:max-w-xs">
                 <Field
@@ -1617,6 +1659,10 @@ export default function PartyForm() {
                         appealValues: { main: blankAppealClaim(), ...(s.counter ? { counter: blankAppealClaim() } : {}) },
                       });
                     } else {
+                      if (s.costs.some(cost => cost.stampEntry === 'appeal-total')) {
+                        setNotice('입력한 합계 인지대가 청구별 항소범위에 연결되어 있습니다. 인지대 내역을 삭제한 뒤 상세 입력을 해제하세요.');
+                        return;
+                      }
                       if (s.rules.some(rule => rule.appealPart)) {
                         setNotice('반소 불복 부분별 부담 주문을 먼저 정리하세요.');
                         return;
@@ -1801,43 +1847,6 @@ export default function PartyForm() {
                   <p className="text-xs leading-relaxed text-slate-500">인지대 입력액과 당사자별 소가·전체 소가의 구분은 바뀌지 않습니다.</p>
                 </fieldset>
               </div>
-            )}
-            {showParticipantChecks && (
-              <Checks
-                title={sLevel + ' 참여 당사자'}
-                choices={parties.map((p) => ({
-                  id: p.id,
-                  side: isApplicantSideParty(p) ? '신청인측' : '피신청인측',
-                  label: label(p),
-                }))}
-                selected={people.map((p) => p.id)}
-                change={(ids) => {
-                  const removed = people.find((p) => !ids.includes(p.id));
-                  if (removed) {
-                    const id = removed.id;
-                    const links = partyLinks(s, id);
-                    const member = s.members[id];
-                    const hasDetails = sLevel === '항소심'
-                      ? Boolean(member.value || member.counterValue || member.relationValues || member.counterRelationValues)
-                      : memberHasEntries(member);
-                    if (links.length || hasDetails) {
-                      setNotice(links.length ? `${label(removed)}: ${links.join(', ')}의 연결을 먼저 정리하세요.` : `${label(removed)}의 지위·번호·소가 입력을 먼저 정리하세요.`);
-                      return;
-                    }
-                  }
-                  setNotice('');
-                  patchStage(s.id, {
-                    members: Object.fromEntries(ids.map((id) => {
-                      if (s.members[id]) return [id, s.members[id]];
-                      const party = parties.find((candidate) => candidate.id === id);
-                      const number = sLevel === '항소심' && party ? partyNumber(party, parties) : '';
-                      const role = sLevel === '항소심' && !s.appealValues && party && appellantSelection
-                        ? appealRole(party, appellantSelection) : '';
-                      return [id, { ...member(number), role }];
-                    })),
-                  });
-                }}
-              />
             )}
             {sLevel === '항소심' && people.length > 0 && !s.appealValues && (
               <details className="rounded-lg border border-slate-200 bg-slate-50/40 px-3.5 py-2.5">

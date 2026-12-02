@@ -1,4 +1,5 @@
-import { costOwnerIds, isApplicantSideParty, stageLevel, type AppealRole, type Cost, type CostClaim, type Party, type PartySide, type Stage } from './caseInput';
+import { costOwnerIds, isApplicantCost, isApplicantSideParty, stageLevel, type AppealRole, type Cost, type CostClaim, type Party, type PartySide, type Stage } from './caseInput';
+import { appealPortionValue } from './appealValues';
 
 export type StampScope = {
   key: string;
@@ -6,12 +7,13 @@ export type StampScope = {
   appealPart?: AppealRole;
   ownerIds: string[];
   label: string;
-  source: NonNullable<Cost['stampEntry']>;
+  source: 'claim' | 'appeal';
 };
 
-export function stampCostLabel(cost: Pick<Cost, 'title' | 'claim' | 'appealPart'>, stage: Stage, claim: CostClaim | undefined = cost.claim,
+export function stampCostLabel(cost: Pick<Cost, 'title' | 'claim' | 'appealPart' | 'stampEntry'>, stage: Stage, claim: CostClaim | undefined = cost.claim,
   appealPart: Cost['appealPart'] = cost.appealPart): string {
   if (cost.title) return cost.title;
+  if (cost.stampEntry === 'appeal-total') return '항소심 인지대';
   if (claim === '공통') return '본소·반소 공통 인지대';
   const appeal = stageLevel(stage, 0) === '항소심' ? '항소 ' : '';
   const prefix = stage.counter && claim ? claim + ' ' : '';
@@ -53,11 +55,45 @@ export function stampScopes(stage: Stage, parties: Party[], side: PartySide): St
 
 export function bindStampScope(cost: Cost, scope: StampScope): Cost {
   return { ...cost, kind: '인지대', claim: scope.claim, appealPart: scope.appealPart,
-    stampEntry: scope.source, claimSplit: undefined, appealSplit: undefined };
+    stampEntry: scope.source, stampAllocation: undefined, claimSplit: undefined, appealSplit: undefined };
 }
 
-export function stampScopeIssue(cost: Cost, stage: Stage): string {
+export function totalStampOwnerIds(stage: Stage, parties: Party[], side: PartySide): string[] {
+  return [...new Set(stampScopes(stage, parties, side).flatMap(scope => scope.ownerIds))];
+}
+
+export function stampScopeValue(scope: StampScope, stage: Stage): bigint | null {
+  if (!stage.appealValues) {
+    const value = scope.claim === '본소' ? stage.value : stage.counterValue;
+    return /^\d{1,16}$/.test(value) ? BigInt(value) : null;
+  }
+  const claim = scope.claim === '본소' ? stage.appealValues.main : stage.appealValues.counter;
+  if (!claim) return null;
+  const roles = (['원고', '피고'] as const).filter(role =>
+    (!scope.appealPart || scope.appealPart === role) &&
+    (role === '원고' ? claim.plaintiff : claim.defendant).partyIds.some(id => scope.ownerIds.includes(id)));
+  const values = roles.map(role => appealPortionValue(claim, role));
+  return values.some(value => value === null) ? null : values.reduce<bigint>((sum, value) => sum + value!, BigInt(0));
+}
+
+export function syncTotalStampOwners(cost: Cost, stage: Stage, parties: Party[]): Cost {
+  const side = isApplicantCost(cost, parties) ? '신청인측' : '피신청인측';
+  const ids = totalStampOwnerIds(stage, parties, side);
+  return { ...cost, side, payer: ids[0] || '', ids, shared: ids.length > 1 };
+}
+
+export function stampScopeIssue(cost: Cost, stage: Stage, parties?: Party[]): string {
   if (cost.kind !== '인지대' || !cost.stampEntry) return '';
+  if (cost.stampEntry === 'appeal-total') {
+    if (stageLevel(stage, 0) !== '항소심') return '합계 인지대는 항소심에만 적용하세요.';
+    if (stage.appealValues && parties) {
+      const expected = totalStampOwnerIds(stage, parties, isApplicantCost(cost, parties) ? '신청인측' : '피신청인측');
+      const owners = costOwnerIds(cost);
+      if (!expected.length || expected.length !== owners.length || owners.some(id => !expected.includes(id)))
+        return '항소범위와 인지대 귀속 당사자가 다릅니다. 항소범위에 맞춰 귀속 당사자를 갱신하세요.';
+    }
+    return '';
+  }
   if (cost.claim !== '본소' && cost.claim !== '반소') return '인지대의 청구별 입력 구역을 확인하세요.';
   if (cost.claim === '반소' && !stage.counter) return '반소 범위 변경으로 확인이 필요한 인지대입니다. 기존 금액을 확인하세요.';
   if (cost.stampEntry !== 'appeal') {

@@ -10,20 +10,21 @@ const splitOptions = ['균분', '안분'] as const;
 const natural = (v: string) => (/^\d{1,16}$/.test(v) ? BigInt(v) : null);
 const won = (v: bigint) => v.toLocaleString('ko-KR') + '원';
 type Props = { cost: Cost; stage?: Stage; parties: Party[]; stages: Stage[]; label: (party: Party) => string;
-  update: (patch: Partial<Cost>) => void; remove: () => void };
+  update: (patch: Partial<Cost>) => void; remove?: () => void };
 export function CostEditor({ cost: c, stage: s, parties, stages, label, update, remove }: Props) {
   const paid = natural(c.paid),
     refund = natural(c.refund);
   const net = paid !== null && refund !== null && paid >= refund ? paid - refund : null;
   const costIsApplicant = isApplicantCost(c, parties);
+  const totalStamp = c.stampEntry === 'appeal-total';
   const rawOwners = costOwnerIds(c);
   const boundScope = s && c.stampEntry ? stampScopes(s, parties, costIsApplicant ? '신청인측' : '피신청인측')
     .find(scope => scope.source === c.stampEntry && scope.claim === c.claim && scope.appealPart === c.appealPart) : undefined;
-  const stampIssue = s ? stampScopeIssue(c, s) : '';
+  const stampIssue = s ? stampScopeIssue(c, s, parties) : '';
   const eligible = s
     ? parties.filter(
         (p) => s.members[p.id] && (costIsApplicant ? isApplicantSideParty(p) : !isApplicantSideParty(p)) &&
-          (!c.stampEntry || boundScope?.ownerIds.includes(p.id) || rawOwners.includes(p.id))
+          (!c.stampEntry || totalStamp || boundScope?.ownerIds.includes(p.id) || rawOwners.includes(p.id))
       )
     : parties.filter(p => p.group === '신청인');
   const owners = s ? costOwnerIds(c) : eligible.map(p => p.id);
@@ -40,7 +41,7 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
   const directionalAppeal = Boolean(s?.counter && (needsAppealPartAllocation(stages, stages.findIndex(v => v.id === s.id), owners) || c.appealPart || c.appealSplit));
   const costClaim = s ? inferredCostClaim(c, s, parties) : undefined;
   const costAppealPart = s ? inferredCostAppealPart(c, s) || '공통' : '공통';
-  const showClaim = Boolean(s?.counter && (c.kind === '인지대'
+  const showClaim = Boolean(!totalStamp && s?.counter && (c.kind === '인지대'
     ? costClaim === '공통' && (separateClaims || c.claimSplit || c.mainRuleId || c.counterRuleId)
     : c.kind === '변호사보수' || separateClaims || c.claim || c.claimSplit || c.mainRuleId || c.counterRuleId));
   const candidateRules =
@@ -110,15 +111,15 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
             </span>
           )}
         </div>
-        <button className={button} onClick={remove}>
+        {remove && <button className={button} onClick={remove}>
           삭제
-        </button>
+        </button>}
       </div>
 
       {stampIssue && <p role="alert" className="rounded-md bg-amber-50 p-3 text-sm text-amber-900">{stampIssue} 금액은 보존되어 있습니다.</p>}
 
       {/* 해당 측 당사자가 2인 이상일 때만 당사자 선택 칩 & 기준 : [균분] [안분] 노출 */}
-      {s && (eligible.length > 1 || owners.length === 0) && (
+      {s && !totalStamp && (eligible.length > 1 || owners.length === 0) && (
         <div className="rounded-md bg-slate-50 p-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -387,7 +388,7 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
         </div>
       )}
 
-      {s && !(separateClaims && costClaim === '공통') &&
+      {s && !totalStamp && !(separateClaims && costClaim === '공통') &&
         !(directionalAppeal && !c.stampEntry && (costClaim === '반소' || costClaim === '공통')) &&
         (candidateRules.length > 1 || c.ruleId) && (
         <label className="block text-sm font-medium text-slate-800">

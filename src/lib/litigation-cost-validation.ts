@@ -52,8 +52,13 @@ function validCost(v: unknown): boolean {
     optional(v.claim, oneOf('본소', '반소', '공통')) && optional(v.appealPart, oneOf('원고', '피고', '공통')) &&
     ['claimSplit', 'appealSplit'].every(key => optional(v[key], oneOf('소가 비율', '균분'))) &&
     optional(v.opponentMethod, oneOf('균분', '안분')) &&
-    optional(v.stampEntry, v => oneOf('claim', 'appeal')(v)) &&
-    (v.stampEntry === undefined || (v.kind === '인지대' && oneOf('본소', '반소')(v.claim))) &&
+    optional(v.stampEntry, v => oneOf('claim', 'appeal', 'appeal-total')(v)) &&
+    (v.stampEntry === undefined || (v.kind === '인지대' &&
+      (v.stampEntry === 'appeal-total' ? v.claim === '공통' : oneOf('본소', '반소')(v.claim)))) &&
+    optional(v.stampAllocation, v => record(v) &&
+      optional(v.amounts, v => record(v) && amount(v.main) && amount(v.counter)) &&
+      optional(v.partyValues, v => record(v) && ['main', 'counter'].every(key => optional(v[key], v => dictionary(v, amount))))) &&
+    (v.stampAllocation === undefined || v.stampEntry === 'appeal-total') &&
     optional(v.application, validApplication) && optional(v.deliveryDetail, v => record(v) &&
       ['incurred', 'decision', 'mobile'].every(key => optional(v[key], amount)));
 }

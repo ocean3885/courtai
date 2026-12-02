@@ -1,5 +1,6 @@
 import {
   costOwnerIds,
+  isApplicantCost,
   isApplicantSideParty,
   stageLevel,
   type AppealRole,
@@ -15,7 +16,7 @@ import {
 import { appealClaimValue, appealPortionValue, appealValueIssues } from './appealValues';
 import { ordinaryFeeLimit } from './ordinaryFee';
 import { relationAmounts } from './relationValues';
-import { stampCostLabel, stampScopeIssue } from './stampCosts';
+import { stampCostLabel, stampScopeIssue, stampScopes, stampScopeValue } from './stampCosts';
 import { calculationSupportIssues } from './calculationSupport';
 
 export type Amount = { n: bigint; d: bigint };
@@ -305,6 +306,7 @@ export function inferredCostClaim(c: Cost, s: Stage, parties: Party[]): CostClai
 }
 
 export function inferredCostAppealPart(c: Cost, s: Stage): Cost['appealPart'] {
+  if (c.stampEntry === 'appeal-total') return undefined;
   if (c.appealPart) return c.appealPart;
   // Preserve saved common-cost allocations and infer only this appeal's stamp costs.
   if (c.appealSplit || c.kind !== '인지대' || stageLevel(s, 0) !== '항소심' || !s.appealValues?.counter)
@@ -319,7 +321,7 @@ export function inferredCostAppealPart(c: Cost, s: Stage): Cost['appealPart'] {
   return parts.length && parts[0] && parts.every(part => part === parts[0]) ? parts[0] : undefined;
 }
 
-type ClaimPortion = { claim?: SpecificClaim; appealPart?: AppealRole; weight: Amount; label: string };
+type ClaimPortion = { claim?: SpecificClaim; appealPart?: AppealRole; weight: Amount; ownerWeight?: Amount; label: string };
 
 export function needsAppealPartAllocation(stages: Stage[], index: number, ownerIds: string[]): boolean {
   return stages.some((stage, i) => i >= index && stage.rules.some(rule =>
@@ -467,10 +469,70 @@ function opponentMethod(routes: RuleRoute[], owner: string, cost: Cost): string 
 }
 
 export function resolveCostContext(cost: Cost, stages: Stage[], index: number, parties: Party[]) {
+  if (cost.stampEntry === 'appeal-total') return resolveTotalStampContext(cost, stages, index, parties);
   const portions = claimPortions(cost, stages, index, parties);
   return costOwnerIds(cost).map(owner => ({ owner, portions: portions.map(portion => {
     const selected = portion.claim === '본소' ? cost.mainRuleId || cost.ruleId :
       portion.claim === '반소' ? cost.counterRuleId || cost.ruleId : cost.ruleId;
+    const routes = resolveRuleRoutes(stages, index, owner, selected, portion.claim, portion.appealPart);
+    return { portion, routes, method: opponentMethod(routes, owner, cost) };
+  }) }));
+}
+
+export function totalStampPartyValue(cost: Cost, stage: Stage, owner: string, claim: SpecificClaim): bigint | null {
+  const key = claim === '본소' ? 'main' : 'counter';
+  const override = cost.stampAllocation?.partyValues?.[key]?.[owner];
+  return override !== undefined ? parseNatural(override) : stageMemberValue(stage, owner, claim === '반소');
+}
+
+function resolveTotalStampContext(cost: Cost, stages: Stage[], index: number, parties: Party[]) {
+  const stage = stages[index], owners = costOwnerIds(cost);
+  const issue = stampScopeIssue(cost, stage, parties);
+  if (issue) throw Error(issue);
+  const scopes = stampScopes(stage, parties, isApplicantCost(cost, parties) ? '신청인측' : '피신청인측')
+    .map(scope => ({ ...scope, ownerIds: scope.ownerIds.filter(id => owners.includes(id)) }))
+    .filter(scope => scope.ownerIds.length);
+  if (!scopes.length) throw Error('인지대에 해당하는 항소인을 선택하세요.');
+  const manual = cost.stampAllocation?.amounts;
+  let basis: bigint[];
+  if (manual) {
+    const main = integer(manual.main, '본소 배분액'), counter = integer(manual.counter, '반소 배분액');
+    if (main + counter !== expenseNet(cost)) throw Error('본소·반소 배분액 합계가 인지대 실지출액과 같아야 합니다.');
+    if ((main > zero && !scopes.some(scope => scope.claim === '본소')) ||
+      (counter > zero && !scopes.some(scope => scope.claim === '반소')))
+      throw Error('항소하지 않은 청구에는 인지대를 배분할 수 없습니다.');
+    basis = scopes.map(scope => scope.claim === '본소' ? main : counter);
+  } else {
+    basis = scopes.map(scope => {
+      if (scopes.length === 1) return one;
+      const value = stampScopeValue(scope, stage);
+      if (value === null) throw Error('인지대 배분에 사용할 해당 측 청구별 불복금액을 확인하세요.');
+      return value;
+    });
+  }
+  let sum = basis.reduce((total, value) => total + value, zero);
+  if (sum === zero) {
+    if (expenseNet(cost) !== zero) throw Error('인지대 배분에 사용할 불복금액 또는 소가 합계가 0원입니다.');
+    basis = scopes.map(() => one); sum = BigInt(scopes.length);
+  }
+  const portions = scopes.flatMap((scope, i) => {
+    if (basis[i] === zero) return [];
+    const values = scope.ownerIds.map(id => {
+      if (scope.ownerIds.length === 1 || cost.method === '균분') return one;
+      if (cost.method !== '안분' && cost.method !== '소가 비율') throw Error('인지대 공동지출 배분 기준을 선택하세요.');
+      const value = totalStampPartyValue(cost, stage, id, scope.claim);
+      if (value === null) throw Error(`${scope.claim} 인지대의 당사자별 안분 소가를 입력하세요.`);
+      return value;
+    });
+    const total = values.reduce((sum, value) => sum + value, zero);
+    if (total === zero) throw Error(`${scope.claim} 인지대의 당사자별 안분 소가 합계가 0원입니다.`);
+    return scope.ownerIds.flatMap((owner, j) => values[j] === zero ? [] : [{ owner, portion: {
+      claim: scope.claim, appealPart: scope.appealPart, weight: fraction(basis[i], sum),
+      ownerWeight: fraction(values[j], total), label: scope.claim + (scope.appealPart ? ` ${scope.appealPart} 불복분` : ''),
+    } satisfies ClaimPortion }]);
+  });
+  return owners.map(owner => ({ owner, portions: portions.filter(row => row.owner === owner).map(({ portion }) => {
+    const selected = portion.claim === '본소' ? cost.mainRuleId || cost.ruleId : cost.counterRuleId || cost.ruleId;
     const routes = resolveRuleRoutes(stages, index, owner, selected, portion.claim, portion.appealPart);
     return { portion, routes, method: opponentMethod(routes, owner, cost) };
   }) }));
@@ -516,7 +578,7 @@ export function reviewCosts(stages: Stage[], parties: Party[]) {
     const feeOwners = new Set<string>();
     s.costs.forEach((c) => {
       try {
-        const stampIssue = stampScopeIssue(c, s);
+        const stampIssue = stampScopeIssue(c, s, parties);
         if (stampIssue) throw Error(stampIssue);
         const owners = costOwnerIds(c);
         if (!owners.length) throw Error('이 비용에 해당하는 당사자를 선택하세요.');
@@ -529,12 +591,14 @@ export function reviewCosts(stages: Stage[], parties: Party[]) {
         const expense = reviewExpense(c, s, parties);
         const value = fraction(expense.recognized);
         if (c.shared && owners.length < 2) throw Error('공동 지출의 귀속 당사자를 두 명 이상 선택하세요.');
-        const shares = weights(owners, c.method, s, parties);
+        const shares = c.stampEntry === 'appeal-total' ? owners.map(() => fraction(one)) : weights(owners, c.method, s, parties);
         const contexts = resolveCostContext(c, stages, index, parties);
         const pending: Line[] = [];
         const pendingTotals = new Map<string, Amount>();
         for (const [j, { owner, portions }] of contexts.entries()) {
-          const owned = product(value, shares[j]);
+          const owned = c.stampEntry === 'appeal-total'
+            ? portions.reduce((sum, { portion }) => add(sum, product(value, product(portion.weight, portion.ownerWeight!))), nothing)
+            : product(value, shares[j]);
           pendingTotals.set(owner, owned);
           for (const { portion, routes, method } of portions) {
             const allZero = routes.every(r => burden(r.rule, r.rule.left.includes(owner)).n === zero);
@@ -553,7 +617,7 @@ export function reviewCosts(stages: Stage[], parties: Party[]) {
               const rate = burden(rule, rule.left.includes(owner));
               const calculation = calculateSteps(value, [
                 { label: '본소·반소 배분', factor: portion.weight },
-                { label: '공동비용 귀속', factor: shares[j] },
+                { label: '공동비용 귀속', factor: portion.ownerWeight || shares[j] },
                 { label: '부담률 적용', factor: rate },
                 { label: related ? '상대방별 배분 (관계별 소가)' : '상대방별 배분', factor: parts[k] },
               ]);
@@ -561,7 +625,7 @@ export function reviewCosts(stages: Stage[], parties: Party[]) {
                 costId: c.id,
                 stageId: s.id,
                 stage: stageLevel(s, index),
-                kind: c.stampEntry ? stampCostLabel(c, s, portion.claim, portion.appealPart) :
+                kind: c.stampEntry === 'appeal-total' ? `${stampCostLabel(c, s)} · ${portion.label}` : c.stampEntry ? stampCostLabel(c, s, portion.claim, portion.appealPart) :
                   (c.title || c.kind) + (portion.label ? ' · ' + portion.label : ''),
                 owner,
                 debtor,

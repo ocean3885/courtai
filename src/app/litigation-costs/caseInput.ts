@@ -48,7 +48,11 @@ export type Cost = {
   recognized?: string;
   ruleId?: string;
   claim?: CostClaim;
-  stampEntry?: 'claim' | 'appeal';
+  stampEntry?: 'claim' | 'appeal' | 'appeal-total';
+  stampAllocation?: {
+    amounts?: { main: string; counter: string };
+    partyValues?: { main?: Record<string, string>; counter?: Record<string, string> };
+  };
   appealPart?: AppealRole | '공통';
   appealSplit?: ClaimSplit;
   claimSplit?: ClaimSplit;

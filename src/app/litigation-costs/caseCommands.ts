@@ -1,6 +1,6 @@
 import { appealClaimValue } from './appealValues';
 import { costOwnerIds, isApplicantSideParty, type AppealValues, type Cost, type Party, type Stage } from './caseInput';
-import { bindStampScope, type StampScope } from './stampCosts';
+import { bindStampScope, syncTotalStampOwners, type StampScope } from './stampCosts';
 
 export function patchCaseStage(stages: Stage[], id: string, patch: Partial<Stage>): Stage[] {
   return stages.map(stage => stage.id === id ? { ...stage, ...patch } : stage);
@@ -36,6 +36,8 @@ export function changeAppealValues(stage: Stage, appealValues: AppealValues, par
     return [id, { ...value, role }];
   }));
   return { appealValues, members, appellantSelection: undefined,
+    costs: stage.costs.map(cost => cost.stampEntry === 'appeal-total'
+      ? syncTotalStampOwners(cost, { ...stage, appealValues, members }, parties) : cost),
     ...(main === null ? {} : { value: String(main) }),
     ...(stage.counter && counter !== null ? { counterValue: String(counter) } : {}) };
 }

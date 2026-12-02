@@ -155,3 +155,59 @@ test('동일 총액이라도 공동 안분을 임의 균분으로 바꾸면 관�
   assert.deepEqual(after.totals, before.totals);
   assert.notDeepEqual(snapshot(after), snapshot(before));
 });
+
+test('항소 인지대는 추가 버튼 없이 빈 입력칸을 표시하고 첫 입력부터 공동 안분 내역으로 저장한다', () => {
+  const React = require('react');
+  const { renderToStaticMarkup } = require('react-dom/server');
+  const { StampCostSection } = load('src/app/litigation-costs/StampCostSection.tsx');
+  const { CostEditor } = load('src/app/litigation-costs/CostEditor.tsx');
+  const { AppealStampSection } = load('src/app/litigation-costs/AppealStampSection.tsx');
+  const s = appealStage();
+  s.costs = [];
+  let updates = 0;
+  const props = { stage: s, stages: [s], parties, side: '신청인측', label: p => p.id,
+    onCostsChange(costs) { updates++; s.costs = costs; } };
+  const editors = node => {
+    if (Array.isArray(node)) return node.flatMap(editors);
+    if (!React.isValidElement(node)) return [];
+    return node.type === CostEditor ? [node] : node.type === AppealStampSection ? editors(AppealStampSection(node.props)) : editors(node.props.children);
+  };
+  const html = renderToStaticMarkup(React.createElement(StampCostSection, props));
+  assert(!html.includes('+ 본소 항소 인지대'));
+  assert(!html.includes('+ 반소 항소 인지대'));
+  assert.equal((html.match(/aria-label="납부액 \(원\)"/g) || []).length, 1);
+  assert.equal(updates, 0);
+  assert.deepEqual(s.costs, []);
+  const initial = editors(StampCostSection(props));
+  initial[0].props.update({ paid: '400' });
+  assert.equal(s.costs.length, 1);
+  assert.deepEqual(s.costs[0].ids, ['a', 'a2']);
+  assert.equal(s.costs[0].shared, true);
+  assert.equal(s.costs[0].method, '안분');
+  const saved = editors(StampCostSection(props));
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].key, initial[0].key);
+  saved[0].props.update({ paid: '450' });
+  assert.equal(s.costs.length, 1);
+  assert.equal(s.costs[0].paid, '450');
+  assert.equal(s.costs[0].claim, '공통');
+  assert.equal(s.costs[0].stampEntry, 'appeal-total');
+  assert.deepEqual(calculate(s).errors, []);
+});
+
+test('기존 복수 항소 인지대는 추가 버튼을 없애도 금액과 귀속 설정을 보존한다', () => {
+  const React = require('react');
+  const { renderToStaticMarkup } = require('react-dom/server');
+  const { StampCostSection } = load('src/app/litigation-costs/StampCostSection.tsx');
+  const s = appealStage();
+  s.costs = [s.costs[0], { ...s.costs[0], id: 'additional', paid: '200' }];
+  const original = structuredClone(s.costs);
+  const html = renderToStaticMarkup(React.createElement(StampCostSection, {
+    stage: s, stages: [s], parties, side: '신청인측', label: p => p.id,
+    onCostsChange() { assert.fail('렌더링 중 기존 내역을 변경하면 안 됩니다.'); },
+  }));
+  assert(!html.includes('+ 반소 항소 인지대'));
+  assert(html.includes('400'));
+  assert(html.includes('200'));
+  assert.deepEqual(s.costs, original);
+});
