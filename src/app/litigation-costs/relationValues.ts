@@ -26,3 +26,37 @@ export function relationAmounts(stage: Stage, parties: Party[], owner: string, i
   if (issue) throw Error(issue);
   return ids.map(id => BigInt(values[id]));
 }
+
+export function claimRelationIssue(stage: Stage, parties: Party[]): string {
+  if (!stage.mainValueTarget) return '1심 원고 측을 선택하세요.';
+  const plaintiffs = new Set(parties.filter(p => stage.members[p.id] &&
+    isApplicantSideParty(p) === (stage.mainValueTarget === '신청인측')).map(p => p.id));
+  const defendants = new Set(parties.filter(p => stage.members[p.id] && !plaintiffs.has(p.id)).map(p => p.id));
+  for (const row of stage.claimRelations ?? []) {
+    if (!plaintiffs.has(row.plaintiffId) || !row.defendantIds.length || row.defendantIds.some(id => !defendants.has(id)) ||
+      !/^\d{1,16}$/.test(row.amount))
+      return '본소 청구 관계마다 원고, 상대 피고와 비용 안분 기준 소가를 확인하세요.';
+  }
+  return '';
+}
+
+export function claimRelationAmounts(stage: Stage, parties: Party[], owner: string, ids: string[]): bigint[] {
+  const issue = claimRelationIssue(stage, parties);
+  if (issue) throw Error(issue);
+  const values = new Map<string, bigint>();
+  const targets = new Set(ids);
+  for (const row of stage.claimRelations ?? []) {
+    const opponents = row.plaintiffId === owner
+      ? row.defendantIds.filter(id => targets.has(id))
+      : row.defendantIds.includes(owner) && targets.has(row.plaintiffId) ? [row.plaintiffId] : [];
+    const amount = BigInt(row.amount);
+    if (amount > BigInt(0) && opponents.length > 1)
+      throw Error('여러 피고에 대한 공통 청구의 소가는 한 건입니다. 이 비용의 상대방 배분 기준에서 균분을 선택하거나 피고별 청구 관계와 금액을 확인하세요.');
+    for (const id of opponents) values.set(id, (values.get(id) ?? BigInt(0)) + amount);
+  }
+  return ids.map(id => {
+    const value = values.get(id);
+    if (value === undefined) throw Error('안분 대상에 해당하는 본소 청구 관계와 소가를 입력하거나 비용에 적용할 부담 관계를 확인하세요.');
+    return value;
+  });
+}

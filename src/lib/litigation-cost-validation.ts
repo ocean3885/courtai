@@ -52,6 +52,7 @@ function validCost(v: unknown): boolean {
     optional(v.claim, oneOf('본소', '반소', '공통')) && optional(v.appealPart, oneOf('원고', '피고', '공통')) &&
     ['claimSplit', 'appealSplit'].every(key => optional(v[key], oneOf('소가 비율', '균분'))) &&
     optional(v.opponentMethod, oneOf('균분', '안분')) &&
+    optional(v.ownerWeights, v => dictionary(v, amount)) &&
     optional(v.stampEntry, v => oneOf('claim', 'appeal', 'appeal-total')(v)) &&
     (v.stampEntry === undefined || (v.kind === '인지대' &&
       (v.stampEntry === 'appeal-total' ? v.claim === '공통' : oneOf('본소', '반소')(v.claim)))) &&
@@ -84,6 +85,9 @@ function validStage(v: unknown): boolean {
     !optional(v.mainValueTarget, side) || !optional(v.appellantSelection, oneOf('신청인측', '피신청인측', '양측')) ||
     !optional(v.members, v => dictionary(v, validMember)) ||
     !['mainValues', 'counterValues'].every(key => optional(v[key], v => list(v, validRecordedValue))) ||
+    !optional(v.claimRelations, rows => v.level === '1심' &&
+      list(rows, row => record(row) && id(row.id) && (row.plaintiffId === '' || id(row.plaintiffId)) &&
+        ids(row.defendantIds) && amount(row.amount)) && unique(rows as unknown[])) ||
     !optional(v.costs, v => list(v, validCost) && unique(v as unknown[])) ||
     !optional(v.rules, v => list(v, validRule) && unique(v as unknown[])) ||
     !optional(v.partialCounter, v => record(v) && ids(v.counterPlaintiffIds) && ids(v.counterDefendantIds)) ||
@@ -103,12 +107,15 @@ export function validateLitigationCostCaseData(v: unknown): boolean {
   const partyIds = new Set((v.parties as Party[]).map(party => party.id));
   const known = (values: string[]) => values.every(value => !value || partyIds.has(value));
   const costReferences = (cost: Cost) => known([cost.payer || '', ...(cost.ids || []), ...(cost.application?.opponentIds || []),
+    ...Object.keys(cost.ownerWeights || {}),
     ...Object.keys(cost.application?.ownerWeights || {}), ...Object.keys(cost.application?.opponentWeights || {}),
     ...Object.entries(cost.application?.rates || {}).flatMap(([owner, rates]) => [owner, ...Object.keys(rates)])]);
   for (const stage of v.stages as Stage[]) {
     if (!known(Object.keys(stage.members || {})) || !(stage.costs || []).every(costReferences) ||
       !(stage.rules || []).every(rule => known([...rule.left, ...rule.right])) ||
       ![...(stage.mainValues || []), ...(stage.counterValues || [])].every(row => known(row.ids)) ||
+      !(stage.claimRelations || []).every(row => known([row.plaintiffId, ...row.defendantIds]) &&
+        [row.plaintiffId, ...row.defendantIds].every(id => !id || Object.hasOwn(stage.members || {}, id))) ||
       !Object.values(stage.members || {}).every(member => known([...Object.keys(member.relationValues || {}), ...Object.keys(member.counterRelationValues || {})])) ||
       ![stage.appealValues?.main, stage.appealValues?.counter, stage.appealValuesDraft?.main, stage.appealValuesDraft?.counter]
         .every(claim => !claim || known([...claim.plaintiff.partyIds, ...claim.defendant.partyIds])) ||

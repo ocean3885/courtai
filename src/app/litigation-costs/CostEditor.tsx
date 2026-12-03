@@ -1,6 +1,6 @@
 'use client';
 import { ordinaryFeeFormula, ordinaryFeeLimit } from './ordinaryFee';
-import { costOwnerIds, isApplicantCost, isApplicantSideParty, type Cost, type CostClaim, type ClaimSplit, type Party, type Stage } from './caseInput';
+import { costOwnerIds, isApplicantCost, isApplicantSideParty, usesClaimRelations, type Cost, type CostClaim, type ClaimSplit, type Party, type Stage } from './caseInput';
 import { Field, Pick, input, button, box, small } from './formControls';
 import { ApplicationCostAllocation } from './ApplicationCostAllocation';
 import { allocationMemberValue, inferredCostClaim, inferredCostAppealPart, needsClaimAllocation,
@@ -29,6 +29,10 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
     : parties.filter(p => p.group === '신청인');
   const owners = s ? costOwnerIds(c) : eligible.map(p => p.id);
   const normalizedMethod = c.method === '소가 비율' ? '안분' : c.method;
+  const claimRelations = Boolean(s && usesClaimRelations(s));
+  const directOwnership = normalizedMethod === '직접 비율';
+  const ownershipOptions = claimRelations ? ['균분', '직접 비율'] :
+    directOwnership || c.ownerWeights ? [...splitOptions, '직접 비율'] : splitOptions;
   const weights = owners.map((id) => {
     if (normalizedMethod === '균분') return BigInt(1);
     const party = parties.find((p) => p.id === id);
@@ -52,7 +56,8 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
         (!r.appealPart || costAppealPart === '공통' || r.appealPart === costAppealPart)
     ) || [];
   const opponentGroups = s ? opponentAllocationGroups(c, stages, stages.findIndex(v => v.id === s.id), parties) : [];
-  const showOpponentAllocation = Boolean(c.opponentMethod || opponentGroups.some(g => g.ids.length > 1 && (g.multipleRules || g.laterOrder || s?.members[g.owner]?.relationValues || s?.members[g.owner]?.counterRelationValues)));
+  const showOpponentAllocation = Boolean(c.opponentMethod || opponentGroups.some(g => g.ids.length > 1 &&
+    (claimRelations || g.multipleRules || g.laterOrder || s?.members[g.owner]?.relationValues || s?.members[g.owner]?.counterRelationValues)));
   const automaticMethods = new Set(opponentGroups.map(g => g.method));
   const automaticOpponentMethod = automaticMethods.size === 1 ? opponentGroups[0]?.method || '' : '';
   const allowsRefund =
@@ -77,6 +82,7 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
     const ids = nextIds.filter(id => !otherFeeTakenIds.has(id));
     update({
       payer: ids[0] || '', shared: ids.length > 1, ids,
+      ...(c.ownerWeights && { ownerWeights: Object.fromEntries(Object.entries(c.ownerWeights).filter(([id]) => ids.includes(id))) }),
     });
   }
 
@@ -163,7 +169,7 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
             {s && owners.length > 1 && (
               <div className="flex items-center gap-1.5">
                 <span className="text-xs font-semibold text-slate-600">기준 :</span>
-                {splitOptions.map((opt) => (
+                {ownershipOptions.map((opt) => (
                   <button
                     key={opt}
                     type="button"
@@ -175,17 +181,26 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
                         : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-100'
                     }`}
                   >
-                    {opt === '균분' ? '균분(1/n)' : '소가 비율 안분'}
+                    {opt === '균분' ? '균분(1/n)' : opt === '직접 비율' ? '직접 비율' : '소가 비율 안분'}
                   </button>
                 ))}
               </div>
             )}
           </div>
 
-          {s && owners.length > 1 && <p className="mt-2 text-sm font-semibold">{targetCounts}, 총 {owners.length}명{normalizedMethod === '균분' ? '에게 균분' : normalizedMethod === '안분' ? '에게 소가 비율 안분' : ' 선택'}</p>}
+          {s && owners.length > 1 && <p className="mt-2 text-sm font-semibold">{targetCounts}, 총 {owners.length}명{normalizedMethod === '균분' ? '에게 균분' : !claimRelations && normalizedMethod === '안분' ? '에게 소가 비율 안분' : ' 선택'}</p>}
+          {s && owners.length > 1 && directOwnership && (
+            <fieldset className="mt-2 grid gap-2 sm:grid-cols-2">
+              <legend className="text-xs font-medium text-slate-700">공동 지출 귀속 비율</legend>
+              {eligible.filter(p => owners.includes(p.id)).map(p => (
+                <Field key={p.id} numeric compact label={`${label(p)} 귀속 비율`} value={c.ownerWeights?.[p.id] ?? ''}
+                  change={value => update({ ownerWeights: { ...c.ownerWeights, [p.id]: value } })} />
+              ))}
+            </fieldset>
+          )}
           {s?.allocationByClaim && s.counter && c.claim !== '본소' && c.claim !== '반소' && owners.length > 1 && normalizedMethod === '안분'
             ? <p className="mt-2 text-xs text-slate-600">본소·반소로 비용을 나눈 뒤 각 청구의 당사자별 소가 비율로 안분합니다.</p>
-            : s && owners.length > 1 && normalizedMethod === '안분' && (
+            : s && !claimRelations && owners.length > 1 && normalizedMethod === '안분' && (
             <p className="mt-2 text-xs text-slate-600">
               {owners.map((id,i) => {
                 const m = s.members[id];
@@ -418,7 +433,7 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
             label="상대방 전체 비용 배분 기준"
             value={c.opponentMethod || automaticOpponentMethod}
             options={['균분', '안분']}
-            names={{ 균분: '균분 — 전체 상대방 수 기준', 안분: '안분 — 관계별 소가 또는 상대방 소가 비율' }}
+            names={{ 균분: '균분 — 전체 상대방 수 기준', 안분: claimRelations ? '안분 — 본소 청구 관계별 소가 비율' : '안분 — 관계별 소가 또는 상대방 소가 비율' }}
             change={value => update({ opponentMethod: (value || undefined) as Cost['opponentMethod'] })}
           />
           {opponentGroups.map((g, i) => (

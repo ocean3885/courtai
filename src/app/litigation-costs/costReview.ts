@@ -3,6 +3,7 @@ import {
   isApplicantCost,
   isApplicantSideParty,
   stageLevel,
+  usesClaimRelations,
   type AppealRole,
   type Cost,
   type CostClaim,
@@ -15,7 +16,7 @@ import {
 } from './caseInput';
 import { appealClaimValue, appealPortionValue, appealValueIssues } from './appealValues';
 import { ordinaryFeeLimit } from './ordinaryFee';
-import { relationAmounts } from './relationValues';
+import { claimRelationAmounts, relationAmounts } from './relationValues';
 import { stampCostLabel, stampScopeIssue, stampScopes, stampScopeValue } from './stampCosts';
 import { calculationSupportIssues } from './calculationSupport';
 
@@ -252,6 +253,18 @@ function weights(ids: string[], method: string, s: Stage, parties: Party[], clai
   const sum = values.reduce((a, b) => a + b, zero);
   if (!sum) throw Error('대상 당사자의 소가 합계가 0원입니다.');
   return values.map((n) => fraction(n, sum));
+}
+
+function costOwnerWeights(cost: Cost, ids: string[], stage: Stage, parties: Party[], claim?: '본소' | '반소') {
+  if (ids.length > 1 && usesClaimRelations(stage) && cost.method !== '균분' && cost.method !== '직접 비율')
+    throw Error('공동 지출의 귀속 기준을 선택하세요. 균분하거나 당사자별 비율을 직접 입력할 수 있습니다.');
+  if (ids.length < 2 || cost.method !== '직접 비율')
+    return weights(ids, cost.method, stage, parties, claim);
+  if (ids.some(id => !stage.members[id])) throw Error('해당 심급의 비용 귀속자를 확인하세요.');
+  const values = ids.map(id => integer(cost.ownerWeights?.[id], '공동 지출의 당사자별 귀속 비율'));
+  const total = values.reduce((sum, value) => sum + value, zero);
+  if (!total) throw Error('공동 지출의 귀속 비율 합계가 0입니다.');
+  return values.map(value => fraction(value, total));
 }
 export function burden(rule: Rule, ownerOnLeft: boolean) {
   switch (rule.mode) {
@@ -593,7 +606,7 @@ export function reviewCosts(stages: Stage[], parties: Party[]) {
         const value = fraction(expense.recognized);
         if (c.shared && owners.length < 2) throw Error('공동 지출의 귀속 당사자를 두 명 이상 선택하세요.');
         const shares = c.stampEntry === 'appeal-total' || s.allocationByClaim
-          ? owners.map(() => fraction(one)) : weights(owners, c.method, s, parties);
+          ? owners.map(() => fraction(one)) : costOwnerWeights(c, owners, s, parties);
         const contexts = resolveCostContext(c, stages, index, parties);
         const pending: Line[] = [];
         const pendingTotals = new Map<string, Amount>();
@@ -601,7 +614,7 @@ export function reviewCosts(stages: Stage[], parties: Party[]) {
           let owned = nothing;
           for (const { portion, routes, method } of portions) {
             const ownerShare = portion.ownerWeight || (s.allocationByClaim
-              ? weights(owners, c.method, s, parties, portion.claim)[j] : shares[j]);
+              ? costOwnerWeights(c, owners, s, parties, portion.claim)[j] : shares[j]);
             owned = add(owned, product(value, product(portion.weight, ownerShare)));
             const allZero = routes.every(r => burden(r.rule, r.rule.left.includes(owner)).n === zero);
             if (!allZero && routes.length > 1 && !method)
@@ -610,7 +623,11 @@ export function reviewCosts(stages: Stage[], parties: Party[]) {
             const ownerParty = parties.find(p => p.id === owner);
             const counterRelations = portion.claim === '반소' || (!portion.claim && Boolean(s.counter && s.mainValueTarget && ownerParty &&
               (s.mainValueTarget === '신청인측') !== isApplicantSideParty(ownerParty)));
-            const related = !allZero && method !== '균분' ? relationAmounts(s, parties, owner, counterpartIds, counterRelations) : null;
+            const related = !allZero && method !== '균분'
+              ? usesClaimRelations(s)
+                ? routes.length > 1 ? claimRelationAmounts(s, parties, owner, counterpartIds) : null
+                : relationAmounts(s, parties, owner, counterpartIds, counterRelations)
+              : null;
             const relatedSum = related?.reduce((sum, n) => sum + n, zero);
             if (related && !relatedSum) throw Error('안분할 관계별 소가 합계가 0원입니다.');
             const parts = allZero ? routes.map(() => fraction(one)) : related

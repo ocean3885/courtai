@@ -1,5 +1,5 @@
 import { appealClaimValue } from './appealValues';
-import { costOwnerIds, isApplicantSideParty, type AppealValues, type Cost, type Party, type Stage } from './caseInput';
+import { costOwnerIds, isApplicantSideParty, usesClaimRelations, type AppealValues, type Cost, type Party, type Stage } from './caseInput';
 import { bindStampScope, syncTotalStampOwners, type StampScope } from './stampCosts';
 
 export function patchCaseStage(stages: Stage[], id: string, patch: Partial<Stage>): Stage[] {
@@ -13,9 +13,12 @@ export function createStageCost(stage: Stage, parties: Party[], side: 'applicant
     isApplicantSideParty(party) === (side === 'applicant') &&
     (kind !== '변호사보수' || !assigned.has(party.id)) && (!scope || scope.ownerIds.includes(party.id)));
   const payer = candidates.length === 1 ? candidates[0].id : '';
+  const method = kind === '변호사보수' || kind === '인지대'
+    ? usesClaimRelations(stage) ? '직접 비율' : '안분'
+    : '균분';
   const cost: Cost = { id, payer, side: side === 'applicant' ? '신청인측' : '피신청인측', kind,
     paid: '', refund: '0', shared: false, ids: payer ? [payer] : [],
-    method: kind === '변호사보수' || kind === '인지대' ? '안분' : '균분', evidence: '', title: '' };
+    method, evidence: '', title: '' };
   return scope ? bindStampScope(cost, scope) : cost;
 }
 

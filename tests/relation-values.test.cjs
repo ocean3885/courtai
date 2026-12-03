@@ -84,3 +84,60 @@ test('관계별 입력 해제·개별소가 해제·균분 선택 시 기존 계
   assert.equal(relationAmounts(s, parties, 'a', ['b', 'c'], false), null);
   assert.deepEqual(relationOpponents(s, parties[2], parties).map(p => p.id), ['a', 'a2']);
 });
+
+test('1심 본소 청구 관계를 한번 입력해 양쪽 안분에 사용하고 전체 소가를 독립적으로 유지', () => {
+  const s = fixture();
+  s.members = { a: {}, a2: {}, b: {}, c: {} };
+  s.claimRelations = [
+    { id: '1', plaintiffId: 'a', defendantIds: ['b'], amount: '3000' },
+    { id: '2', plaintiffId: 'a', defendantIds: ['c'], amount: '1000' },
+    { id: '3', plaintiffId: 'a2', defendantIds: ['b'], amount: '500' },
+    { id: '4', plaintiffId: 'a2', defendantIds: ['c'], amount: '1500' },
+  ];
+  s.rules[0].mode = '비율로 분담';
+  s.costs = [expense('a', 100000), expense('b', 42000)];
+  const { parseLitigationCostCaseData } = load('src/lib/litigation-cost-validation.ts');
+  const data = { court: '', caseNumber: '', applicationDate: '', parties, stages: [s], applicationCosts: [] };
+  const restored = parseLitigationCostCaseData(JSON.parse(JSON.stringify(data)));
+  assert(restored);
+  assert.deepEqual(restored.stages[0].claimRelations, s.claimRelations);
+  const result = reviewCosts(restored.stages, parties);
+  assert.deepEqual(result.errors, []);
+  assert.deepEqual(amounts(result), [['a', 'b', '37,500원'], ['a', 'c', '12,500원'],
+    ['b', 'a', '18,000원'], ['b', 'a2', '3,000원']]);
+  assert.equal(resolveFeeBasisValue({ kind: '변호사보수' }, restored.stages[0]), 6000n);
+  s.claimRelations[0].defendantIds = ['unknown'];
+  assert.equal(parseLitigationCostCaseData(data), null);
+});
+
+test('공통 청구는 역방향에서 한 번만 읽고 여러 피고의 몫을 임의로 정하지 않는다', () => {
+  const s = fixture();
+  s.claimRelations = [
+    { id: '1', plaintiffId: 'a', defendantIds: ['b', 'c'], amount: '3000' },
+    { id: '2', plaintiffId: 'a2', defendantIds: ['b'], amount: '1000' },
+  ];
+  s.costs = [expense('a', 100000)];
+  assert.match(reviewCosts([s], parties).errors[0], /공통 청구/);
+  s.costs[0].opponentMethod = '균분';
+  assert.deepEqual(amounts(reviewCosts([s], parties)), [['a', 'b', '50,000원'], ['a', 'c', '50,000원']]);
+  s.rules[0].mode = '1측 전부 부담';
+  s.costs = [expense('b', 40000)];
+  assert.deepEqual(amounts(reviewCosts([s], parties)), [['b', 'a', '30,000원'], ['b', 'a2', '10,000원']]);
+  s.costs = [expense('c', 40000)];
+  assert.match(reviewCosts([s], parties).errors[0], /청구 관계와 소가를 입력/);
+  s.rules[0].left = ['a'];
+  assert.deepEqual(amounts(reviewCosts([s], parties)), [['c', 'a', '40,000원']]);
+});
+
+test('공동 지출의 직접 귀속 비율과 상대방 안분을 별도로 적용', () => {
+  const s = fixture();
+  s.claimRelations = [];
+  s.costs = [{ ...expense('a', 40000), shared: true, ids: ['a', 'a2'],
+    method: '직접 비율', ownerWeights: { a: '3', a2: '1' }, opponentMethod: '균분' }];
+  const result = reviewCosts([s], parties);
+  assert.deepEqual(result.errors, []);
+  assert.equal(money(result.ownerTotals.get('a')), '30,000원');
+  assert.equal(money(result.ownerTotals.get('a2')), '10,000원');
+  assert.deepEqual(amounts(result), [['a', 'b', '15,000원'], ['a', 'c', '15,000원'],
+    ['a2', 'b', '5,000원'], ['a2', 'c', '5,000원']]);
+});

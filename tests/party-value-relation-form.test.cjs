@@ -182,6 +182,30 @@ test('반소 없는 1심은 소가 대상 선택 없이 개별소가를 입력�
   assert(counterView.includes('본소 전체 소가 (원)'));
 });
 
+test('새 1심 본소에서 원고 측에 맞춰 복수 피고 청구를 한 행에 입력한다', () => {
+  const f = setup();
+  f.current().claimRelations = [];
+  const get = (type, label) => nodes(f.render(), n => n.type === type && n.props['aria-label'] === label)[0];
+  get('select', '1심 원고 선택').props.onChange({ target: { value: '피신청인측' } });
+  assert(!text(f.render()).includes('당사자별 소가 · 비용 안분용'));
+  nodes(f.render(), n => n.type === 'button' && text(n) === '+ 청구 관계 추가')[0].props.onClick();
+  const plaintiff = get('select', '원고');
+  assert.deepEqual(nodes(plaintiff, n => n.type === 'option').map(n => n.props.value), ['', 'b', 'b2']);
+  plaintiff.props.onChange({ target: { value: 'b' } });
+  for (const name of ['신청인 1 a', '신청인 2 a2']) {
+    const checkbox = nodes(f.render(), n => n.type === 'label' && text(n) === name)
+      .flatMap(n => nodes(n, field => field.type === 'input' && field.props.type === 'checkbox')).at(-1);
+    checkbox.props.onChange({ currentTarget: { checked: true } });
+  }
+  enterAmount(f.render(), '안분 기준 소가 (원)', '50000000');
+  assert.equal(f.current().claimRelations.length, 1);
+  assert.equal(f.current().claimRelations[0].plaintiffId, 'b');
+  assert.deepEqual(f.current().claimRelations[0].defendantIds, ['a', 'a2']);
+  assert.equal(f.current().claimRelations[0].amount, '50000000');
+  get('button', '청구 관계 1 삭제').props.onClick();
+  assert.equal(f.current().claimRelations.length, 0);
+});
+
 test('반소 지위는 1대1·공동소송 모두 별도 입력하지 않음', () => {
   const f = setup(true);
   delete f.current().members.a2;

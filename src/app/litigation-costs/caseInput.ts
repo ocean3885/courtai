@@ -60,6 +60,7 @@ export type Cost = {
   mainRuleId?: string;
   counterRuleId?: string;
   opponentMethod?: '균분' | '안분';
+  ownerWeights?: Record<string, string>;
   refund: string;
   shared: boolean;
   ids: string[];
@@ -87,8 +88,10 @@ export type Rule = {
   rightMethod: string;
 };
 export type RecordedValue = { id: string; side?: PartySide; ids: string[]; amount: string };
+export type ClaimRelation = { id: string; plaintiffId: string; defendantIds: string[]; amount: string };
 export type PartialCounterParties = { counterPlaintiffIds: string[]; counterDefendantIds: string[] };
 export type Stage = {
+  claimRelations?: ClaimRelation[];
   mainValues?: RecordedValue[];
   counterValues?: RecordedValue[];
   id: string;
@@ -125,6 +128,10 @@ export type Stage = {
 export function stageLevel(s: { level?: string }, index: number): Level {
   if (s.level === '1심' || s.level === '항소심' || s.level === '상고심') return s.level;
   return levels[index] || '1심';
+}
+
+export function usesClaimRelations(stage: Stage): boolean {
+  return stage.level === '1심' && !stage.counter && stage.claimRelations !== undefined;
 }
 
 export function isApplicantSideParty(p: Party): boolean {
