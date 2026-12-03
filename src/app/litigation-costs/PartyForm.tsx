@@ -32,6 +32,8 @@ import { CostReview } from './CostReview';
 import { RelationValueInput } from './RelationValueInput';
 import { ClaimRelationInput } from './ClaimRelationInput';
 import { BurdenOrderSection } from './BurdenOrderSection';
+import { CostAllocationSection } from './CostAllocationSection';
+import { orderReferenceLinks } from './orderReferences';
 import {
   counterEffectiveValue,
   stageEffectiveValue,
@@ -111,7 +113,8 @@ const stage = (id: string, level: Level = '1심'): Stage => ({
   counter: '',
   counterValue: '',
   costs: [],
-  rules: level === '1심' ? [defaultFirstOrder(id)] : [],
+  rules: [],
+  orderInput: 'pending',
 });
 
 function defaultFirstOrder(stageId: string): Rule {
@@ -257,7 +260,7 @@ function hasStageData(s: Stage): boolean {
     s.value ||
     s.counter ||
     s.costs.length ||
-    s.rules.length || s.mainValues?.length || s.counterValues?.length || s.claimRelations?.length ||
+    s.rules.length || s.omittedRules?.length || s.mainValues?.length || s.counterValues?.length || s.claimRelations?.length ||
     [s.appealValues, s.appealValuesDraft].some(values => values && [values.main, values.counter].some(claim =>
       claim && (claim.plaintiff.partyIds.length || claim.defendant.partyIds.length || claim.plaintiff.amount || claim.defendant.amount))) ||
     Object.values(s.members).some(memberHasEntries)
@@ -284,6 +287,7 @@ export default function PartyForm() {
   const [caseRevision, setCaseRevision] = useState(0);
   const omittedOrdersRef = useRef<Record<string, Rule[]>>({});
   const [mainSideChange, setMainSideChange] = useState<{ id: string; target: string } | null>(null);
+  const [reviewRequested, setReviewRequested] = useState(false);
   const caseOperationPending = isSaving || isLoadingSaved || deletingId !== null;
 
   function setNotice(message: string, autoDismiss = false) {
@@ -330,6 +334,7 @@ export default function PartyForm() {
       setShowAllStages(false);
       setActiveStageLevel(level);
       setMainSideChange(null);
+      setReviewRequested(false);
       omittedOrdersRef.current = {};
       setCaseRevision((revision) => revision + 1);
       setNotice('저장 자료를 불러왔습니다.');
@@ -398,6 +403,7 @@ export default function PartyForm() {
     setApplicationCosts([]);
     setRecordId(null);
     setConfirmDeleteId(null);
+    setReviewRequested(false);
     omittedOrdersRef.current = {};
     setCaseRevision((revision) => revision + 1);
   }
@@ -423,6 +429,14 @@ export default function PartyForm() {
   const firstStage = stages.find((s, index) => stageLevel(s, index) === '1심');
 
   function patchStage(id: string, patch: Partial<Stage>) {
+    if (patch.costs) {
+      const removed = stages.find(stage => stage.id === id)?.costs.filter(cost => !patch.costs!.some(next => next.id === cost.id)) || [];
+      const links = removed.flatMap(cost => orderReferenceLinks(stages, 'cost', cost.id));
+      if (links.length) {
+        setNotice(`${[...new Set(links)].join(', ')}에서 해당 비용의 지정 범위를 먼저 해제하세요.`);
+        return;
+      }
+    }
     setStages((old) => patchCaseStage(old, id, patch));
   }
 
@@ -504,6 +518,11 @@ export default function PartyForm() {
     }
     const target = stages.find((s, i) => stageLevel(s, i) === lv);
     if (!target) return;
+    const orderLinks = orderReferenceLinks(stages, 'stage', target.id);
+    if (orderLinks.length) {
+      setNotice(`${orderLinks.join(', ')}에서 해당 심급의 지정 범위를 먼저 해제하세요.`);
+      return;
+    }
     if (hasStageData(target)) {
       setNotice(`${lv}에 입력된 사건번호·참여자 지위·비용·부담 관계를 먼저 비운 뒤 심급 선택을 해제하세요.`);
       return;
@@ -541,7 +560,8 @@ export default function PartyForm() {
       ...(s.mainValues || []).flatMap((row, i) => row.ids.includes(id) ? [`공통소가 묶음 ${i + 1}`] : []),
       ...(s.counterValues || []).flatMap((row, i) => row.ids.includes(id) ? [`반소 소가 내역 ${i + 1}`] : []),
       ...s.costs.flatMap((c, i) => c.payer === id || c.ids.includes(id) ? [`비용 ${i + 1} (${c.title || c.kind})`] : []),
-      ...s.rules.flatMap((r, i) => r !== removableOrder && [...r.left, ...r.right].includes(id) ? [`부담 주문 ${i + 1}`] : []),
+      ...[...s.rules, ...(s.omittedRules || [])].flatMap((r, i) => r !== removableOrder &&
+        [...r.left, ...r.right, ...Object.keys(r.leftWeights || {}), ...Object.keys(r.rightWeights || {})].includes(id) ? [`부담 주문 ${i + 1}`] : []),
       ...[s.appealValues?.main, s.appealValues?.counter, s.appealValuesDraft?.main, s.appealValuesDraft?.counter].flatMap((claim, i) =>
         claim && [...claim.plaintiff.partyIds, ...claim.defendant.partyIds].includes(id)
           ? [`${i % 2 ? '반소' : '본소'} 항소 범위${i > 1 ? ' 보관 입력' : ''}`] : []),
@@ -910,10 +930,10 @@ export default function PartyForm() {
   }
 
   function costEditor(c: Cost, update: (patch: Partial<Cost>) => void, remove: () => void, s?: Stage) {
-    return <CostEditor key={c.id} cost={c} stage={s} parties={parties} stages={stages} label={label} update={update} remove={remove} />;
+    return <CostEditor key={c.id} section="expense" cost={c} stage={s} parties={parties} stages={stages} label={label} update={update} remove={remove} />;
   }
   function renderStampCosts(s: Stage, side: PartySide) {
-    return <StampCostSection stage={s} stages={stages} parties={parties} side={side} label={label}
+    return <StampCostSection section="expense" stage={s} stages={stages} parties={parties} side={side} label={label}
       onCostsChange={costs => patchStage(s.id, { costs })} />;
   }
 
@@ -1165,56 +1185,13 @@ export default function PartyForm() {
     <div className="space-y-3.5">
       {/* 상단 고정 네비게이션 바 */}
       <div className="sticky top-16 z-10 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white/95 px-3.5 py-2.5 shadow-xs backdrop-blur">
-        <nav aria-label="사건 입력 목차" className="flex flex-wrap gap-2">
-          <a
-            href="#cost-parties"
-            className="rounded-md border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm font-medium text-slate-700 hover:border-blue-300 hover:bg-blue-50"
-            onClick={() => {
-              const target = document.getElementById('cost-parties');
-              if (target instanceof HTMLDetailsElement) target.open = true;
-            }}
-          >
-            사건·당사자
-          </a>
-          {stages.map((s, i) => {
-            const lv = stageLevel(s, i);
-            return (
-              <a
-                key={s.id}
-                href={'#cost-stage-' + s.id}
-                className={`rounded-md border px-3 py-1.5 text-sm font-medium ${
-                  !showAllStages && currentActiveLevel === lv
-                    ? 'border-blue-400 bg-blue-50 text-blue-900'
-                    : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-blue-300 hover:bg-blue-50'
-                }`}
-                onClick={() => {
-                  setActiveStageLevel(lv);
-                  requestAnimationFrame(() => {
-                    const target = document.getElementById('cost-stage-' + s.id);
-                    if (target instanceof HTMLDetailsElement) target.open = true;
-                  });
-                }}
-              >
-                {lv}
-              </a>
-            );
-          })}
+        <nav aria-label="소송비용 입력 흐름" className="flex flex-wrap gap-2">
           {[
-            ['cost-application', '신청 비용'],
-            ['cost-review', '검산'],
-          ].map(([id, title]) => (
-            <a
-              key={id}
-              href={'#' + id}
-              className="rounded-md border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm font-medium text-slate-700 hover:border-blue-300 hover:bg-blue-50"
-              onClick={() => {
-                const target = document.getElementById(id);
-                if (target instanceof HTMLDetailsElement) target.open = true;
-              }}
-            >
-              {title}
-            </a>
-          ))}
+            ['cost-inputs', '① 사건·비용 입력'],
+            ['cost-orders', '② 부담주문 입력'],
+            ['cost-results', '③ 계산 결과'],
+          ].map(([id, title]) => <a key={id} href={'#' + id}
+            className="rounded-md border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-blue-300 hover:bg-blue-50">{title}</a>)}
         </nav>
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -1460,6 +1437,11 @@ export default function PartyForm() {
         </div>
       )}
 
+      <section id="cost-inputs" aria-labelledby="cost-inputs-title" className="scroll-mt-40 space-y-4">
+        <div className="rounded-xl border border-blue-200 bg-blue-50/40 p-4">
+          <h2 id="cost-inputs-title" className="text-xl font-bold text-slate-900">① 사건·당사자·지출비용</h2>
+          <p className="mt-1 text-sm text-slate-600">참여 당사자와 심급별 지출 내역을 입력하세요. 판결의 부담 기준은 ②에서 따로 정합니다. 작성 중에도 저장할 수 있습니다.</p>
+        </div>
       {/* 1. 사건·당사자 (좌측: 신청인 / 우측: 피신청인 분리) */}
       <Section id="cost-parties" title="사건·당사자" open>
         <div className={grid}>
@@ -1971,15 +1953,6 @@ export default function PartyForm() {
               </details>
             )}
 
-            {s.counter && s.partialCounter
-              ? <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">일부반소의 당사자별 주문 연결은 아직 지원하지 않습니다.</p>
-              : <details className="rounded-xl border border-slate-200 bg-white p-3" open={!s.rules.length || undefined}>
-                  <summary className="cursor-pointer text-sm font-semibold text-slate-800">소송비용 부담 주문 · {s.rules.length ? s.rules.length + '건 입력됨' : '입력 필요'}</summary>
-                  <div className="mt-3"><BurdenOrderSection key={caseRevision} stages={stages} stageId={s.id}
-                    parties={parties} label={label} omittedOrdersRef={omittedOrdersRef}
-                    onUpdateStageRules={(stageId, rules) => patchStage(stageId, { rules })} /></div>
-                </details>}
-
             {sLevel === '항소심' && <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-base font-bold text-slate-900">지출 비용</h3>
               {people.length > 2 && <button type="button" className={button}
@@ -2082,7 +2055,7 @@ export default function PartyForm() {
       {/* 3. 소송비용액확정신청 */}
       <div className="space-y-3.5">
         <Section id="cost-application" title="소송비용액확정신청" open>
-          <p className="rounded-lg border border-blue-200 bg-blue-50/40 p-3 text-sm text-slate-700">기본값은 신청인·피신청인 균분과 판결 주문 부담률로 자동 계산합니다. 주문이 불복 부분별로 달라 자동 적용할 수 없으면 비용 항목에서 부담률을 직접 입력하세요.</p>
+          <p className="rounded-lg border border-blue-200 bg-blue-50/40 p-3 text-sm text-slate-700">소송비용액확정신청에 지출한 비용을 입력하세요. 부담률과 별도 배분 기준은 ② 소송비용부담 주문에서 설정합니다.</p>
           <div className="flex flex-wrap gap-1.5">
             {['인지대', '송달료', '서기료', '서류 발급비', '기타 비용'].map(
               (kind) => (
@@ -2114,28 +2087,57 @@ export default function PartyForm() {
 
       </div>
 
-      {/* 4. 판결의 소송비용부담 주문 */}
-      {stages.some(s => s.counter && s.partialCounter)
-        ? <section id="cost-burden-orders" className="rounded-xl border border-amber-300 bg-amber-50 p-5 text-sm text-amber-950">
-            <h2 className="font-bold">판결의 소송비용부담 주문</h2>
-            <p className="mt-2">일부반소의 당사자별 주문 연결은 아직 지원하지 않습니다. 선택한 반소 당사자는 저장할 수 있습니다.</p>
-          </section>
-        : <BurdenOrderSection
-            key={caseRevision}
-            summaryOnly
-            stages={stages}
-            parties={parties}
-            label={label}
-            onUpdateStageRules={(stageId, rules) => patchStage(stageId, { rules })}
-          />}
+        <div className="flex justify-end"><a href="#cost-orders" className={button}>다음 · ② 부담주문 입력 →</a></div>
+      </section>
 
-      <CostReview
-        parties={parties}
-        stages={stages}
-        applicationCosts={applicationCosts}
-        applicationCaseNumber={caseNumber}
-        label={label}
-      />
+      <section id="cost-orders" aria-labelledby="cost-orders-title" className="scroll-mt-40 space-y-4">
+        <div className="rounded-xl border border-blue-200 bg-blue-50/40 p-4">
+          <h2 id="cost-orders-title" className="text-xl font-bold text-slate-900">② 소송비용부담 주문</h2>
+          <p className="mt-1 text-sm text-slate-600">각 판결의 주문을 입력하고 적용 당사자·청구·비용 범위를 지정하세요. 지출액을 다시 입력할 필요는 없습니다.</p>
+        </div>
+        {!stages.length && <p className="text-sm text-slate-600">①에서 본안 심급과 참여 당사자를 먼저 선택하세요.</p>}
+        <BurdenOrderSection key={caseRevision} showSummary={false} stages={stages} parties={parties} label={label} omittedOrdersRef={omittedOrdersRef}
+          onUpdateStageRules={(stageId, rules, orderInput, omittedRules) => patchStage(stageId, {
+            rules, orderInput: orderInput || (rules.length ? 'entered' : 'pending'),
+            ...(omittedRules !== undefined ? { omittedRules } : {}),
+          })} />
+        <CostAllocationSection stages={stages} parties={parties} applicationCosts={applicationCosts} label={label}
+          onUpdateCost={(stageId, costId, patch) => {
+            if (stageId) {
+              const stage = stages.find(stage => stage.id === stageId);
+              if (stage) patchStage(stageId, { costs: stage.costs.map(cost => cost.id === costId ? { ...cost, ...patch } : cost) });
+            } else setApplicationCosts(costs => costs.map(cost => cost.id === costId ? { ...cost, ...patch } : cost));
+          }}
+          onGoToExpense={stageId => {
+            const index = stages.findIndex(stage => stage.id === stageId);
+            if (index >= 0) setActiveStageLevel(stageLevel(stages[index], index));
+            requestAnimationFrame(() => {
+              const target = document.getElementById(stageId ? 'cost-stage-' + stageId : 'cost-application');
+              if (target instanceof HTMLDetailsElement) target.open = true;
+              target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            });
+          }} />
+        <details className="rounded-xl border border-slate-200 bg-white p-4">
+          <summary className="cursor-pointer text-sm font-semibold text-slate-800">입력한 주문의 최종 적용 확인</summary>
+          <div className="mt-3"><BurdenOrderSection summaryOnly stages={stages} parties={parties} label={label}
+            onUpdateStageRules={() => {}} /></div>
+        </details>
+        <div className="flex flex-wrap justify-between gap-2">
+          <a href="#cost-inputs" className={button}>← ① 사건·비용 입력</a>
+          <a href="#cost-results" className={button} onClick={() => setReviewRequested(true)}>③ 계산 결과 확인 →</a>
+        </div>
+      </section>
+
+      <section id="cost-results" aria-labelledby="cost-results-title" className="scroll-mt-40 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50/40 p-4">
+          <div><h2 id="cost-results-title" className="text-xl font-bold text-slate-900">③ 계산 결과</h2>
+            <p className="mt-1 text-sm text-slate-600">입력한 당사자·지출비용·부담주문을 토대로 계산합니다.</p></div>
+          {!reviewRequested && <button type="button" className={button} onClick={() => setReviewRequested(true)}>입력한 내용으로 계산 결과 확인</button>}
+        </div>
+        {reviewRequested && <CostReview parties={parties} stages={stages} applicationCosts={applicationCosts}
+          applicationCaseNumber={caseNumber} label={label} />}
+        <a href="#cost-orders" className="inline-block text-sm font-semibold text-blue-700 underline">← ② 부담주문 수정</a>
+      </section>
       {notice && (
         <div
           role="status"

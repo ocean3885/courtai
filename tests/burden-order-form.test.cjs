@@ -35,12 +35,17 @@ function text(node) {
 }
 function setup() {
   orderRef = undefined;
-  const first = { id: 'first', level: '1심', members: { a: {}, b: {}, c: {}, d: {} }, costs: [], rules: [], counter: '' };
+  const first = { id: 'first', level: '1심', members: { a: {}, b: {}, c: {}, d: {} }, costs: [], rules: [], counter: '', orderInput: 'entered', omittedRules: [] };
   first.rules = [suggestedOrder(first, parties, 0, 'r1')];
   const appeal = { id: 'appeal', level: '항소심', members: { a: {}, c: {}, d: {} }, costs: [], rules: [], counter: '' };
   const stages = [first, appeal];
   const render = () => expand(BurdenOrderSection({ stages, parties, label,
-    onUpdateStageRules: (id, rules) => { stages.find(s => s.id === id).rules = rules; } }));
+    onUpdateStageRules: (id, rules, status, omittedRules) => {
+      const stage = stages.find(s => s.id === id);
+      stage.rules = rules;
+      if (status) stage.orderInput = status;
+      if (omittedRules !== undefined) stage.omittedRules = omittedRules;
+    } }));
   const editor = () => nodes(render(), n => n.type === 'h3' && text(n).startsWith('항소심'));
   const appealSection = () => nodes(render(), n => n.type === 'div' && n.props.className === 'space-y-4 rounded-lg border border-slate-200 bg-slate-50/50 p-4')[1];
   return { stages, render, appealSection, editor };
@@ -89,7 +94,9 @@ test('주문 대상 체크박스는 참여자 목록과 독립적이며 부담 �
   nodes(appealSection(), n => n.type === 'button' && text(n) === '이 주문 확인·반영')[0].props.onClick();
   const labels = nodes(appealSection(), n => n.type === 'label' && text(n) === 'd');
   nodes(labels[0], n => n.type === 'input')[0].props.onChange({ target: { checked: false } });
-  assert.equal(nodes(appealSection(), n => n.type === 'button' && text(n) === '신청인 전부 부담 (100%)').length, 0);
+  nodes(appealSection(), n => n.type === 'button' && text(n) === '신청인 전부 부담 (100%)')[0].props.onClick();
+  assert.equal(stages[1].rules[0].mode, '1측 전부 부담');
+  assert.deepEqual(stages[1].rules[0].right, ['c']);
   nodes(appealSection(), n => n.type === 'button' && text(n) === '각자 부담')[0].props.onClick();
   assert.deepEqual(stages[1].rules[0].right, ['c']);
   assert.deepEqual(Object.keys(stages[1].members), ['a', 'c', 'd']);

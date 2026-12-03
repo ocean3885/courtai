@@ -46,8 +46,8 @@ function LegacyStampSplit({ cost, scopes, replaceCost }: {
     }}>합계 확인 후 나누기</button>
   </details>;
 }
-type Props = { stage: Stage; stages: Stage[]; parties: Party[]; side: PartySide; label: (party: Party) => string; onCostsChange: (costs: Cost[]) => void };
-export function StampCostSection({ stage: s, stages, parties, side, label, onCostsChange }: Props) {
+type Props = { stage: Stage; stages: Stage[]; parties: Party[]; side: PartySide; label: (party: Party) => string; onCostsChange: (costs: Cost[]) => void; section?: 'expense' | 'all' };
+export function StampCostSection({ stage: s, stages, parties, side, label, onCostsChange, section = 'all' }: Props) {
   const scopes = stampScopes(s, parties, side);
   const costs = s.costs.filter(c => c.kind === '인지대' && isApplicantCost(c, parties) === (side === '신청인측'));
   const matches = (cost: Cost, scope: StampScope) => {
@@ -59,7 +59,7 @@ export function StampCostSection({ stage: s, stages, parties, side, label, onCos
       owners.length > 0 && owners.every(id => scope.ownerIds.includes(id));
   };
   const replaceCost = (cost: Cost, next: Cost[]) => onCostsChange(s.costs.flatMap(current => current.id === cost.id ? next : [current]));
-  const editor = (cost: Cost) => <CostEditor key={cost.id} cost={cost} stage={s} parties={parties} stages={stages} label={label}
+  const editor = (cost: Cost) => <CostEditor key={cost.id} section={section} cost={cost} stage={s} parties={parties} stages={stages} label={label}
     update={patch => replaceCost(cost, [{ ...cost, ...patch }])} remove={() => replaceCost(cost, [])} />;
   const legacyEditor = (cost: Cost) => <div key={cost.id} className="space-y-2">
         {editor(cost)}
@@ -83,7 +83,7 @@ export function StampCostSection({ stage: s, stages, parties, side, label, onCos
       </div>;
   const legacy = costs.filter(cost => !scopes.some(scope => matches(cost, scope)));
   if (stageLevel(s, 0) === '항소심') return <AppealStampSection stage={s} stages={stages} parties={parties} side={side}
-    label={label} onCostsChange={onCostsChange} costs={costs}
+    label={label} onCostsChange={onCostsChange} costs={costs} section={section}
     legacy={costs.filter(cost => cost.stampEntry !== 'appeal-total').map(legacyEditor)} />;
   return <section aria-label={side + ' 인지대'} className="space-y-3 border-t border-slate-200 pt-3">
     {scopes.map(scope => <div key={scope.key} className="space-y-2">

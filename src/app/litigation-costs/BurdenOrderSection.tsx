@@ -3,40 +3,50 @@
 import { useRef, useState } from 'react';
 import { isApplicantSideParty, type Party, type Rule, type Stage, stageLevel } from './caseInput';
 import { burden } from './costReview';
-import { canSelectOrderParty, conflictingOrderPairs, orderDescription, orderIssues, patchOrder, suggestedOrder, summarizeOrders } from './burdenOrders';
+import { canSelectOrderParty, conflictingOrderPairs, orderDescription, orderIssues, orderScopeIssues, patchOrder, percentageFraction, suggestedOrder, summarizeOrders } from './burdenOrders';
+import { calculationSupportIssues } from './calculationSupport';
 
 type Props = {
   stages: Stage[];
   parties: Party[];
   label: (p: Party) => string;
-  onUpdateStageRules: (stageId: string, rules: Rule[]) => void;
+  onUpdateStageRules: (stageId: string, rules: Rule[], status?: Stage['orderInput'], omittedRules?: Rule[]) => void;
   stageId?: string;
   summaryOnly?: boolean;
+  showSummary?: boolean;
   omittedOrdersRef?: { current: Record<string, Rule[]> };
 };
 
 const modes = [
   ['2측 전부 부담', '상대방 전부 부담 (100%)'],
+  ['1측 전부 부담', '신청인 전부 부담 (100%)'],
   ['비율로 분담', '비율로 분담'],
   ['각자 부담', '각자 부담'],
+  ['원문만 기록', '원문으로 기록'],
 ] as const;
 const button = 'rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50';
 const input = 'h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900';
 
-function OrderEditor({ stage, index, rule, parties, label, change }: {
-  stage: Stage; index: number; rule: Rule; parties: Party[];
+function OrderEditor({ stage, stages, index, rule, parties, label, change }: {
+  stage: Stage; stages: Stage[]; index: number; rule: Rule; parties: Party[];
   label: Props['label']; change: (patch: Partial<Rule>) => void;
 }) {
   // Keep the stored fraction exact; switching the display never changes the order.
   const [format, setFormat] = useState<'percent' | 'fraction'>(rule.d === '100' ? 'percent' : 'fraction');
   const level = stageLevel(stage, index);
-  const issues = orderIssues(stage, rule, parties);
+  const issues = [...orderIssues(stage, rule, parties), ...orderScopeIssues(rule, stages)];
   const selectedIds = [...rule.left, ...rule.right];
   const unused = parties.filter(p => stage.members[p.id] && !selectedIds.includes(p.id));
   const suggested = suggestedOrder(stage, parties, index, rule.id);
   const fullSelectionConflicts = conflictingOrderPairs(stage, { ...rule, left: suggested.left, right: suggested.right }).length > 0;
   return (
     <div className="space-y-3">
+      <label className="block space-y-1 text-xs font-semibold text-slate-700">
+        <span>판결문 부담주문 원문·메모</span>
+        <textarea className={`${input} h-24 py-2`} maxLength={20000} value={rule.text || ''}
+          placeholder="판결문에 적힌 소송비용 부담주문을 기록하세요."
+          onChange={e => change({ text: e.target.value })} />
+      </label>
       <div className="grid gap-3 sm:grid-cols-2">
         {(['left', 'right'] as const).map(side => (
           <fieldset key={side} className="rounded-lg border border-slate-200 bg-white p-3">
@@ -77,9 +87,11 @@ function OrderEditor({ stage, index, rule, parties, label, change }: {
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="space-y-1 text-xs font-semibold text-slate-700">
           <span>주문이 정한 비용 범위</span>
-          <select className={input} value={rule.scope} onChange={e => change({ scope: e.target.value })}>
+          <select className={input} value={rule.scope} onChange={e => change({ scope: e.target.value,
+            targetStageIds: e.target.value === '선택 비용' ? [stage.id] : undefined, targetCostIds: undefined })}>
             <option value={level + ' 비용'}>{level} 비용만 적용</option>
             {level !== '1심' && <option value="소송총비용">소송총비용 (종전 심급 비용 포함)</option>}
+            <option value="선택 비용">적용 심급·비용 직접 지정</option>
           </select>
         </label>
         {stage.counter && <label className="space-y-1 text-xs font-semibold text-slate-700">
@@ -91,6 +103,35 @@ function OrderEditor({ stage, index, rule, parties, label, change }: {
           </select>
         </label>}
       </div>
+      {rule.scope === '선택 비용' && <div className="space-y-3 rounded-lg border border-slate-200 bg-white p-3">
+        <fieldset className="flex flex-wrap gap-3">
+          <legend className="mb-2 text-xs font-semibold text-slate-700">주문 적용 심급</legend>
+          {stages.map((s, i) => <label key={s.id} className="inline-flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={rule.targetStageIds?.includes(s.id) || false}
+              onChange={e => change({ targetStageIds: e.target.checked ? [...(rule.targetStageIds || []), s.id]
+                : rule.targetStageIds?.filter(id => id !== s.id) })} />{stageLevel(s, i)}
+          </label>)}
+        </fieldset>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={rule.targetCostIds !== undefined}
+            onChange={e => change({ targetCostIds: e.target.checked ? [] : undefined })} />특정 비용 항목만 지정
+        </label>
+        {rule.targetCostIds !== undefined && <fieldset className="space-y-2">
+          <legend className="mb-2 text-xs font-semibold text-slate-700">주문 적용 비용</legend>
+          {stages.flatMap((s, i) => s.costs.map((cost, j) => {
+            const checked = rule.targetCostIds!.includes(cost.id);
+            const eligible = rule.targetStageIds?.includes(s.id);
+            return <label key={cost.id} className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={checked} disabled={!eligible && !checked}
+                onChange={e => change({ targetCostIds: e.target.checked ? [...rule.targetCostIds!, cost.id]
+                  : rule.targetCostIds!.filter(id => id !== cost.id) })} />
+              {stageLevel(s, i)} · 비용 {j + 1} · {cost.title || cost.kind} · {cost.paid || '미입력'}원
+              {!eligible && checked && <span className="text-red-700">적용 심급 확인 필요</span>}
+            </label>;
+          }))}
+          {!stages.some(s => s.costs.length) && <p className="text-xs text-slate-500">①에서 지출 비용을 먼저 추가하세요.</p>}
+        </fieldset>}
+      </div>}
       {level === '항소심' && stage.appealValues?.counter && rule.claim === '반소' && <label className="block space-y-1 text-xs font-semibold text-slate-700">
         <span>반소 주문 적용 불복 부분</span>
         <select className={input} value={rule.appealPart || ''} onChange={e => change({ appealPart: (e.target.value || undefined) as Rule['appealPart'] })}>
@@ -119,18 +160,48 @@ function OrderEditor({ stage, index, rule, parties, label, change }: {
         </div>
         {format === 'percent' ? <label className="block space-y-1 text-xs text-slate-700">
           <span>신청인 측 부담 (%)</span>
-          <input className={input} type="number" min="0" max="100" step="1"
+          <input className={input} type="number" min="0" max="100" step="any"
             value={rule.d && Number(rule.d) > 0 ? Number(rule.n) / Number(rule.d) * 100 : ''}
-            onChange={e => change({ n: e.target.value === '' ? '' : String(Math.min(100, Math.max(0, Math.round(Number(e.target.value))))), d: '100' })} />
+            onChange={e => {
+              const patch = percentageFraction(e.target.value);
+              if (patch) change(patch);
+            }} />
         </label> : <div className="grid grid-cols-2 gap-3">
           {(['n', 'd'] as const).map(key => <label key={key} className="space-y-1 text-xs text-slate-700">
             <span>{key === 'n' ? '신청인 측 부담 분자' : '전체 부담 분모'}</span>
             <input className={input} type="text" inputMode="numeric" value={rule[key]}
-              onChange={e => change({ [key]: e.target.value.replace(/\D/g, '') })} />
+              onChange={e => change({ [key]: e.target.value.replace(/\D/g, '').slice(0, 16) })} />
           </label>)}
         </div>}
         {!issues.length && <p className="text-xs text-blue-900">{orderDescription(rule)}</p>}
       </div>}
+      {(['left', 'right'] as const).map(side => {
+        const liabilityKey = `${side}Liability` as const;
+        const weightsKey = `${side}Weights` as const;
+        if (rule[side].length < 2 && !rule[liabilityKey]) return null;
+        return <fieldset key={side} className="space-y-2 rounded-lg border border-slate-200 bg-white p-3">
+          <legend className="px-1 text-xs font-semibold text-slate-700">{side === 'left' ? '신청인 측' : '상대방 측'} 공동소송인 사이의 분담</legend>
+          <select className={input} aria-label={`${side === 'left' ? '신청인 측' : '상대방 측'} 공동소송인 분담 방식`}
+            value={rule[liabilityKey] || ''} onChange={e => change({ [liabilityKey]: e.target.value || undefined })}>
+            <option value="">기본 배분 기준 사용 (비용별 균분·안분)</option>
+            <option value="연대">연대 부담</option>
+            <option value="직접 비율">당사자별 분담 비율 직접 입력</option>
+          </select>
+          {rule[liabilityKey] === '직접 비율' && <>
+            <p className="text-xs text-slate-600">2 : 1이면 각 당사자는 해당 측 부담액의 2/3, 1/3을 분담합니다.</p>
+            {rule[side].map(id => {
+              const party = parties.find(p => p.id === id);
+              return <label key={id} className="block space-y-1 text-xs text-slate-700">
+                <span>{party ? label(party) : '당사자 확인 필요'} 분담 비율</span>
+                <input className={input} inputMode="numeric" value={rule[weightsKey]?.[id] || ''}
+                  onChange={e => change({ [weightsKey]: { ...rule[weightsKey], [id]: e.target.value.replace(/\D/g, '').slice(0, 16) } })} />
+              </label>;
+            })}
+          </>}
+        </fieldset>;
+      })}
+      {(rule.scope === '선택 비용' || rule.leftLiability || rule.rightLiability || rule.mode === '원문만 기록') &&
+        <p className="rounded bg-amber-50 p-3 text-xs text-amber-900">이 주문은 입력·저장할 수 있습니다. 지정 범위·공동소송인 분담·원문 주문의 자동 계산은 아직 지원하지 않습니다.</p>}
       {issues.map(issue => <p key={issue} role="alert" className="text-xs text-red-700">{issue}</p>)}
     </div>
   );
@@ -150,10 +221,11 @@ function OrderShare({ rule, owner, applicant }: { rule: Rule; owner: string; app
   return <strong className={applicant ? 'text-base text-blue-900' : 'text-base text-slate-900'}>{rate.n === BigInt(0) ? '0' : rate.n === rate.d ? '전부' : String(rate.n) + '/' + String(rate.d)}</strong>;
 }
 
-export function BurdenOrderSection({ stages, parties, label, onUpdateStageRules, stageId, summaryOnly, omittedOrdersRef }: Props) {
+export function BurdenOrderSection({ stages, parties, label, onUpdateStageRules, stageId, summaryOnly, showSummary = true, omittedOrdersRef }: Props) {
   const localOmittedOrders = useRef<Record<string, Rule[]>>({});
   const omittedOrders = omittedOrdersRef || localOmittedOrders;
-  const summary = summarizeOrders(stages, parties);
+  const unsupported = calculationSupportIssues(stages);
+  const summary = !showSummary ? { rows: [], issues: [] } : unsupported.length ? { rows: [], issues: unsupported } : summarizeOrders(stages, parties);
   const partyName = (id: string) => {
     const party = parties.find(p => p.id === id);
     return party ? label(party) : '삭제된 당사자';
@@ -164,29 +236,22 @@ export function BurdenOrderSection({ stages, parties, label, onUpdateStageRules,
         <h2 className="text-lg font-bold text-slate-900">{summaryOnly ? '당사자 관계별 최종 적용 주문' : '판결의 소송비용부담 주문'}</h2>
         <p className="text-xs text-slate-600">판결문 주문대로 적용 대상·비용 범위·부담 비율을 설정하세요. 상급심 &apos;소송총비용&apos; 주문이 종전 심급 전체에 적용되면 종전 주문은 생략할 수 있습니다.</p>
       </div>
-      {!stageId && stages.length > 1 && <details className="rounded-lg border border-slate-200 p-3">
-        <summary className="cursor-pointer text-sm font-semibold text-slate-700">입력한 모든 주문의 부담 방식 한 번에 변경</summary>
-        <p className="my-2 text-xs text-slate-600">적용 대상·비용 범위는 유지하고, 입력된 모든 주문의 부담 방식만 일괄 변경합니다.</p>
-        <div className="flex flex-wrap gap-2">{modes.map(([mode, title]) => <button key={mode} type="button" className={button} onClick={() => {
-          stages.filter(s => s.rules.length).forEach(s => onUpdateStageRules(s.id,
-            s.rules.map(r => ({ ...r, mode }))));
-        }}>{title}</button>)}</div>
-      </details>}
       {!summaryOnly && stages.map((stage, index) => {
         if (stageId && stage.id !== stageId) return null;
         const level = stageLevel(stage, index);
         const canOmit = index < stages.length - 1;
-        const omitted = canOmit && stage.rules.length === 0;
+        const omitted = stage.rules.length === 0 && stage.orderInput === 'inherit';
         const orders = stage.rules.length ? stage.rules : [suggestedOrder(stage, parties, index, stage.id + '-order')];
         return <div key={stage.id} className="space-y-4 rounded-lg border border-slate-200 bg-slate-50/50 p-4">
           <h3 className="text-sm font-bold text-slate-900">{level} 판결 주문 {stage.number && <span className="font-normal text-slate-500">({stage.number})</span>}</h3>
-          {canOmit && <label className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700">
+          <p className="text-xs font-semibold text-slate-600">입력 상태: {omitted ? '상급심 주문 적용' : stage.rules.length ? '직접 입력' : '미입력'}</p>
+          {(canOmit || omitted) && <label className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700">
             <input type="checkbox" checked={omitted} onChange={e => {
               if (e.target.checked) {
                 omittedOrders.current[stage.id] = stage.rules;
-                onUpdateStageRules(stage.id, []);
+                onUpdateStageRules(stage.id, [], 'inherit', stage.rules);
               } else {
-                const previous = omittedOrders.current[stage.id];
+                const previous = stage.omittedRules || omittedOrders.current[stage.id];
                 const participating = new Set(parties.filter(p => stage.members[p.id]).map(p => p.id));
                 onUpdateStageRules(stage.id, previous?.length
                   ? previous.map(rule => ({
@@ -194,22 +259,26 @@ export function BurdenOrderSection({ stages, parties, label, onUpdateStageRules,
                       left: rule.left.filter(id => participating.has(id)),
                       right: rule.right.filter(id => participating.has(id)),
                     }))
-                  : [suggestedOrder(stage, parties, index, crypto.randomUUID())]);
+                  : [suggestedOrder(stage, parties, index, crypto.randomUUID())], 'entered', []);
               }
             }} />
             {level} 주문 입력 생략 (상급심 소송총비용 주문 적용)
           </label>}
           {omitted && <p className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-xs text-blue-900">
-            {level} 참여자·지출 비용은 유지되며, 상급심의 &lsquo;소송총비용&rsquo; 주문 비율을 그대로 적용합니다.
+            {level} 참여자·지출 비용은 유지됩니다. 해당 관계를 포괄하는 상급심의 &lsquo;소송총비용&rsquo; 주문을 적용합니다.
+            {!!stage.omittedRules?.length && ` 기존 주문 ${stage.omittedRules.length}건은 보관되며, 생략을 해제하면 복원됩니다.`}
           </p>}
           {!omitted && orders.map((rule, orderIndex) => <div key={rule.id} className="space-y-3 border-t border-slate-200 pt-3">
             <div className="flex items-center justify-between gap-2">
               <h4 className="text-xs font-bold text-slate-700">주문 {orderIndex + 1}</h4>
               {stage.rules.length > 0 && <button type="button" className={button}
-                onClick={() => onUpdateStageRules(stage.id, stage.rules.filter(r => r.id !== rule.id))}>주문 {orderIndex + 1} 삭제</button>}
+                onClick={() => {
+                  const rules = stage.rules.filter(r => r.id !== rule.id);
+                  onUpdateStageRules(stage.id, rules, rules.length ? 'entered' : 'pending');
+                }}>주문 {orderIndex + 1} 삭제</button>}
             </div>
-            <OrderEditor stage={stage} index={index} rule={rule} parties={parties} label={label}
-              change={patch => onUpdateStageRules(stage.id, patchOrder(stage, rule, patch))} />
+            <OrderEditor stage={stage} stages={stages} index={index} rule={rule} parties={parties} label={label}
+              change={patch => onUpdateStageRules(stage.id, patchOrder(stage, rule, patch), 'entered')} />
             {!stage.rules.length && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-200 bg-blue-50/50 px-3 py-2">
                 <span className="text-xs text-slate-700">
@@ -231,7 +300,7 @@ export function BurdenOrderSection({ stages, parties, label, onUpdateStageRules,
           }}>+ 적용 대상이 다른 주문 추가</button>}
         </div>;
       })}
-      {!stageId && <div className="space-y-3 rounded-lg border border-blue-200 bg-blue-50/30 p-4">
+      {!stageId && showSummary && <div className="space-y-3 rounded-lg border border-blue-200 bg-blue-50/30 p-4">
         {!summaryOnly && <h3 className="text-sm font-bold text-slate-900">당사자 관계별 최종 적용 주문</h3>}
         <p className="text-xs text-slate-600">각 심급 비용에 최종 적용되는 당사자별 부담 기준입니다 (&lsquo;소송총비용&rsquo; 주문이 있는 관계는 상급심 주문 자동 반영).</p>
         {summary.issues.map(issue => <p key={issue} role="alert" className="text-xs text-red-700">{issue}</p>)}

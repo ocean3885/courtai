@@ -65,6 +65,10 @@ function validCost(v: unknown): boolean {
 }
 function validRule(v: unknown): boolean {
   return record(v) && id(v.id) && ids(v.left) && ids(v.right) &&
+    optional(v.text, v => text(v, 20000)) &&
+    ['targetStageIds', 'targetCostIds'].every(key => optional(v[key], ids)) &&
+    ['leftLiability', 'rightLiability'].every(key => optional(v[key], oneOf('연대', '직접 비율'))) &&
+    ['leftWeights', 'rightWeights'].every(key => optional(v[key], v => dictionary(v, amount))) &&
     ['mode', 'scope', 'leftMethod', 'rightMethod'].every(key => optional(v[key], v => text(v, 100))) &&
     ['n', 'd'].every(key => optional(v[key], amount)) &&
     optional(v.claim, oneOf('', '본소', '반소', '본소와 반소')) && optional(v.appealPart, oneOf('원고', '피고'));
@@ -90,6 +94,9 @@ function validStage(v: unknown): boolean {
         ids(row.defendantIds) && amount(row.amount)) && unique(rows as unknown[])) ||
     !optional(v.costs, v => list(v, validCost) && unique(v as unknown[])) ||
     !optional(v.rules, v => list(v, validRule) && unique(v as unknown[])) ||
+    !optional(v.omittedRules, v => list(v, validRule) && unique(v as unknown[])) ||
+    !optional(v.orderInput, oneOf('pending', 'entered', 'inherit')) ||
+    (v.orderInput === 'inherit' && Array.isArray(v.rules) && v.rules.length > 0) ||
     !optional(v.partialCounter, v => record(v) && ids(v.counterPlaintiffIds) && ids(v.counterDefendantIds)) ||
     !optional(v.appealManualValues, v => record(v) && amount(v.value) && amount(v.counterValue))) return false;
   return ['appealValues', 'appealValuesDraft'].every(key => optional(v[key], appeal => record(appeal) && v.level === '항소심' &&
@@ -105,6 +112,9 @@ export function validateLitigationCostCaseData(v: unknown): boolean {
     !unique(v.parties as unknown[]) || !list(v.stages, validStage, 20) || !unique(v.stages as unknown[]) ||
     !list(v.applicationCosts, validCost) || !unique(v.applicationCosts as unknown[])) return false;
   const partyIds = new Set((v.parties as Party[]).map(party => party.id));
+  const stages = v.stages as Stage[];
+  const stageIds = new Set(stages.map(stage => stage.id));
+  const costIds = new Set(stages.flatMap(stage => (stage.costs || []).map(cost => cost.id)));
   const known = (values: string[]) => values.every(value => !value || partyIds.has(value));
   const costReferences = (cost: Cost) => known([cost.payer || '', ...(cost.ids || []), ...(cost.application?.opponentIds || []),
     ...Object.keys(cost.ownerWeights || {}),
@@ -112,7 +122,10 @@ export function validateLitigationCostCaseData(v: unknown): boolean {
     ...Object.entries(cost.application?.rates || {}).flatMap(([owner, rates]) => [owner, ...Object.keys(rates)])]);
   for (const stage of v.stages as Stage[]) {
     if (!known(Object.keys(stage.members || {})) || !(stage.costs || []).every(costReferences) ||
-      !(stage.rules || []).every(rule => known([...rule.left, ...rule.right])) ||
+      ![...(stage.rules || []), ...(stage.omittedRules || [])].every(rule =>
+        known([...rule.left, ...rule.right, ...Object.keys(rule.leftWeights || {}), ...Object.keys(rule.rightWeights || {})]) &&
+        (rule.targetStageIds || []).every(id => stageIds.has(id)) &&
+        (rule.targetCostIds || []).every(id => costIds.has(id))) ||
       ![...(stage.mainValues || []), ...(stage.counterValues || [])].every(row => known(row.ids)) ||
       !(stage.claimRelations || []).every(row => known([row.plaintiffId, ...row.defendantIds]) &&
         [row.plaintiffId, ...row.defendantIds].every(id => !id || Object.hasOwn(stage.members || {}, id))) ||

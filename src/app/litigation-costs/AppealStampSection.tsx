@@ -8,9 +8,9 @@ import { totalStampPartyValue } from './costReview';
 import { convertTotalStampCosts } from './totalStampConversion';
 
 type Props = { stage: Stage; stages: Stage[]; parties: Party[]; side: PartySide; label: (party: Party) => string;
-  onCostsChange: (costs: Cost[]) => void; costs: Cost[]; legacy: ReactNode };
+  onCostsChange: (costs: Cost[]) => void; costs: Cost[]; legacy: ReactNode; section?: 'expense' | 'all' };
 
-export function AppealStampSection({ stage: s, stages, parties, side, label, onCostsChange, costs, legacy }: Props) {
+export function AppealStampSection({ stage: s, stages, parties, side, label, onCostsChange, costs, legacy, section = 'all' }: Props) {
   const totals = costs.filter(cost => cost.stampEntry === 'appeal-total');
   const old = costs.filter(cost => cost.stampEntry !== 'appeal-total');
   const ownerIds = totalStampOwnerIds(s, parties, side);
@@ -36,7 +36,7 @@ export function AppealStampSection({ stage: s, stages, parties, side, label, onC
       const missingValues = cost.method !== '균분' && scopes.some(scope => scope.ownerIds.length > 1 &&
         scope.ownerIds.some(id => totalStampPartyValue(cost, s, id, scope.claim) === null));
       return <div key={cost.id} className="space-y-2">
-        <CostEditor cost={cost} stage={s} stages={stages} parties={parties} label={label} update={update}
+        <CostEditor section={section} cost={cost} stage={s} stages={stages} parties={parties} label={label} update={update}
           remove={totals.length ? () => onCostsChange(s.costs.filter(row => row.id !== cost.id)) : undefined} />
         <p className="text-xs text-slate-700">귀속 당사자 · {ids.map(id => parties.find(p => p.id === id)).filter(p => p !== undefined).map(label).join(', ') || '항소인 선택 필요'}</p>
         {stampScopeIssue(cost, s, parties) && <button type="button" className={button}
@@ -73,7 +73,7 @@ export function AppealStampSection({ stage: s, stages, parties, side, label, onC
                 value={allocation?.partyValues?.[key]?.[id] ?? totalStampPartyValue(cost, s, id, scope.claim)?.toString() ?? ''}
                 change={value => update({ stampAllocation: { ...allocation, partyValues: { ...allocation?.partyValues,
                   [key]: { ...allocation?.partyValues?.[key], [id]: value } } } })} />)}
-              {(rules.length > 1 || cost[ruleKey] || cost.ruleId) && <Pick label={scope.claim + ' 인지대 부담 관계'}
+              {section !== 'expense' && (rules.length > 1 || cost[ruleKey] || cost.ruleId) && <Pick label={scope.claim + ' 인지대 부담 관계'}
                 value={cost[ruleKey] || cost.ruleId || ''} options={rules.map(rule => rule.id)}
                 names={Object.fromEntries(rules.map(rule => [rule.id, `관계 ${s.rules.indexOf(rule) + 1}만 적용`]))}
                 change={value => update({ [ruleKey]: value || undefined, ruleId: undefined })} />}

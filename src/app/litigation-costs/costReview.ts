@@ -425,6 +425,8 @@ export function resolveRuleRoutes(stages: Stage[], index: number, id: string, se
   // Without an earlier order, the first total-cost order must explain the full
   // original relationship. A partial later order cannot invent the missing part.
   if (!baseRules.length) {
+    if (stages[index].orderInput === 'pending')
+      throw Error('부담주문이 미입력 상태입니다. ②에서 주문을 입력하거나 상급심 주문 적용을 선택하세요.');
     for (let i = index + 1; i < stages.length; i++) {
       const later = stages[i].rules.filter(r => r.scope === '소송총비용' && matches(r, stages[i]));
       if (!later.length) continue;

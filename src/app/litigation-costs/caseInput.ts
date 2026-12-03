@@ -86,6 +86,15 @@ export type Rule = {
   appealPart?: AppealRole;
   leftMethod: string;
   rightMethod: string;
+  text?: string;
+  // Explicit scope and joint obligations are recorded independently of the
+  // legacy calculator's side-to-side fraction.
+  targetStageIds?: string[];
+  targetCostIds?: string[];
+  leftLiability?: '연대' | '직접 비율';
+  rightLiability?: '연대' | '직접 비율';
+  leftWeights?: Record<string, string>;
+  rightWeights?: Record<string, string>;
 };
 export type RecordedValue = { id: string; side?: PartySide; ids: string[]; amount: string };
 export type ClaimRelation = { id: string; plaintiffId: string; defendantIds: string[]; amount: string };
@@ -123,6 +132,8 @@ export type Stage = {
   counterNumber?: string;
   costs: Cost[];
   rules: Rule[];
+  orderInput?: 'pending' | 'entered' | 'inherit';
+  omittedRules?: Rule[];
 };
 
 export function stageLevel(s: { level?: string }, index: number): Level {

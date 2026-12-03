@@ -408,7 +408,9 @@ test('저장된 기본 부담 주문만 연결된 당사자는 삭제할 수 있
     button('+ 신청인 추가').props.onClick();
 
     const stage = f.current();
-    const [defaultOrder] = stage.rules;
+    assert.deepEqual(stage.rules, [], '새 사건은 부담주문을 미리 확정하지 않음');
+    const defaultOrder = { id: stage.id + '-default-order', left: ['a'], right: ['b'], mode: '2측 전부 부담',
+      n: '1', d: '1', scope: '1심 비용', claim: '', leftMethod: '균분', rightMethod: '균분' };
     stage.rules = [Object.fromEntries(Object.entries(defaultOrder).reverse())];
     if (edited) stage.rules[0].mode = '각자 부담';
     states[12] = 14;
@@ -467,7 +469,7 @@ test('항소범위와 안분 기준은 청구별 통합 영역에 모으고 비�
   assert.deepEqual(nodes(integrated, n => n.type === 'fieldset' && n.props['data-claim']).map(n => n.props['data-claim']), ['본소', '반소']);
   assert.equal(nodes(integrated, n => n.type === 'details' && n.props.id?.startsWith('allocation-')).length, 2);
   assert(text(integrated).includes('보수 산정 시 본소·반소 소가 적용'));
-  assert(text(root).indexOf('항소범위·소가·비용 안분') < text(root).indexOf('소송비용 부담 주문'));
+  assert(text(root).indexOf('항소범위·소가·비용 안분') < text(root).indexOf('② 소송비용부담 주문'));
   assert(text(root).indexOf('소송비용 부담 주문') < text(root).indexOf('신청인 측 지출 비용'));
   assert.equal(nodes(root, n => n.type === 'input' && n.props['aria-label'] === '반소 사건번호').length, 1);
   assert.equal(nodes(root, n => n.type === 'input' && n.props['aria-label'] === '본소 항소심 소가 (원)').length, 1);

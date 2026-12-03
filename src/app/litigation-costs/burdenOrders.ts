@@ -17,6 +17,11 @@ export function suggestedOrder(stage: Stage, parties: Party[], index: number, id
 
 export function patchOrder(stage: Stage, rule: Rule, patch: Partial<Rule>): Rule[] {
   const updated = { ...rule, ...patch, id: rule.id };
+  for (const side of ['left', 'right'] as const) {
+    const key = `${side}Weights` as const;
+    if (patch[side] && updated[key])
+      updated[key] = Object.fromEntries(Object.entries(updated[key]!).filter(([id]) => updated[side].includes(id)));
+  }
   const existingConflicts = new Set(conflictingOrderPairs(stage, rule));
   if (conflictingOrderPairs(stage, updated).some(pair => !existingConflicts.has(pair))) return stage.rules;
   return stage.rules.some(r => r.id === rule.id)
@@ -24,8 +29,22 @@ export function patchOrder(stage: Stage, rule: Rule, patch: Partial<Rule>): Rule
     : [...stage.rules, updated];
 }
 
+export function percentageFraction(value: string): Pick<Rule, 'n' | 'd'> | null {
+  if (value === '') return { n: '', d: '100' };
+  if (!/^\d{1,3}(\.\d{1,6})?$/.test(value)) return null;
+  const [whole, decimal = ''] = value.split('.');
+  const n = BigInt(whole + decimal).toString();
+  const d = '100' + '0'.repeat(decimal.length);
+  return BigInt(n) <= BigInt(d) ? { n, d } : null;
+}
+
 export function conflictingOrderPairs(stage: Stage, rule: Rule): string[] {
   const overlaps = (other: Rule) => !(
+    rule.mode === '원문만 기록' || other.mode === '원문만 기록' ||
+    (rule.scope === '선택 비용' && other.scope === '선택 비용' && (
+      !rule.targetStageIds?.some(id => other.targetStageIds?.includes(id)) ||
+      (rule.targetCostIds && other.targetCostIds && !rule.targetCostIds.some(id => other.targetCostIds?.includes(id)))
+    )) ||
     (rule.claim === '본소' && other.claim === '반소') ||
     (rule.claim === '반소' && other.claim === '본소') ||
     (rule.claim === '반소' && other.claim === '반소' && rule.appealPart && other.appealPart && rule.appealPart !== other.appealPart)
@@ -56,11 +75,14 @@ export function orderDescription(rule: Rule): string {
 
 export function orderIssues(stage: Stage, rule: Rule, parties: Party[]): string[] {
   const issues: string[] = [];
+  if (rule.mode === '원문만 기록') {
+    if (!rule.text?.trim()) issues.push('기록할 부담주문 원문을 입력하세요.');
+  }
   if (rule.appealPart && (stageLevel(stage, 0) !== '항소심' || !stage.counter || rule.claim !== '반소' || !stage.appealValues?.counter))
     issues.push('반소 불복 부분별 주문은 항소심 반소 불복분 상세 입력과 함께 사용하세요.');
   if (rule.appealPart && stage.appealValues?.counter && appealPortionValue(stage.appealValues.counter, rule.appealPart) === BigInt(0))
     issues.push('선택한 반소 불복 부분에 항소인이 없습니다.');
-  if (!rule.left.length || !rule.right.length) issues.push('주문을 적용할 양측 당사자를 선택하세요.');
+  if (rule.mode !== '원문만 기록' && (!rule.left.length || !rule.right.length)) issues.push('주문을 적용할 양측 당사자를 선택하세요.');
   const ids = [...rule.left, ...rule.right];
   if (new Set(ids).size !== ids.length) issues.push('주문 양측에 같은 당사자가 중복되어 있습니다.');
   if (conflictingOrderPairs(stage, rule).length) issues.push('다른 주문에 이미 지정된 신청인–상대방 관계가 중복되어 있습니다. 적용 당사자를 정리하세요.');
@@ -72,7 +94,24 @@ export function orderIssues(stage: Stage, rule: Rule, parties: Party[]): string[
   if (rule.mode === '비율로 분담' &&
       (!/^\d+$/.test(rule.n) || !/^\d+$/.test(rule.d) || BigInt(rule.d) === BigInt(0) || BigInt(rule.n) > BigInt(rule.d)))
     issues.push('부담 분자는 0 이상, 분모 이하로 입력하고 분모는 0보다 크게 입력하세요.');
+  for (const side of ['left', 'right'] as const) {
+    if (rule[`${side}Liability`] !== '직접 비율') continue;
+    const weights = rule[`${side}Weights`];
+    const values = rule[side].map(id => weights?.[id] || '');
+    if (!values.length || values.some(value => !/^\d{1,16}$/.test(value)) ||
+      values.every(value => /^\d+$/.test(value) && BigInt(value) === BigInt(0)))
+      issues.push(`${side === 'left' ? '신청인 측' : '상대방 측'} 당사자별 분담 비율을 입력하세요. 합계는 0보다 커야 합니다.`);
+  }
+  if (rule.scope === '선택 비용' && (!rule.targetStageIds?.length || rule.targetCostIds?.length === 0))
+    issues.push('주문이 적용되는 심급과 비용 항목을 선택하세요.');
   return issues;
+}
+
+export function orderScopeIssues(rule: Rule, stages: Stage[]): string[] {
+  if (rule.scope !== '선택 비용') return [];
+  const costs = stages.filter(stage => rule.targetStageIds?.includes(stage.id)).flatMap(stage => stage.costs);
+  return rule.targetCostIds?.some(id => !costs.some(cost => cost.id === id))
+    ? ['선택한 비용 항목이 적용 심급에 속하지 않습니다. 비용 범위를 다시 확인하세요.'] : [];
 }
 
 export type OrderSummaryRow = {
