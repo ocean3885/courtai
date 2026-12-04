@@ -1,6 +1,6 @@
 'use client';
 import { ordinaryFeeFormula, ordinaryFeeLimit } from './ordinaryFee';
-import { costOwnerIds, isApplicantCost, isApplicantSideParty, usesClaimRelations, type Cost, type CostClaim, type ClaimSplit, type Party, type Stage } from './caseInput';
+import { costOwnerIds, isApplicantCost, isApplicantSideParty, stageLevel, usesClaimRelations, type Cost, type CostClaim, type ClaimSplit, type Party, type Stage } from './caseInput';
 import { Field, Pick, input, button, box, small } from './formControls';
 import { ApplicationCostAllocation } from './ApplicationCostAllocation';
 import { allocationMemberValue, inferredCostClaim, inferredCostAppealPart, needsClaimAllocation,
@@ -51,6 +51,23 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
   const showClaim = Boolean(!totalStamp && s?.counter && (c.kind === '인지대'
     ? costClaim === '공통' && (separateClaims || c.claimSplit || c.mainRuleId || c.counterRuleId)
     : true));
+  const appealDelivery = Boolean(s && stageLevel(s, stages.findIndex(v => v.id === s.id)) === '항소심' && c.kind === '송달료');
+  const showAppealScope = Boolean(s && (directionalAppeal || s.appealValues?.counter) && !c.stampEntry &&
+    (costClaim === '반소' || costClaim === '공통'));
+  const savedDeliveryScope = Boolean((c.claim && c.claim !== '공통') || c.appealPart || c.appealSplit ||
+    c.claimSplit || c.mainRuleId || c.counterRuleId);
+  const claimScopeInput = <Pick
+    label={c.kind === '변호사보수' ? '보수 대리 범위' : '비용 발생 범위'}
+    value={costClaim || ''} options={['본소', '반소', '공통']} names={{ 공통: '본소·반소 공통' }}
+    change={value => update({
+      claim: (value || undefined) as CostClaim | undefined,
+      claimSplit: undefined, appealPart: undefined, appealSplit: undefined,
+      ruleId: undefined, mainRuleId: undefined, counterRuleId: undefined,
+    })} />;
+  const appealScopeInput = <Pick label="반소 비용 적용 불복 부분" value={c.appealPart || '공통'}
+    options={['공통', '원고', '피고']}
+    names={{ 공통: '반소 양측 불복분 공통', 원고: '반소 원고 불복분', 피고: '반소 피고 불복분' }}
+    change={value => update({ appealPart: value === '공통' ? undefined : value as Cost['appealPart'], ruleId: undefined, counterRuleId: undefined })} />;
   const candidateRules =
     s?.rules.filter(
       (r) => owners.length && owners.every((id) => r.left.includes(id) || r.right.includes(id)) &&
@@ -309,19 +326,25 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
       </div>
       </div>}
 
-      {showClaim && (
+      {showExpense && appealDelivery && showClaim && <details open={savedDeliveryScope}
+        className="space-y-2 rounded-md border border-slate-200 p-3">
+        <summary className="cursor-pointer text-sm font-medium text-slate-700">청구별·불복분별 비용 구분 (선택)</summary>
+        <div className="space-y-3 pt-2">
+          <p className="text-xs text-slate-600">별도로 구분하지 않으면 공통비용으로 처리합니다. 특정 청구나 불복분에만 발생한 송달료인 경우 변경하세요.</p>
+          {claimScopeInput}
+          {showAppealScope && appealScopeInput}
+          {(c.appealPart || c.appealSplit) && <button className={button} type="button"
+            onClick={() => update({ appealPart: undefined, appealSplit: undefined })}>불복 부분별 비용 설정 해제</button>}
+        </div>
+      </details>}
+
+      {showAllocation && appealDelivery && (separateClaims || directionalAppeal) && <p className="text-xs text-slate-600">
+        청구별·불복분별 부담 주문이 있습니다. 송달료가 특정 청구나 불복분에만 발생했다면 ① 지출 비용 입력의 ‘청구별·불복분별 비용 구분’에서 확인하세요.
+      </p>}
+
+      {showClaim && (!appealDelivery || showAllocation) && (
         <div className="space-y-2 rounded-md border border-blue-100 bg-blue-50/40 p-3">
-          {showExpense && (c.kind === '인지대' ? <p className="text-sm font-semibold text-slate-800">기존 공통 인지대의 발생 범위: 본소·반소 공통</p> : <Pick
-            label={c.kind === '변호사보수' ? '보수 대리 범위' : '비용 발생 범위'}
-            value={costClaim || ''}
-            options={['본소', '반소', '공통']}
-            names={{ 공통: '본소·반소 공통' }}
-            change={(value) => update({
-              claim: (value || undefined) as CostClaim | undefined,
-              claimSplit: undefined, appealPart: undefined, appealSplit: undefined,
-              ruleId: undefined, mainRuleId: undefined, counterRuleId: undefined,
-            })}
-          />)}
+          {showExpense && !appealDelivery && (c.kind === '인지대' ? <p className="text-sm font-semibold text-slate-800">기존 공통 인지대의 발생 범위: 본소·반소 공통</p> : claimScopeInput)}
           {showAllocation && !separateClaims && (c.claimSplit || c.mainRuleId || c.counterRuleId) && (
             <button type="button" className={button} onClick={() => update({ claimSplit: undefined, mainRuleId: undefined, counterRuleId: undefined })}>청구별 배분 설정 해제</button>
           )}
@@ -355,19 +378,16 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
         </div>
       )}
 
-      {s && (directionalAppeal || s.appealValues?.counter) && !c.stampEntry && (costClaim === '반소' || costClaim === '공통') && (
+      {showAppealScope && (!appealDelivery || showAllocation) && (
         <div className="space-y-2 rounded-md border border-blue-200 bg-blue-50/40 p-3">
-          {showExpense && (c.kind === '인지대' ? <p className="text-sm font-semibold text-slate-800">
+          {showExpense && !appealDelivery && (c.kind === '인지대' ? <p className="text-sm font-semibold text-slate-800">
             {costAppealPart === '공통' ? '기존 반소 불복분 공통 인지대' : '반소 ' + costAppealPart + ' 불복분 인지대'}
-          </p> : <Pick label="반소 비용 적용 불복 부분" value={c.appealPart || '공통'}
-            options={['공통', '원고', '피고']}
-            names={{ 공통: '반소 양측 불복분 공통', 원고: '반소 원고 불복분', 피고: '반소 피고 불복분' }}
-            change={value => update({ appealPart: value === '공통' ? undefined : value as Cost['appealPart'], ruleId: undefined, counterRuleId: undefined })} />)}
+          </p> : appealScopeInput)}
           {showAllocation && directionalAppeal && costAppealPart === '공통' && <Pick label="반소 공통비용의 불복 부분별 배분 기준"
             value={c.appealSplit || ''} options={['소가 비율', '균분']}
             change={value => update({ appealSplit: (value || undefined) as ClaimSplit | undefined })} />}
-          <p className="text-xs text-slate-600">반소 원고·피고 불복 부분에 다른 부담 주문을 적용할 때 사용합니다. 변호사보수의 한도도 선택한 대리 범위의 소가로 계산합니다.</p>
-          {showExpense && c.kind !== '인지대' && (c.appealPart || c.appealSplit) && <button className={button} type="button"
+          <p className="text-xs text-slate-600">반소 원고·피고 불복 부분에 다른 부담 주문을 적용할 때 사용합니다.{c.kind === '변호사보수' && ' 변호사보수의 한도도 선택한 대리 범위의 소가로 계산합니다.'}</p>
+          {showExpense && !appealDelivery && c.kind !== '인지대' && (c.appealPart || c.appealSplit) && <button className={button} type="button"
             onClick={() => update({ appealPart: undefined, appealSplit: undefined })}>불복 부분별 비용 설정 해제</button>}
         </div>
       )}
