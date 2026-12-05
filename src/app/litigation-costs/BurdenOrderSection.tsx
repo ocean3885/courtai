@@ -5,6 +5,8 @@ import { isApplicantSideParty, type Party, type Rule, type Stage, stageLevel } f
 import { burden } from './costReview';
 import { canSelectOrderParty, conflictingOrderPairs, orderDescription, orderIssues, orderScopeIssues, patchOrder, percentageFraction, suggestedOrder, summarizeOrders } from './burdenOrders';
 import { calculationSupportIssues } from './calculationSupport';
+import { isExpansionStampOrder } from './claimExpansions';
+import { stampCostLabel } from './stampCosts';
 
 type Props = {
   stages: Stage[];
@@ -125,7 +127,7 @@ function OrderEditor({ stage, stages, index, rule, parties, label, change }: {
               <input type="checkbox" checked={checked} disabled={!eligible && !checked}
                 onChange={e => change({ targetCostIds: e.target.checked ? [...rule.targetCostIds!, cost.id]
                   : rule.targetCostIds!.filter(id => id !== cost.id) })} />
-              {stageLevel(s, i)} · 비용 {j + 1} · {cost.title || cost.kind} · {cost.paid || '미입력'}원
+              {stageLevel(s, i)} · 비용 {j + 1} · {cost.stampEntry === 'expansion' ? stampCostLabel(cost, s) : cost.title || cost.kind} · {cost.paid || '미입력'}원
               {!eligible && checked && <span className="text-red-700">적용 심급 확인 필요</span>}
             </label>;
           }))}
@@ -200,7 +202,7 @@ function OrderEditor({ stage, stages, index, rule, parties, label, change }: {
           </>}
         </fieldset>;
       })}
-      {(rule.scope === '선택 비용' || rule.leftLiability || rule.rightLiability || rule.mode === '원문만 기록') &&
+      {(rule.scope === '선택 비용' && !isExpansionStampOrder(stage, rule) || rule.leftLiability || rule.rightLiability || rule.mode === '원문만 기록') &&
         <p className="rounded bg-amber-50 p-3 text-xs text-amber-900">이 주문은 입력·저장할 수 있습니다. 지정 범위·공동소송인 분담·원문 주문의 자동 계산은 아직 지원하지 않습니다.</p>}
       {issues.map(issue => <p key={issue} role="alert" className="text-xs text-red-700">{issue}</p>)}
     </div>

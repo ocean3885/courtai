@@ -572,6 +572,12 @@ test('항소심 인지대는 측별 합계 입력칸 하나를 표시하고 입�
   assert(text(root).includes('항소심 인지대'));
   assert.equal(nodes(root, n => n.type === 'select' && n.props['aria-label'] === '비용 발생 범위').length, 0);
   assert.equal(nodes(root, n => n.type === 'button' && text(n) === '자동 연결로 돌아가기').length, 0);
+  assert.match(text(stampSection(f)), /본소·반소 인지대는 합산해/);
+  assert.doesNotMatch(text(stampSection(f, '피신청인측')), /본소·반소 인지대는 합산해/);
+  assert.match(text(stampSection(f)), /본소서면 제출 · \(20,000,000원 × 0\.45% \+ 5,000원\) × 1\.5 = 142,500원/);
+  assert.match(text(stampSection(f)), /전자소송 · 142,500원 × 0\.9 → 128,200원 \(100원 미만 버림\)/);
+  assert.match(text(stampSection(f)), /반소 피고 불복분서면 제출 · .*75,000원/);
+  assert.doesNotMatch(text(stampSection(f, '피신청인측')), /142,500원/);
   for (const side of ['신청인측', '피신청인측']) {
     assert.equal(nodes(stampSection(f, side), n => n.type === 'button' && text(n).startsWith('+ ')).length, 0);
   }
@@ -581,7 +587,47 @@ test('항소심 인지대는 측별 합계 입력칸 하나를 표시하고 입�
   assert.deepEqual(f.current().costs.map(c => [c.claim, c.appealPart, c.payer, c.paid, c.stampEntry]), [
     ['공통', undefined, 'a', '100', 'appeal-total'], ['공통', undefined, 'b', '300', 'appeal-total'],
   ]);
+  enterAmount(f.render(), '본소 원고 불복금액 (원)', '30000000');
+  assert.match(text(stampSection(f)), /210,000원/);
+  assert.match(text(stampSection(f)), /전자소송 · 210,000원 × 0\.9 = 189,000원/);
+  assert.deepEqual(f.current().costs.map(c => c.paid), ['100', '300']);
   assert.equal(nodes(f.render(), n => n.type === 'select' && n.props['aria-label'] === '반소 비용 적용 불복 부분').length, 0);
+});
+
+test('본소와 반소의 청구확장은 항소인과 별개로 입력하고 실제 납부액을 보존한다', () => {
+  const f = detailedStampFixture();
+  f.current().appealValues.counter = {
+    appellantSide: '피고', plaintiff: { partyIds: [], amount: '' }, defendant: { partyIds: ['a'], amount: '626196802' },
+  };
+  const claim = name => nodes(f.render(), n => n.props['data-claim'] === name)[0];
+  const displayedSoga = name => nodes(claim(name), n => n.type === 'input' && n.props['aria-label'] === `${name} 항소심 소가 (원)`)[0].props.value;
+  const knownAppeal = structuredClone(f.current().appealValues);
+  assert.equal(nodes(stampSection(f, '피신청인측'), n => n.type === 'input').length, 0);
+  clickText(claim('반소'), '+ 청구확장 추가');
+  assert.equal(displayedSoga('반소'), '');
+  assert.match(text(claim('반소')), /청구확장의 변경 전·후 청구액 입력 필요/);
+  const party = nodes(claim('반소'), n => n.type === 'select' && n.props['aria-label'] === '반소 확장한 당사자')[0];
+  party.props.onChange({ target: { value: 'b' } });
+  enterAmount(claim('반소'), '반소 변경 전 청구액 (원)', '626196802');
+  enterAmount(claim('반소'), '반소 변경 후 청구액 (원)', '3519345199');
+  assert.match(text(claim('반소')), /확장액 · 2,893,148,397원/);
+  assert.equal(displayedSoga('반소'), '3,519,345,199');
+  assert.equal(displayedSoga('본소'), '20,000,000');
+  assert.match(text(claim('반소')), /불복 소가 626,196,802원 \+ 청구확장 소가 2,893,148,397원/);
+  assert.deepEqual(f.current().appealValues, knownAppeal);
+  const respondentStamp = () => stampSection(f, '피신청인측');
+  assert.match(text(respondentStamp()), /공제액 확인 필요/);
+  enterAmount(respondentStamp(), '납부액 (원)', '13922400');
+  enterAmount(respondentStamp(), '공제할 인지액 (서면 기준, 원)', '3839600');
+  assert.match(text(respondentStamp()), /전자소송 참고 13,922,400원/);
+  assert.deepEqual(f.current().costs.map(c => [c.stampEntry, c.claim, c.payer, c.paid]), [['expansion', '반소', 'b', '13922400']]);
+  assert.equal(nodes(claim('반소'), n => n.type === 'button' && text(n) === '청구확장 삭제').length, 0);
+  enterAmount(claim('반소'), '반소 변경 후 청구액 (원)', '3600000000');
+  assert.equal(displayedSoga('반소'), '3,600,000,000');
+  assert.equal(f.current().costs[0].paid, '13922400');
+  assert.equal(calculateLitigationCosts(f.parties, [f.current()], []).stageResults[0].counterValue, 626196802n);
+  clickText(claim('본소'), '+ 청구확장 추가');
+  assert.deepEqual(f.current().claimExpansions.map(row => row.claim), ['반소', '본소']);
 });
 
 test('다수 항소인은 기본 공동지출 한 건으로 소가 비율 안분하고 균분으로 변경할 수 있다', () => {
@@ -606,7 +652,9 @@ test('합계 인지대의 배분액·청구별 안분 소가를 입력하고 항
     assert(field, label);
     field.props.onChange({ target: { value } });
   };
+  assert.doesNotMatch(text(stampSection(f)), /두 배분액의 합계/);
   select('본소·반소 인지대 배분 방식', '직접 입력');
+  assert.match(text(stampSection(f)), /두 배분액의 합계는 실지출액/);
   enterAmount(stampSection(f), '본소 인지대 실지출 배분액 (원)', '600');
   enterAmount(stampSection(f), '반소 인지대 실지출 배분액 (원)', '400');
   enterAmount(stampSection(f), '본소 신청인 1 a 안분 소가 (원)', '100');

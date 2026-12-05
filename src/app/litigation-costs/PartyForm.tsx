@@ -6,7 +6,9 @@ import { formatAmountInput, changeAmountInput } from './amountInput';
 import { Field, Pick, input, button, small } from './formControls';
 import { CostEditor } from './CostEditor';
 import { StampCostSection } from './StampCostSection';
-import { AppealClaimSection } from './AppealClaimSection';
+import { AppealClaimSection, appealClaimFieldGrid } from './AppealClaimSection';
+import { ClaimExpansionInput } from './ClaimExpansionInput';
+import { expansionClaimKey, expansionParties } from './claimExpansions';
 
 import {
   costOwnerIds,
@@ -23,6 +25,7 @@ import {
   type AppellantSelection,
   type AppealClaimValues,
   type AppealValues,
+  type ClaimExpansion,
   type Party,
   type Member,
   type Stage,
@@ -260,7 +263,7 @@ function hasStageData(s: Stage): boolean {
     s.value ||
     s.counter ||
     s.costs.length ||
-    s.rules.length || s.omittedRules?.length || s.mainValues?.length || s.counterValues?.length || s.claimRelations?.length ||
+    s.rules.length || s.omittedRules?.length || s.mainValues?.length || s.counterValues?.length || s.claimRelations?.length || s.claimExpansions?.length ||
     [s.appealValues, s.appealValuesDraft].some(values => values && [values.main, values.counter].some(claim =>
       claim && (claim.plaintiff.partyIds.length || claim.defendant.partyIds.length || claim.plaintiff.amount || claim.defendant.amount))) ||
     Object.values(s.members).some(memberHasEntries)
@@ -429,8 +432,17 @@ export default function PartyForm() {
   const firstStage = stages.find((s, index) => stageLevel(s, index) === '1심');
 
   function patchStage(id: string, patch: Partial<Stage>) {
+    const current = stages.find(stage => stage.id === id);
+    if (current?.claimExpansions?.length) {
+      const next = { ...current, ...patch };
+      if (next.claimExpansions?.some(expansion => expansion.partyId &&
+        !expansionParties(next, parties, expansion.claim).some(party => party.id === expansion.partyId))) {
+        setNotice('청구확장에 연결된 당사자를 먼저 정리하세요. 기존 금액은 유지했습니다.');
+        return;
+      }
+    }
     if (patch.costs) {
-      const removed = stages.find(stage => stage.id === id)?.costs.filter(cost => !patch.costs!.some(next => next.id === cost.id)) || [];
+      const removed = current?.costs.filter(cost => !patch.costs!.some(next => next.id === cost.id)) || [];
       const links = removed.flatMap(cost => orderReferenceLinks(stages, 'cost', cost.id));
       if (links.length) {
         setNotice(`${[...new Set(links)].join(', ')}에서 해당 비용의 지정 범위를 먼저 해제하세요.`);
@@ -442,6 +454,18 @@ export default function PartyForm() {
 
   function updateAppealValues(s: Stage, appealValues: AppealValues) {
     patchStage(s.id, changeAppealValues(s, appealValues, parties));
+  }
+
+  function updateClaimExpansions(s: Stage, claim: ClaimExpansion['claim'], expansions: ClaimExpansion[]) {
+    const key = expansionClaimKey(claim);
+    patchStage(s.id, { claimExpansions: expansions, costs: s.costs.map(cost => {
+      const feeValues = cost.expansionFeeValues, allocationValues = cost.expansionAllocationValues;
+      if (feeValues?.[key] === undefined && allocationValues?.[key] === undefined) return cost;
+      return { ...cost,
+        expansionFeeValues: feeValues && { ...feeValues, [key]: undefined },
+        expansionAllocationValues: allocationValues && { ...allocationValues, [key]: undefined },
+      };
+    }) });
   }
 
   function changeFirstStageNumber(partyId: string, number: string) {
@@ -555,6 +579,7 @@ export default function PartyForm() {
   }
   function partyLinks(s: Stage, id: string, removableOrder?: Rule) {
     return [
+      ...(s.claimExpansions || []).flatMap(expansion => expansion.partyId === id ? [`${expansion.claim} 청구확장`] : []),
       ...(s.claimRelations ?? []).flatMap((row, i) => row.plaintiffId === id || row.defendantIds.includes(id)
         ? [`본소 청구 관계 ${i + 1}`] : []),
       ...(s.mainValues || []).flatMap((row, i) => row.ids.includes(id) ? [`공통소가 묶음 ${i + 1}`] : []),
@@ -934,7 +959,10 @@ export default function PartyForm() {
   }
   function renderStampCosts(s: Stage, side: PartySide) {
     return <StampCostSection section="expense" stage={s} stages={stages} parties={parties} side={side} label={label}
-      onCostsChange={costs => patchStage(s.id, { costs })} />;
+      onCostsChange={costs => patchStage(s.id, { costs })}
+      onExpansionCreditChange={(id, stampCredit) => patchStage(s.id, {
+        claimExpansions: s.claimExpansions?.map(expansion => expansion.id === id ? { ...expansion, stampCredit } : expansion),
+      })} />;
   }
 
   function renderCounterSettings(s: Stage, sLevel: Level) {
@@ -1163,17 +1191,22 @@ export default function PartyForm() {
       {(['본소', ...(s.counter ? ['반소'] : [])] as ('본소' | '반소')[]).map(claimName => {
         const key = claimName === '본소' ? 'main' : 'counter';
         const allocation = renderAppealAllocation(s, claimName);
+        const expansionInput = <ClaimExpansionInput stage={s} claim={claimName} parties={parties} label={label}
+          change={expansions => updateClaimExpansions(s, claimName, expansions)} />;
         return s.appealValues?.[key]
           ? <AppealClaimSection key={`${caseRevision}-${s.id}-${s.mainValueTarget}-${claimName}`} stage={s} claimName={claimName} parties={parties} label={label}
               change={claim => updateAppealValues(s, { ...s.appealValues!, [key]: claim })}
-              changeCounterNumber={counterNumber => patchStage(s.id, { counterNumber })}>{allocation}</AppealClaimSection>
-          : <fieldset key={claimName} data-claim={claimName} className="min-w-0 space-y-4 rounded-xl border border-slate-200 bg-white p-3.5">
+              changeCounterNumber={counterNumber => patchStage(s.id, { counterNumber })}>{expansionInput}{allocation}</AppealClaimSection>
+          : <fieldset key={claimName} data-claim={claimName} className="min-w-0 space-y-4 rounded-xl border border-slate-200 bg-white p-3.5 sm:p-4">
               <legend className="px-1 text-base font-bold text-slate-900">{claimName}</legend>
-              {claimName === '반소' && <Field label="반소 사건번호" value={s.counterNumber || ''}
-                change={counterNumber => patchStage(s.id, { counterNumber })} />}
-              <div className="max-w-sm"><Field claimValue label={`${claimName} 항소심 소가 (원)`}
-                value={claimName === '본소' ? s.value : s.counterValue}
-                change={value => patchStage(s.id, claimName === '본소' ? { value } : { counterValue: value })} /></div>
+              <div className={appealClaimFieldGrid}>
+                {claimName === '반소' && <Field label="반소 사건번호" value={s.counterNumber || ''}
+                  change={counterNumber => patchStage(s.id, { counterNumber })} />}
+                <div className="md:col-start-1"><Field claimValue label={`${claimName} 항소심 소가 (원)`}
+                  value={claimName === '본소' ? s.value : s.counterValue}
+                  change={value => patchStage(s.id, claimName === '본소' ? { value } : { counterValue: value })} /></div>
+              </div>
+              {expansionInput}
               {allocation}
             </fieldset>;
       })}
@@ -1795,7 +1828,7 @@ export default function PartyForm() {
                   change={(number) => patchStage(s.id, { number })}
                 />
               </div>
-              {(s.counter || s.appealValues) && sLevel !== '1심' && (
+              {(s.counter || s.appealValues || s.claimExpansions?.length) && sLevel !== '1심' && (
                 <div className="min-w-[180px] flex-1 sm:max-w-xs">
                   <Pick
                     label="본소 원고 측"
@@ -1876,6 +1909,7 @@ export default function PartyForm() {
                         s.partialCounter ||
                         (s.appealValues ? s.counterValue && s.counterValue !== '0' : s.counterValue) ||
                         s.counterValues?.length ||
+                        s.claimExpansions?.some(expansion => expansion.claim === '반소') ||
                         s.counterNumber ||
                         people.some((p) => s.members[p.id].counterValue) ||
                         s.costs.some(c => c.claim || c.claimSplit || c.mainRuleId || c.counterRuleId))

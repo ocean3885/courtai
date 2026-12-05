@@ -13,6 +13,14 @@ export type AppealPortion = { partyIds: string[]; amount: string };
 export type AppealAppellantSide = AppealRole | '양측' | '없음' | '미선택';
 export type AppealClaimValues = { plaintiff: AppealPortion; defendant: AppealPortion; appellantSide?: AppealAppellantSide };
 export type AppealValues = { main: AppealClaimValues; counter?: AppealClaimValues };
+export type ClaimExpansion = {
+  id: string;
+  claim: Exclude<CostClaim, '공통'>;
+  partyId: string;
+  before: string;
+  after: string;
+  stampCredit: string;
+};
 export type Party = { id: string; group: Group; side?: PartySide; name: string };
 export type Member = {
   role: string;
@@ -49,7 +57,10 @@ export type Cost = {
   recognized?: string;
   ruleId?: string;
   claim?: CostClaim;
-  stampEntry?: 'claim' | 'appeal' | 'appeal-total';
+  stampEntry?: 'claim' | 'appeal' | 'appeal-total' | 'expansion';
+  expansionId?: string;
+  expansionFeeValues?: { main?: string; counter?: string };
+  expansionAllocationValues?: { main?: string; counter?: string };
   stampAllocation?: {
     amounts?: { main: string; counter: string };
     partyValues?: { main?: Record<string, string>; counter?: Record<string, string> };
@@ -116,6 +127,7 @@ export type Stage = {
   mainValueTarget?: PartySide;
   appellantSelection?: AppellantSelection;
   appealValues?: AppealValues;
+  claimExpansions?: ClaimExpansion[];
   // Preserve detailed entry while the user edits manual stage values.
   appealValuesDraft?: AppealValues;
   appealManualValues?: { value: string; counterValue: string };

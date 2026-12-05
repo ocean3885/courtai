@@ -1,4 +1,5 @@
-import { stageLevel, type Cost, type Member, type Party, type Rule, type Stage } from '@/app/litigation-costs/caseInput';
+import { isApplicantSideParty, stageLevel, type Cost, type Member, type Party, type Rule, type Stage } from '@/app/litigation-costs/caseInput';
+import { expansionParties } from '@/app/litigation-costs/claimExpansions';
 
 export type LitigationCostCaseData = {
   schemaVersion: 1;
@@ -53,13 +54,17 @@ function validCost(v: unknown): boolean {
     ['claimSplit', 'appealSplit'].every(key => optional(v[key], oneOf('소가 비율', '균분'))) &&
     optional(v.opponentMethod, oneOf('균분', '안분')) &&
     optional(v.ownerWeights, v => dictionary(v, amount)) &&
-    optional(v.stampEntry, v => oneOf('claim', 'appeal', 'appeal-total')(v)) &&
+    optional(v.stampEntry, oneOf('claim', 'appeal', 'appeal-total', 'expansion')) &&
     (v.stampEntry === undefined || (v.kind === '인지대' &&
       (v.stampEntry === 'appeal-total' ? v.claim === '공통' : oneOf('본소', '반소')(v.claim)))) &&
     optional(v.stampAllocation, v => record(v) &&
       optional(v.amounts, v => record(v) && amount(v.main) && amount(v.counter)) &&
       optional(v.partyValues, v => record(v) && ['main', 'counter'].every(key => optional(v[key], v => dictionary(v, amount))))) &&
     (v.stampAllocation === undefined || v.stampEntry === 'appeal-total') &&
+    (v.stampEntry === 'expansion' ? id(v.expansionId) && !v.shared && v.appealPart === undefined &&
+      v.appealSplit === undefined && v.claimSplit === undefined && v.application === undefined : v.expansionId === undefined) &&
+    ['expansionFeeValues', 'expansionAllocationValues'].every(key => optional(v[key], values =>
+      v.kind === '변호사보수' && record(values) && optional(values.main, amount) && optional(values.counter, amount))) &&
     optional(v.application, validApplication) && optional(v.deliveryDetail, v => record(v) &&
       ['incurred', 'decision', 'mobile'].every(key => optional(v[key], amount)));
 }
@@ -98,6 +103,9 @@ function validStage(v: unknown): boolean {
     !optional(v.orderInput, oneOf('pending', 'entered', 'inherit')) ||
     (v.orderInput === 'inherit' && Array.isArray(v.rules) && v.rules.length > 0) ||
     !optional(v.partialCounter, v => record(v) && ids(v.counterPlaintiffIds) && ids(v.counterDefendantIds)) ||
+    !optional(v.claimExpansions, rows => v.level === '항소심' &&
+      list(rows, row => record(row) && id(row.id) && (row.claim === '본소' || row.claim === '반소' && Boolean(v.counter)) &&
+        (row.partyId === '' || id(row.partyId)) && amount(row.before) && amount(row.after) && amount(row.stampCredit)) && unique(rows as unknown[])) ||
     !optional(v.appealManualValues, v => record(v) && amount(v.value) && amount(v.counterValue))) return false;
   return ['appealValues', 'appealValuesDraft'].every(key => optional(v[key], appeal => record(appeal) && v.level === '항소심' &&
     validAppealClaim(appeal.main) && (v.counter ? validAppealClaim(appeal.counter) : appeal.counter === undefined)));
@@ -111,16 +119,32 @@ export function validateLitigationCostCaseData(v: unknown): boolean {
       oneOf('신청인', '피신청인', '신청외')(p.group) && optional(p.side, side)) ||
     !unique(v.parties as unknown[]) || !list(v.stages, validStage, 20) || !unique(v.stages as unknown[]) ||
     !list(v.applicationCosts, validCost) || !unique(v.applicationCosts as unknown[])) return false;
-  const partyIds = new Set((v.parties as Party[]).map(party => party.id));
+  const parties = v.parties as Party[];
+  const partyById = new Map(parties.map(party => [party.id, party]));
   const stages = v.stages as Stage[];
   const stageIds = new Set(stages.map(stage => stage.id));
   const costIds = new Set(stages.flatMap(stage => (stage.costs || []).map(cost => cost.id)));
-  const known = (values: string[]) => values.every(value => !value || partyIds.has(value));
+  const known = (values: string[]) => values.every(value => !value || partyById.has(value));
   const costReferences = (cost: Cost) => known([cost.payer || '', ...(cost.ids || []), ...(cost.application?.opponentIds || []),
     ...Object.keys(cost.ownerWeights || {}),
     ...Object.keys(cost.application?.ownerWeights || {}), ...Object.keys(cost.application?.opponentWeights || {}),
     ...Object.entries(cost.application?.rates || {}).flatMap(([owner, rates]) => [owner, ...Object.keys(rates)])]);
   for (const stage of v.stages as Stage[]) {
+    const expansions = new Map((stage.claimExpansions || []).map(expansion => [expansion.id, expansion]));
+    for (const expansion of expansions.values()) {
+      if (expansion.partyId && !expansionParties(stage, parties, expansion.claim).some(party => party.id === expansion.partyId)) return false;
+    }
+    const paidExpansions = new Set<string>();
+    for (const cost of stage.costs || []) {
+      if (cost.stampEntry !== 'expansion') continue;
+      const expansion = expansions.get(cost.expansionId!);
+      const payer = partyById.get(cost.payer);
+      if (!expansion || !payer || cost.claim !== expansion.claim || cost.payer !== expansion.partyId ||
+          cost.ids?.length !== 1 || cost.ids[0] !== expansion.partyId ||
+          cost.side && (cost.side === '신청인측') !== isApplicantSideParty(payer) ||
+          paidExpansions.has(expansion.id)) return false;
+      paidExpansions.add(expansion.id);
+    }
     if (!known(Object.keys(stage.members || {})) || !(stage.costs || []).every(costReferences) ||
       ![...(stage.rules || []), ...(stage.omittedRules || [])].every(rule =>
         known([...rule.left, ...rule.right, ...Object.keys(rule.leftWeights || {}), ...Object.keys(rule.rightWeights || {})]) &&
@@ -134,7 +158,9 @@ export function validateLitigationCostCaseData(v: unknown): boolean {
         .every(claim => !claim || known([...claim.plaintiff.partyIds, ...claim.defendant.partyIds])) ||
       (stage.partialCounter && !known([...stage.partialCounter.counterPlaintiffIds, ...stage.partialCounter.counterDefendantIds]))) return false;
   }
-  return (v.applicationCosts as Cost[]).every(costReferences) && new TextEncoder().encode(JSON.stringify(v)).byteLength <= 1_000_000;
+  return (v.applicationCosts as Cost[]).every(cost => cost.stampEntry !== 'expansion' && !cost.expansionFeeValues &&
+    !cost.expansionAllocationValues && costReferences(cost)) &&
+    new TextEncoder().encode(JSON.stringify(v)).byteLength <= 1_000_000;
 }
 
 export function parseLitigationCostCaseData(value: unknown): LitigationCostCaseData | null {

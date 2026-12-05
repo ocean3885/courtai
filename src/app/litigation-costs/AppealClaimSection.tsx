@@ -3,7 +3,10 @@
 import { useState, type ReactNode } from 'react';
 import { appealAppellantSide, appealClaimValue } from './appealValues';
 import { isApplicantSideParty, type AppealAppellantSide, type AppealClaimValues, type Party, type Stage } from './caseInput';
+import { expansionIncrease } from './claimExpansions';
 import { button, Field } from './formControls';
+
+export const appealClaimFieldGrid = 'grid grid-cols-1 items-start gap-4 md:grid-cols-[repeat(2,minmax(0,24rem))]';
 
 type Props = {
   stage: Stage;
@@ -44,8 +47,18 @@ export function AppealClaimSection({ stage, claimName, parties, label, change, c
       (claim[group.key].partyIds.length || claim[group.key].amount))) setPendingSide(side);
     else applySelection(side);
   }
-  const total = appealClaimValue(claim);
-  const totalValue = total === null ? '' : total.toString();
+  const appealValue = appealClaimValue(claim);
+  const expansions = (stage.claimExpansions || []).filter(expansion => expansion.claim === claimName);
+  const expansionValue = expansions.reduce<bigint | null>((sum, expansion) => {
+    const increase = expansionIncrease(expansion);
+    return sum === null || increase === null ? null : sum + increase;
+  }, 0n);
+  const total = appealValue === null || expansionValue === null ? null : appealValue + expansionValue;
+  const summaryStatus = appealValue === null
+    ? selection === '미선택' ? '항소범위 선택 전' : '항소인·불복금액 입력 필요'
+    : expansionValue === null ? '청구확장의 변경 전·후 청구액 입력 필요'
+    : expansions.length === 0 ? selection === '없음' ? '항소 없음 · 0원' : '선택한 불복금액으로 자동 계산'
+    : null;
 
   return <fieldset className="min-w-0 space-y-4 rounded-xl border border-slate-200 bg-white p-3.5 sm:p-4" data-claim={claimName}>
     <legend className="px-1 text-base font-bold text-slate-900">{claimName}</legend>
@@ -54,8 +67,9 @@ export function AppealClaimSection({ stage, claimName, parties, label, change, c
         <span className="font-semibold text-slate-800">{claimName} {group.role}</span>: {group.people.map(label).join(', ') || '당사자 선택 전'}
       </p>)}
     </div>
-    {claimName === '반소' && <Field label="반소 사건번호" value={stage.counterNumber || ''}
-      change={changeCounterNumber} />}
+    {claimName === '반소' && <div className={appealClaimFieldGrid}>
+      <Field label="반소 사건번호" value={stage.counterNumber || ''} change={changeCounterNumber} />
+    </div>}
     <fieldset>
       <legend className="text-sm font-semibold text-slate-800">{claimName} 항소한 측</legend>
       <div className="mt-2 flex flex-wrap gap-2">
@@ -75,7 +89,7 @@ export function AppealClaimSection({ stage, claimName, parties, label, change, c
       </div>
     </div>}
     {selection === '미선택' && <p className="text-sm text-slate-600">항소한 측을 선택하세요. 해당 청구에 항소가 없으면 항소 없음을 선택하세요.</p>}
-    <div className="grid items-start gap-4 md:grid-cols-2">
+    <div className={appealClaimFieldGrid}>
       {groups.map(group => {
         const part = claim[group.key];
         const isActive = active(selection, group.role);
@@ -103,11 +117,15 @@ export function AppealClaimSection({ stage, claimName, parties, label, change, c
         </div>;
       })}
     </div>
-    <div className="max-w-sm" aria-live="polite">
-      <Field claimValue label={`${claimName} 항소심 소가 (원)`} value={totalValue} />
-      <p className="mt-1 text-xs text-slate-600" role="status">{total === null
-        ? selection === '미선택' ? '항소범위 선택 전' : '항소인·불복금액 입력 필요'
-        : selection === '없음' ? '항소 없음 · 0원' : '선택한 불복금액으로 자동 계산'}</p>
+    <div className={appealClaimFieldGrid}>
+      <div aria-live="polite">
+        <Field claimValue label={`${claimName} 항소심 소가 (원)`} value={total?.toLocaleString('ko-KR') ?? ''} />
+        {expansions.length > 0 && <p className="mt-1 text-xs tabular-nums text-slate-600">
+          불복 소가 {appealValue === null ? '확인 필요' : `${appealValue.toLocaleString('ko-KR')}원`}
+          {' + '}청구확장 소가 {expansionValue === null ? '확인 필요' : `${expansionValue.toLocaleString('ko-KR')}원`}
+        </p>}
+        {summaryStatus && <p className="mt-1 text-xs text-slate-600" role="status">{summaryStatus}</p>}
+      </div>
     </div>
     {children}
   </fieldset>;

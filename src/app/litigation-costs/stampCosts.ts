@@ -1,5 +1,6 @@
-import { costOwnerIds, isApplicantCost, isApplicantSideParty, stageLevel, type AppealRole, type Cost, type CostClaim, type Party, type PartySide, type Stage } from './caseInput';
+import { costOwnerIds, isApplicantCost, isApplicantSideParty, stageLevel, type AppealRole, type ClaimExpansion, type Cost, type CostClaim, type Level, type Party, type PartySide, type Stage } from './caseInput';
 import { appealPortionValue } from './appealValues';
+import { expansionAmount, expansionIncrease, expansionParties } from './claimExpansions';
 
 export type StampScope = {
   key: string;
@@ -10,10 +11,38 @@ export type StampScope = {
   source: 'claim' | 'appeal';
 };
 
+// 민사소송 등 인지법 제2조~제4조 및 제16조 기준(동일 목적 반소 차액 제외).
+export function stampFeeEstimate(value: bigint, level: Level) {
+  const [rate, addition] = value < 10_000_000n ? [50n, 0n]
+    : value < 100_000_000n ? [45n, 5_000n]
+    : value < 1_000_000_000n ? [40n, 55_000n]
+    : [35n, 555_000n];
+  const multiplier = { '1심': 10n, '항소심': 15n, '상고심': 20n }[level];
+  const scale = 100_000n;
+  const scaled = (value * rate + addition * 10_000n) * multiplier;
+  const rounded = scaled / (100n * scale) * 100n;
+  const amount = rounded < 1_000n ? 1_000n : rounded;
+  const adjustment = rounded < 1_000n ? '최저액 적용' : scaled !== amount * scale ? '100원 미만 버림' : '';
+  const discounted = amount * 9n / 10n;
+  const electronicAmount = discounted / 100n * 100n;
+  const electronicTruncated = electronicAmount !== discounted;
+  return { amount, electronicAmount, electronicTruncated, rate, addition, multiplier, adjustment };
+}
+
+export function expansionStampEstimate(expansion: ClaimExpansion) {
+  if (expansionIncrease(expansion) === null) return null;
+  const afterFee = stampFeeEstimate(BigInt(expansion.after), '항소심').amount;
+  const credit = expansionAmount(expansion.stampCredit);
+  if (credit === null || credit > afterFee) return { afterFee, credit, paper: null, electronic: null };
+  const paper = afterFee - credit;
+  return { afterFee, credit, paper, electronic: paper * 9n / 1_000n * 100n };
+}
+
 export function stampCostLabel(cost: Pick<Cost, 'title' | 'claim' | 'appealPart' | 'stampEntry'>, stage: Stage, claim: CostClaim | undefined = cost.claim,
   appealPart: Cost['appealPart'] = cost.appealPart): string {
   if (cost.title) return cost.title;
   if (cost.stampEntry === 'appeal-total') return '항소심 인지대';
+  if (cost.stampEntry === 'expansion') return `${claim || ''} 청구확장 인지대`;
   if (claim === '공통') return '본소·반소 공통 인지대';
   const appeal = stageLevel(stage, 0) === '항소심' ? '항소 ' : '';
   const prefix = stage.counter && claim ? claim + ' ' : '';
@@ -84,6 +113,15 @@ export function syncTotalStampOwners(cost: Cost, stage: Stage, parties: Party[])
 
 export function stampScopeIssue(cost: Cost, stage: Stage, parties?: Party[]): string {
   if (cost.kind !== '인지대' || !cost.stampEntry) return '';
+  if (cost.stampEntry === 'expansion') {
+    const expansion = stage.claimExpansions?.find(row => row.id === cost.expansionId);
+    if (!expansion || stageLevel(stage, 0) !== '항소심' || expansion.claim !== cost.claim ||
+        costOwnerIds(cost).length !== 1 || costOwnerIds(cost)[0] !== expansion.partyId ||
+        (parties && !expansionParties(stage, parties, expansion.claim).some(p => p.id === expansion.partyId)))
+      return '청구확장 인지대에 연결된 청구와 납부 당사자를 확인하세요.';
+    if (expansionIncrease(expansion) === null) return '청구확장 인지대에 연결된 변경 전·후 청구액을 확인하세요.';
+    return '';
+  }
   if (cost.stampEntry === 'appeal-total') {
     if (stageLevel(stage, 0) !== '항소심') return '합계 인지대는 항소심에만 적용하세요.';
     if (stage.appealValues && parties) {

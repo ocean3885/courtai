@@ -6,6 +6,7 @@ import { ApplicationCostAllocation } from './ApplicationCostAllocation';
 import { allocationMemberValue, inferredCostClaim, inferredCostAppealPart, needsClaimAllocation,
   needsAppealPartAllocation, opponentAllocationGroups, resolveFeeBasisValue } from './costReview';
 import { stampCostLabel, stampScopeIssue, stampScopes } from './stampCosts';
+import { expansionClaimKey, expansionFeeClaims, isExpansionStampOrder } from './claimExpansions';
 const splitOptions = ['균분', '안분'] as const;
 const natural = (v: string) => (/^\d{1,16}$/.test(v) ? BigInt(v) : null);
 const won = (v: bigint) => v.toLocaleString('ko-KR') + '원';
@@ -19,6 +20,7 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
   const net = paid !== null && refund !== null && paid >= refund ? paid - refund : null;
   const costIsApplicant = isApplicantCost(c, parties);
   const totalStamp = c.stampEntry === 'appeal-total';
+  const expansionStamp = c.stampEntry === 'expansion';
   const rawOwners = costOwnerIds(c);
   const boundScope = s && c.stampEntry ? stampScopes(s, parties, costIsApplicant ? '신청인측' : '피신청인측')
     .find(scope => scope.source === c.stampEntry && scope.claim === c.claim && scope.appealPart === c.appealPart) : undefined;
@@ -46,6 +48,8 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
   const feeLimit = feeBasis !== null ? ordinaryFeeLimit(feeBasis) : null;
   const separateClaims = Boolean(s?.counter && needsClaimAllocation(stages, stages.findIndex(v => v.id === s.id), owners));
   const directionalAppeal = Boolean(s?.counter && (needsAppealPartAllocation(stages, stages.findIndex(v => v.id === s.id), owners) || c.appealPart || c.appealSplit));
+  const expandedFeeClaims = s && c.kind === '변호사보수' ? expansionFeeClaims(c, s) : [];
+  const expansionCounterOrder = expandedFeeClaims.includes('반소') && directionalAppeal;
   const costClaim = s ? inferredCostClaim(c, s, parties) : undefined;
   const costAppealPart = s ? inferredCostAppealPart(c, s) || '공통' : '공통';
   const showClaim = Boolean(!totalStamp && s?.counter && (c.kind === '인지대'
@@ -54,6 +58,8 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
   const appealDelivery = Boolean(s && stageLevel(s, stages.findIndex(v => v.id === s.id)) === '항소심' && c.kind === '송달료');
   const showAppealScope = Boolean(s && (directionalAppeal || s.appealValues?.counter) && !c.stampEntry &&
     (costClaim === '반소' || costClaim === '공통'));
+  const showAppealAllocation = showAllocation && directionalAppeal && costAppealPart === '공통' && !expansionCounterOrder;
+  const showSavedFeeAppealScope = showExpense && c.kind === '변호사보수' && costAppealPart !== '공통';
   const savedDeliveryScope = Boolean((c.claim && c.claim !== '공통') || c.appealPart || c.appealSplit ||
     c.claimSplit || c.mainRuleId || c.counterRuleId);
   const claimScopeInput = <Pick
@@ -63,16 +69,20 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
       claim: (value || undefined) as CostClaim | undefined,
       claimSplit: undefined, appealPart: undefined, appealSplit: undefined,
       ruleId: undefined, mainRuleId: undefined, counterRuleId: undefined,
+      expansionFeeValues: undefined, expansionAllocationValues: undefined,
     })} />;
   const appealScopeInput = <Pick label="반소 비용 적용 불복 부분" value={c.appealPart || '공통'}
     options={['공통', '원고', '피고']}
     names={{ 공통: '반소 양측 불복분 공통', 원고: '반소 원고 불복분', 피고: '반소 피고 불복분' }}
     change={value => update({ appealPart: value === '공통' ? undefined : value as Cost['appealPart'], ruleId: undefined, counterRuleId: undefined })} />;
+  const hasDedicatedOrder = expansionStamp && s?.rules.some(r => isExpansionStampOrder(s, r) && r.targetCostIds?.includes(c.id));
   const candidateRules =
     s?.rules.filter(
       (r) => owners.length && owners.every((id) => r.left.includes(id) || r.right.includes(id)) &&
-        (!separateClaims || costClaim === '공통' || r.claim === costClaim || r.claim === '본소와 반소') &&
-        (!r.appealPart || costAppealPart === '공통' || r.appealPart === costAppealPart)
+        (isExpansionStampOrder(s, r) ? expansionStamp && r.targetCostIds?.includes(c.id) : !hasDedicatedOrder) &&
+        (expansionStamp ? r.claim === costClaim || r.claim === '본소와 반소' || !s.counter && !r.claim :
+          !separateClaims || costClaim === '공통' || r.claim === costClaim || r.claim === '본소와 반소') &&
+        (!r.appealPart || !expansionStamp && !expansionCounterOrder && (costAppealPart === '공통' || r.appealPart === costAppealPart))
     ) || [];
   const opponentGroups = s ? opponentAllocationGroups(c, stages, stages.findIndex(v => v.id === s.id), parties) : [];
   const showOpponentAllocation = Boolean(c.opponentMethod || opponentGroups.some(g => g.ids.length > 1 &&
@@ -120,7 +130,7 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
         <div className="flex flex-wrap items-center gap-2">
           <strong className="text-sm font-bold text-slate-900">{s && c.kind === '인지대' ? stampCostLabel(c, s, costClaim, costAppealPart) : c.kind}</strong>
-          {eligible.length === 1 && owners.length === 1 && (
+          {!totalStamp && eligible.length === 1 && owners.length === 1 && (
             <span className="rounded bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">
               비용 귀속자 · {label(eligible[0])}
             </span>
@@ -357,17 +367,23 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
                 change={(value) => update({ claimSplit: (value || undefined) as ClaimSplit | undefined })}
               />
               <p className="text-xs text-slate-600">본소·반소별 부담 주문을 적용하기 위한 구분입니다. 당사자 사이의 균분·안분과는 별도로 계산합니다.</p>
+              {c.claimSplit !== '균분' && expandedFeeClaims.map(claim => {
+                const key = expansionClaimKey(claim);
+                return <Field key={claim} numeric label={`${claim} 확장 반영 공통보수 안분 소가 (원)`}
+                  value={c.expansionAllocationValues?.[key] || ''}
+                  change={value => update({ expansionAllocationValues: { ...c.expansionAllocationValues, [key]: value } })} />;
+              })}
               {c.ruleId && <button type="button" className={button} onClick={() => update({ ruleId: undefined })}>기존 전액 부담 관계 해제</button>}
               {(['본소', '반소'] as const).map(claim => {
                 const key = claim === '본소' ? 'mainRuleId' : 'counterRuleId';
                 const candidates = candidateRules.filter(r => r.claim === claim || r.claim === '본소와 반소');
-                if (claim === '반소' && directionalAppeal) return null;
-                if (candidates.length <= 1 && !c[key]) return null;
+                if (claim === '반소' && directionalAppeal && !expansionCounterOrder) return null;
+                if (candidates.length <= 1 && !c[key] && !(claim === '반소' && expansionCounterOrder)) return null;
                 return (
                   <label key={claim} className="block text-sm font-medium text-slate-800">
                     {claim} 부분의 부담 관계
                     <select className={input} value={c[key] || ''} onChange={e => update({ [key]: e.target.value || undefined, ruleId: undefined })}>
-                      <option value="">해당 청구의 상대방별로 자동 적용</option>
+                      <option value="">{claim === '반소' && expansionCounterOrder ? '확장된 반소 전체에 적용할 관계 선택' : '해당 청구의 상대방별로 자동 적용'}</option>
                       {candidates.map(r => <option key={r.id} value={r.id}>관계 {s!.rules.indexOf(r) + 1}만 적용 · {r.right.concat(r.left).map(id => label(parties.find(p => p.id === id)!)).join(', ')}</option>)}
                     </select>
                   </label>
@@ -378,15 +394,17 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
         </div>
       )}
 
-      {showAppealScope && (!appealDelivery || showAllocation) && (
+      {showAppealScope && (!appealDelivery || showAllocation) &&
+        (c.kind !== '변호사보수' || showSavedFeeAppealScope || showAppealAllocation) && (
         <div className="space-y-2 rounded-md border border-blue-200 bg-blue-50/40 p-3">
-          {showExpense && !appealDelivery && (c.kind === '인지대' ? <p className="text-sm font-semibold text-slate-800">
+          {showExpense && !appealDelivery && c.kind !== '변호사보수' && (c.kind === '인지대' ? <p className="text-sm font-semibold text-slate-800">
             {costAppealPart === '공통' ? '기존 반소 불복분 공통 인지대' : '반소 ' + costAppealPart + ' 불복분 인지대'}
           </p> : appealScopeInput)}
-          {showAllocation && directionalAppeal && costAppealPart === '공통' && <Pick label="반소 공통비용의 불복 부분별 배분 기준"
+          {showSavedFeeAppealScope && <p className="text-sm font-medium text-slate-800">기존 대리 범위: 반소 {costAppealPart} 불복분</p>}
+          {showAppealAllocation && <Pick label="반소 공통비용의 불복 부분별 배분 기준"
             value={c.appealSplit || ''} options={['소가 비율', '균분']}
             change={value => update({ appealSplit: (value || undefined) as ClaimSplit | undefined })} />}
-          <p className="text-xs text-slate-600">반소 원고·피고 불복 부분에 다른 부담 주문을 적용할 때 사용합니다.{c.kind === '변호사보수' && ' 변호사보수의 한도도 선택한 대리 범위의 소가로 계산합니다.'}</p>
+          {(c.kind !== '변호사보수' || showAppealAllocation) && <p className="text-xs text-slate-600">반소 원고·피고 불복 부분에 다른 부담 주문을 적용할 때 사용합니다.</p>}
           {showExpense && !appealDelivery && c.kind !== '인지대' && (c.appealPart || c.appealSplit) && <button className={button} type="button"
             onClick={() => update({ appealPart: undefined, appealSplit: undefined })}>불복 부분별 비용 설정 해제</button>}
         </div>
@@ -396,6 +414,12 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
         <div className="space-y-2 rounded-lg border border-blue-200 bg-blue-50/40 p-3">
           <p className="text-sm font-semibold text-blue-950">소가 기준 보수 한도 계산</p>
           <p className="text-xs leading-relaxed text-slate-600">변호사보수의 소송비용 산입에 관한 규칙 별표 기준</p>
+          {expandedFeeClaims.map(claim => {
+            const key = expansionClaimKey(claim);
+            return <Field key={claim} numeric label={`${claim} 확장 반영 보수 산정 소가 (원)`}
+              value={c.expansionFeeValues?.[key] || ''}
+              change={value => update({ expansionFeeValues: { ...c.expansionFeeValues, [key]: value } })} />;
+          })}
           {feeBasis !== null && feeLimit !== null ? (
             <div className="space-y-2 text-sm text-slate-800">
               <p className="break-words">
@@ -421,7 +445,7 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
             </div>
           ) : (
             <p className="text-xs leading-relaxed text-slate-600">
-              {!s.counter || c.claim === '본소'
+              {expandedFeeClaims.length ? '확장된 청구의 보수 산정 소가와 대리 범위를 확인하세요.' : !s.counter || c.claim === '본소'
                 ? '해당 심급의 본소 소가를 확인하세요.'
                 : c.claim === '반소'
                   ? '반소 전체 소가를 확인하세요.'
@@ -433,8 +457,8 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
       )}
 
       {showAllocation && s && !totalStamp && !(separateClaims && costClaim === '공통') &&
-        !(directionalAppeal && !c.stampEntry && (costClaim === '반소' || costClaim === '공통')) &&
-        (candidateRules.length > 1 || c.ruleId) && (
+        !(directionalAppeal && !expansionCounterOrder && !c.stampEntry && (costClaim === '반소' || costClaim === '공통')) &&
+        (candidateRules.length > 1 || c.ruleId || expansionCounterOrder || expansionStamp && candidateRules.length > 0) && (
         <label className="block text-sm font-medium text-slate-800">
           비용의 부담 관계 적용
           <select
@@ -442,7 +466,7 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
             value={(costClaim === '본소' ? c.mainRuleId : costClaim === '반소' ? c.counterRuleId : undefined) || c.ruleId || ''}
             onChange={(e) => update({ ruleId: e.target.value, ...(c.stampEntry ? { mainRuleId: undefined, counterRuleId: undefined } : {}) })}
           >
-            <option value="">해당 상대방별로 자동 적용</option>
+            <option value="">{expansionCounterOrder ? '확장된 반소 전체에 적용할 관계 선택' : '해당 상대방별로 자동 적용'}</option>
             {candidateRules.map((r) => (
               <option key={r.id} value={r.id}>
                 관계 {s.rules.indexOf(r) + 1}만 적용 ·{' '}

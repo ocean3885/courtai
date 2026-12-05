@@ -2,6 +2,7 @@
 
 import { CostEditor } from './CostEditor';
 import { stageLevel, type Cost, type Party, type Stage } from './caseInput';
+import { stampCostLabel } from './stampCosts';
 
 type Props = {
   stages: Stage[];
@@ -24,7 +25,7 @@ export function CostAllocationSection({ stages, parties, applicationCosts, label
     {groups.map(group => <div key={group.stage?.id || 'application'} className="mt-4 space-y-2">
       <h3 className="text-sm font-bold text-slate-800">{group.title}</h3>
       {group.costs.map((cost, i) => <details key={cost.id} className="rounded-lg border border-slate-200 p-3">
-        <summary className="cursor-pointer text-sm font-medium text-slate-700">비용 {i + 1} · {cost.title || cost.kind} · {cost.paid ? Number(cost.paid).toLocaleString('ko-KR') + '원' : '금액 미입력'}</summary>
+        <summary className="cursor-pointer text-sm font-medium text-slate-700">비용 {i + 1} · {cost.stampEntry === 'expansion' && group.stage ? stampCostLabel(cost, group.stage) : cost.title || cost.kind} · {cost.paid ? Number(cost.paid).toLocaleString('ko-KR') + '원' : '금액 미입력'}</summary>
         <div className="mt-3 space-y-2">
           <CostEditor section="allocation" cost={cost} stage={group.stage} parties={parties} stages={stages} label={label}
             update={patch => onUpdateCost(group.stage?.id, cost.id, patch)} />

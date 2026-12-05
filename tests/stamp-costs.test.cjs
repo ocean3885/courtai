@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const load = require('./load-ts.cjs')();
 const { calculateLitigationCosts } = load('src/app/litigation-costs/litigationCalculation.ts');
 const { money } = load('src/app/litigation-costs/costReview.ts');
-const { bindStampScope, splitStampCost, stampScopes, stampScopeIssue } = load('src/app/litigation-costs/stampCosts.ts');
+const { bindStampScope, splitStampCost, stampScopes, stampScopeIssue, stampFeeEstimate } = load('src/app/litigation-costs/stampCosts.ts');
 const { validateLitigationCostCaseData } = load('src/lib/litigation-cost-validation.ts');
 
 const parties = ['a', 'a2', 'b', 'b2'].map((id, i) => ({ id, name: id, group: i < 2 ? '신청인' : '피신청인' }));
@@ -23,6 +23,21 @@ const snapshot = r => ({
   owners: [...r.main.ownerTotals].map(([id, amount]) => [id, money(amount)]).sort(),
   pairs: r.settlements.map(row => [row.a.id, row.b.id, money(row.forward), money(row.reverse),
     money(row.applicationAmount), money(row.payable), row.missing]),
+});
+
+test('서면 인지액 참고값은 소가 구간, 심급 배율, 최저액과 절사를 적용한다', () => {
+  assert.equal(stampFeeEstimate(9_999_999n, '1심').amount, 49_900n);
+  assert.equal(stampFeeEstimate(10_000_000n, '1심').amount, 50_000n);
+  assert.equal(stampFeeEstimate(100_000_000n, '1심').amount, 455_000n);
+  assert.equal(stampFeeEstimate(1_000_000_000n, '1심').amount, 4_055_000n);
+  assert.equal(stampFeeEstimate(15_000_000n, '항소심').amount, 108_700n);
+  assert.equal(stampFeeEstimate(15_000_000n, '항소심').electronicAmount, 97_800n);
+  assert.equal(stampFeeEstimate(15_000_000n, '상고심').amount, 145_000n);
+  assert.equal(stampFeeEstimate(150_000n, '항소심').amount, 1_100n);
+  const minimum = stampFeeEstimate(100_000n, '항소심');
+  assert.equal(minimum.amount, 1_000n);
+  assert.equal(minimum.electronicAmount, 900n);
+  assert.equal(minimum.adjustment, '최저액 적용');
 });
 
 test('다수 당사자 공동 인지대의 기존 측별 안분·전체 상대방 배분을 기준 결과로 고정', () => {

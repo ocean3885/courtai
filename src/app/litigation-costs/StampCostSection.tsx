@@ -6,6 +6,7 @@ import { bindStampScope, splitStampCost, stampScopeIssue, stampScopes, type Stam
 import { createStageCost } from './caseCommands';
 import { CostEditor } from './CostEditor';
 import { AppealStampSection } from './AppealStampSection';
+import { StampFeeReference } from './StampFeeReference';
 import { Field, button } from './formControls';
 const uid = () => crypto.randomUUID();
 function LegacyStampSplit({ cost, scopes, replaceCost }: {
@@ -16,11 +17,11 @@ function LegacyStampSplit({ cost, scopes, replaceCost }: {
   const owners = costOwnerIds(cost);
   const eligible = scopes.filter(scope => owners.length && owners.every(id => scope.ownerIds.includes(id)));
   if (eligible.length < 2) return <p className="text-xs text-slate-600">
-    기존 납부내역과 공동지출 설정을 유지합니다. 청구별 귀속 당사자가 다르면 실제 납부내역을 확인해 별도로 입력하세요.
+    청구별 귀속 당사자가 다르면 실제 납부내역에 따라 별도로 입력하세요.
   </p>;
   return <details className="rounded-md border border-slate-200 p-3">
     <summary className="cursor-pointer text-sm font-medium text-blue-700">청구별 금액 나누기</summary>
-    <p className="mt-2 text-xs text-slate-600">납부액·환급액·인정액 합계를 유지하며 나눕니다. 기존 공동지출 당사자와 균분·안분 설정은 유지됩니다. 청구별 금액에 따라 적용 주문과 상환액은 달라질 수 있습니다.</p>
+    <p className="mt-2 text-xs text-slate-600">항목별 합계는 기존 금액과 같아야 합니다. 청구별 금액에 따라 상환액은 달라질 수 있습니다.</p>
     {eligible.map(scope => {
       const current = amounts[scope.key] || { paid: '', refund: '0', recognized: '' };
       const change = (key: keyof typeof current, value: string) => {
@@ -46,8 +47,10 @@ function LegacyStampSplit({ cost, scopes, replaceCost }: {
     }}>합계 확인 후 나누기</button>
   </details>;
 }
-type Props = { stage: Stage; stages: Stage[]; parties: Party[]; side: PartySide; label: (party: Party) => string; onCostsChange: (costs: Cost[]) => void; section?: 'expense' | 'all' };
-export function StampCostSection({ stage: s, stages, parties, side, label, onCostsChange, section = 'all' }: Props) {
+type Props = { stage: Stage; stages: Stage[]; parties: Party[]; side: PartySide; label: (party: Party) => string;
+  onCostsChange: (costs: Cost[]) => void; onExpansionCreditChange: (id: string, credit: string) => void; section?: 'expense' | 'all' };
+export function StampCostSection({ stage: s, stages, parties, side, label, onCostsChange, onExpansionCreditChange, section = 'all' }: Props) {
+  const level = stageLevel(s, stages.findIndex(stage => stage.id === s.id));
   const scopes = stampScopes(s, parties, side);
   const costs = s.costs.filter(c => c.kind === '인지대' && isApplicantCost(c, parties) === (side === '신청인측'));
   const matches = (cost: Cost, scope: StampScope) => {
@@ -82,20 +85,23 @@ export function StampCostSection({ stage: s, stages, parties, side, label, onCos
         </>}
       </div>;
   const legacy = costs.filter(cost => !scopes.some(scope => matches(cost, scope)));
-  if (stageLevel(s, 0) === '항소심') return <AppealStampSection stage={s} stages={stages} parties={parties} side={side}
-    label={label} onCostsChange={onCostsChange} costs={costs} section={section}
-    legacy={costs.filter(cost => cost.stampEntry !== 'appeal-total').map(legacyEditor)} />;
+  if (level === '항소심') return <AppealStampSection stage={s} stages={stages} parties={parties} side={side}
+    label={label} onCostsChange={onCostsChange} onExpansionCreditChange={onExpansionCreditChange} costs={costs} section={section}
+    legacy={costs.filter(cost => cost.stampEntry !== 'appeal-total' && cost.stampEntry !== 'expansion').map(legacyEditor)} />;
   return <section aria-label={side + ' 인지대'} className="space-y-3 border-t border-slate-200 pt-3">
-    {scopes.map(scope => <div key={scope.key} className="space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 className="text-sm font-bold text-slate-900">{scope.label}</h4>
-        <button type="button" className={button} onClick={() => onCostsChange([...s.costs, createStageCost(s, parties, side === '신청인측' ? 'applicant' : 'opponent', '인지대', uid(), scope)])}>+ {scope.label}</button>
-      </div>
-      {scope.ownerIds.length === 1 && <p className="text-xs text-slate-600">납부대상 · {label(parties.find(p => p.id === scope.ownerIds[0])!)}</p>}
-      {scope.ownerIds.length > 1 && <p className="text-xs text-slate-600">개별 납부는 해당 당사자를, 공동지출은 귀속 당사자들과 균분·안분 기준을 선택하세요.</p>}
-      {costs.filter(cost => matches(cost, scope)).map(editor)}
-    </div>)}
-    {!scopes.length && <p className="text-xs text-slate-600">인지대를 입력하려면 본소·반소 항소범위에서 해당 측 항소인을 먼저 선택하세요.</p>}
+    {scopes.map(scope => {
+      const scopeCosts = costs.filter(cost => matches(cost, scope));
+      return <div key={scope.key} className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h4 className="text-sm font-bold text-slate-900">{scope.label}</h4>
+          <button type="button" className={button} onClick={() => onCostsChange([...s.costs, createStageCost(s, parties, side === '신청인측' ? 'applicant' : 'opponent', '인지대', uid(), scope)])}>+ {scope.label}</button>
+        </div>
+        {!scopeCosts.length && scope.ownerIds.length === 1 && <p className="text-xs text-slate-600">납부대상 · {label(parties.find(p => p.id === scope.ownerIds[0])!)}</p>}
+        <StampFeeReference stage={s} level={level} scopes={[scope]} />
+        {scopeCosts.map(editor)}
+      </div>;
+    })}
+    {!scopes.length && <p className="text-xs text-slate-600">인지대를 입력하려면 이 심급에 참여할 해당 측 당사자를 먼저 지정하세요.</p>}
     {legacy.length > 0 && <div className="space-y-3">
       <h4 className="text-sm font-bold text-slate-800">기존 인지대 · 확인 필요한 내역</h4>
       {legacy.map(legacyEditor)}

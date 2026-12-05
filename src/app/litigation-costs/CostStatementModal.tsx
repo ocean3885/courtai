@@ -222,7 +222,7 @@ export function CostStatementModal({
                   const printedLevel = { '1심': '제1심', '항소심': '제2심', '상고심': '제3심' }[sLevel];
                   return (
                     <span key={s.id} className="mr-3">
-                      {printedLevel} 소가 : {combined === null ? '입력 확인 필요' : `${formatWon(combined)}원`}
+                      {printedLevel} {s.claimExpansions?.length ? '항소 입력 소가' : '소가'} : {combined === null ? '입력 확인 필요' : `${formatWon(combined)}원`}
                       {s.counter && (
                         <span className="text-xs text-slate-600">
                           {' '}(본소 {soga === null ? '미입력' : formatWon(soga)} / 반소 {counterSoga === null ? '미입력' : formatWon(counterSoga)}
@@ -237,6 +237,9 @@ export function CostStatementModal({
                         {' '}[반소 원고 불복분 {formatAppealWon(s.appealValues.counter.plaintiff.amount, !!s.appealValues.counter.plaintiff.partyIds.length)}
                         {' '}+ 반소 피고 불복분 {formatAppealWon(s.appealValues.counter.defendant.amount, !!s.appealValues.counter.defendant.partyIds.length)}]
                       </span>}
+                      {s.claimExpansions?.map(expansion => <span key={expansion.id} className="text-xs text-slate-600">
+                        {' '}[{expansion.claim} 청구확장 {formatAppealWon(expansion.before, true)} → {formatAppealWon(expansion.after, true)}]
+                      </span>)}
                       {idx < stages.length - 1 && ', '}
                     </span>
                   );

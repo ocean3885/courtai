@@ -2,6 +2,7 @@ import { costOwnerIds, stageLevel, type ApplicationPolicy, type Cost, type Party
 import { add, burden, calculateSteps, expenseNet, fraction, nothing, product, resolveRuleRoutes, type Amount, type CalculationStep, type ReviewedExpense } from './costReview';
 import { orderIssues } from './burdenOrders';
 import { calculationSupportIssues } from './calculationSupport';
+import { isExpansionStampOrder } from './claimExpansions';
 
 const natural = (value: string | undefined, label: string) => {
   if (!value || !/^\d{1,16}$/.test(value)) throw Error(label + '을 확인하세요.');
@@ -54,9 +55,9 @@ export function reviewAutomaticApplicationCosts(costs: Cost[], parties: Party[],
         // order for each relationship, including orders limited to appeal costs.
         for (let index = stages.length - 1; index >= 0; index--) {
           const stage = stages[index];
-          const rules = stage.rules.filter(r =>
+          const rules = stage.rules.filter(r => !isExpansionStampOrder(stage, r) && (
             (r.left.includes(owner) && r.right.includes(debtor)) ||
-            (r.right.includes(owner) && r.left.includes(debtor)));
+            (r.right.includes(owner) && r.left.includes(debtor))));
           if (!rules.length) continue;
           for (const rule of rules) {
             const issues = orderIssues(stage, rule, parties);

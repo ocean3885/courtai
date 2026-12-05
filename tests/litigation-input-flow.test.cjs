@@ -80,6 +80,36 @@ test('주문이 없어도 비용 발생 범위를 입력하고 배분·부담률
   assert(!text(allocation).includes('비용 발생 범위'));
 });
 
+test('변호사보수는 대리 범위만 선택하고 기존 불복분과 별도 부담 주문 설정은 유지한다', () => {
+  const data = fixture(), s = data.stages[0];
+  s.level = '항소심'; s.counter = '반소';
+  s.appealValues = { counter: {
+    plaintiff: { partyIds: ['b'], amount: '3000000' }, defendant: { partyIds: ['a'], amount: '2000000' },
+  } };
+  const c = { ...s.costs[0], kind: '변호사보수', claim: '반소' };
+  const render = section => expand(CostEditor({ section, cost: c, stage: s, parties: data.parties, stages: [s],
+    label: p => p.id, update: patch => Object.assign(c, patch) }));
+  const select = (root, label) => nodes(root, n => n.type === 'select' && n.props['aria-label'] === label)[0];
+
+  let expense = render('expense');
+  assert.equal(select(expense, '보수 대리 범위').props.value, '반소');
+  assert.equal(select(expense, '반소 비용 적용 불복 부분'), undefined);
+  assert.match(text(expense), /적용 소가 5,000,000원/);
+
+  c.appealPart = '원고';
+  expense = render('expense');
+  assert.equal(select(expense, '반소 비용 적용 불복 부분'), undefined);
+  assert.match(text(expense), /기존 대리 범위: 반소 원고 불복분/);
+  assert.match(text(expense), /적용 소가 3,000,000원/);
+  nodes(expense, n => n.type === 'button' && text(n) === '불복 부분별 비용 설정 해제')[0].props.onClick();
+  assert.equal(c.appealPart, undefined);
+  assert.match(text(render('expense')), /적용 소가 5,000,000원/);
+
+  s.rules = [{ ...suggestedOrder(s, data.parties, 0, 'r1'), claim: '반소', appealPart: '원고' }];
+  assert.equal(select(render('expense'), '반소 공통비용의 불복 부분별 배분 기준'), undefined);
+  assert.ok(select(render('allocation'), '반소 공통비용의 불복 부분별 배분 기준'));
+});
+
 test('항소심 양측 송달료는 범위 선택을 기본 접고 금액과 귀속자 입력은 유지한다', () => {
   const data = fixture(), s = data.stages[0];
   s.level = '항소심'; s.counter = '반소'; s.counterValue = '500000';

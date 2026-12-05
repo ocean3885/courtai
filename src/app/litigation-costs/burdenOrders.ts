@@ -1,6 +1,7 @@
 import { isApplicantSideParty, stageLevel, type AppealRole, type Party, type Rule, type Stage } from './caseInput';
 import { resolveRuleRoutes } from './costReview';
 import { appealPortionValue } from './appealValues';
+import { isExpansionStampOrder } from './claimExpansions';
 
 export function suggestedOrder(stage: Stage, parties: Party[], index: number, id: string): Rule {
   const people = parties.filter(p => stage.members[p.id]);
@@ -41,6 +42,8 @@ export function percentageFraction(value: string): Pick<Rule, 'n' | 'd'> | null 
 export function conflictingOrderPairs(stage: Stage, rule: Rule): string[] {
   const overlaps = (other: Rule) => !(
     rule.mode === '원문만 기록' || other.mode === '원문만 기록' ||
+    (rule.scope !== '선택 비용' && isExpansionStampOrder(stage, other)) ||
+    (other.scope !== '선택 비용' && isExpansionStampOrder(stage, rule)) ||
     (rule.scope === '선택 비용' && other.scope === '선택 비용' && (
       !rule.targetStageIds?.some(id => other.targetStageIds?.includes(id)) ||
       (rule.targetCostIds && other.targetCostIds && !rule.targetCostIds.some(id => other.targetCostIds?.includes(id)))
