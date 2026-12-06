@@ -1,5 +1,5 @@
 import { costOwnerIds, isApplicantCost, isApplicantSideParty, stageLevel, type AppealRole, type ClaimExpansion, type Cost, type CostClaim, type Level, type Party, type PartySide, type Stage } from './caseInput';
-import { appealPortionValue } from './appealValues';
+import { appealPortionValue, reviewScopeValues, reviewTerms } from './appealValues';
 import { expansionAmount, expansionIncrease, expansionParties } from './claimExpansions';
 
 export type StampScope = {
@@ -8,8 +8,10 @@ export type StampScope = {
   appealPart?: AppealRole;
   ownerIds: string[];
   label: string;
-  source: 'claim' | 'appeal';
+  source: 'claim' | 'appeal' | 'cassation';
 };
+
+export const isTotalStamp = (cost: Pick<Cost, 'stampEntry'>) => cost.stampEntry === 'appeal-total' || cost.stampEntry === 'cassation-total';
 
 // 민사소송 등 인지법 제2조~제4조 및 제16조 기준(동일 목적 반소 차액 제외).
 export function stampFeeEstimate(value: bigint, level: Level) {
@@ -23,28 +25,33 @@ export function stampFeeEstimate(value: bigint, level: Level) {
   const rounded = scaled / (100n * scale) * 100n;
   const amount = rounded < 1_000n ? 1_000n : rounded;
   const adjustment = rounded < 1_000n ? '최저액 적용' : scaled !== amount * scale ? '100원 미만 버림' : '';
-  const discounted = amount * 9n / 10n;
+  return { amount, ...electronicStampEstimate(amount), rate, addition, multiplier, adjustment };
+}
+
+function electronicStampEstimate(paper: bigint) {
+  const discounted = paper * 9n / 10n;
   const electronicAmount = discounted / 100n * 100n;
-  const electronicTruncated = electronicAmount !== discounted;
-  return { amount, electronicAmount, electronicTruncated, rate, addition, multiplier, adjustment };
+  return { electronicAmount, electronicTruncated: electronicAmount !== discounted };
 }
 
 export function expansionStampEstimate(expansion: ClaimExpansion) {
-  if (expansionIncrease(expansion) === null) return null;
-  const afterFee = stampFeeEstimate(BigInt(expansion.after), '항소심').amount;
-  const credit = expansionAmount(expansion.stampCredit);
-  if (credit === null || credit > afterFee) return { afterFee, credit, paper: null, electronic: null };
-  const paper = afterFee - credit;
-  return { afterFee, credit, paper, electronic: paper * 9n / 1_000n * 100n };
+  const beforeValue = expansionAmount(expansion.before), afterValue = expansionAmount(expansion.after);
+  if (beforeValue === null || afterValue === null || afterValue <= beforeValue) return null;
+  const beforeFee = beforeValue === 0n ? null : stampFeeEstimate(beforeValue, '항소심');
+  const afterFee = stampFeeEstimate(afterValue, '항소심');
+  const paper = afterFee.amount - (beforeFee?.amount ?? 0n);
+  return { beforeValue, afterValue, beforeFee, afterFee, paper, ...electronicStampEstimate(paper) };
 }
 
 export function stampCostLabel(cost: Pick<Cost, 'title' | 'claim' | 'appealPart' | 'stampEntry'>, stage: Stage, claim: CostClaim | undefined = cost.claim,
   appealPart: Cost['appealPart'] = cost.appealPart): string {
   if (cost.title) return cost.title;
   if (cost.stampEntry === 'appeal-total') return '항소심 인지대';
+  if (cost.stampEntry === 'cassation-total') return '상고심 인지대';
   if (cost.stampEntry === 'expansion') return `${claim || ''} 청구확장 인지대`;
   if (claim === '공통') return '본소·반소 공통 인지대';
-  const appeal = stageLevel(stage, 0) === '항소심' ? '항소 ' : '';
+  const level = stageLevel(stage, 0);
+  const appeal = level === '1심' ? '' : `${reviewTerms(stage).action} `;
   const prefix = stage.counter && claim ? claim + ' ' : '';
   return `${prefix}${appeal}인지대${claim === '반소' && appealPart && appealPart !== '공통' ? ' · ' + appealPart + ' 불복분' : ''}`;
 }
@@ -53,14 +60,16 @@ export function stampScopes(stage: Stage, parties: Party[], side: PartySide): St
   const people = parties.filter(p => stage.members[p.id] && isApplicantSideParty(p) === (side === '신청인측'));
   const ids = people.map(p => p.id);
   if (!ids.length) return [];
-  if (stage.appealValues) {
+  const reviewValues = reviewScopeValues(stage);
+  if (reviewValues) {
+    const source = stage.level === '상고심' ? 'cassation' : 'appeal';
     const result: StampScope[] = [];
     for (const claim of ['본소', '반소'] as const) {
-      const values = claim === '본소' ? stage.appealValues.main : stage.counter ? stage.appealValues.counter : undefined;
+      const values = claim === '본소' ? reviewValues.main : stage.counter ? reviewValues.counter : undefined;
       if (!values) continue;
       if (claim === '본소') {
         const ownerIds = ids.filter(id => [...values.plaintiff.partyIds, ...values.defendant.partyIds].includes(id));
-        if (ownerIds.length) result.push({ key: claim, claim, ownerIds, source: 'appeal',
+        if (ownerIds.length) result.push({ key: claim, claim, ownerIds, source,
           label: stampCostLabel({ title: '' }, stage, claim) });
         continue;
       }
@@ -69,7 +78,7 @@ export function stampScopes(stage: Stage, parties: Party[], side: PartySide): St
         const ownerIds = ids.filter(id => part.partyIds.includes(id));
         if (!ownerIds.length) continue;
         const appealPart = role;
-        result.push({ key: claim + ':' + role, claim, appealPart, ownerIds, source: 'appeal',
+        result.push({ key: claim + ':' + role, claim, appealPart, ownerIds, source,
           label: stampCostLabel({ title: '' }, stage, claim, appealPart) });
       }
     }
@@ -92,11 +101,12 @@ export function totalStampOwnerIds(stage: Stage, parties: Party[], side: PartySi
 }
 
 export function stampScopeValue(scope: StampScope, stage: Stage): bigint | null {
-  if (!stage.appealValues) {
+  const reviewValues = reviewScopeValues(stage);
+  if (!reviewValues) {
     const value = scope.claim === '본소' ? stage.value : stage.counterValue;
     return /^\d{1,16}$/.test(value) ? BigInt(value) : null;
   }
-  const claim = scope.claim === '본소' ? stage.appealValues.main : stage.appealValues.counter;
+  const claim = scope.claim === '본소' ? reviewValues.main : reviewValues.counter;
   if (!claim) return null;
   const roles = (['원고', '피고'] as const).filter(role =>
     (!scope.appealPart || scope.appealPart === role) &&
@@ -122,34 +132,39 @@ export function stampScopeIssue(cost: Cost, stage: Stage, parties?: Party[]): st
     if (expansionIncrease(expansion) === null) return '청구확장 인지대에 연결된 변경 전·후 청구액을 확인하세요.';
     return '';
   }
-  if (cost.stampEntry === 'appeal-total') {
-    if (stageLevel(stage, 0) !== '항소심') return '합계 인지대는 항소심에만 적용하세요.';
-    if (stage.appealValues && parties) {
+  const { level, action } = reviewTerms(stage);
+  if (isTotalStamp(cost)) {
+    const expectedLevel = cost.stampEntry === 'cassation-total' ? '상고심' : '항소심';
+    if (stageLevel(stage, 0) !== expectedLevel) return `합계 인지대는 ${expectedLevel}에만 적용하세요.`;
+    if (cost.stampEntry === 'cassation-total' && !stage.cassationValues) return '합계 인지대를 적용할 상고범위를 확인하세요.';
+    if (reviewScopeValues(stage) && parties) {
       const expected = totalStampOwnerIds(stage, parties, isApplicantCost(cost, parties) ? '신청인측' : '피신청인측');
       const owners = costOwnerIds(cost);
       if (!expected.length || expected.length !== owners.length || owners.some(id => !expected.includes(id)))
-        return '항소범위와 인지대 귀속 당사자가 다릅니다. 항소범위에 맞춰 귀속 당사자를 갱신하세요.';
+        return `${action}범위와 인지대 귀속 당사자가 다릅니다. ${action}범위에 맞춰 귀속 당사자를 갱신하세요.`;
     }
     return '';
   }
   if (cost.claim !== '본소' && cost.claim !== '반소') return '인지대의 청구별 입력 구역을 확인하세요.';
   if (cost.claim === '반소' && !stage.counter) return '반소 범위 변경으로 확인이 필요한 인지대입니다. 기존 금액을 확인하세요.';
-  if (cost.stampEntry !== 'appeal') {
+  if (cost.stampEntry !== 'appeal' && cost.stampEntry !== 'cassation') {
     if (stageLevel(stage, 0) === '1심' && stage.mainValueTarget && cost.side &&
       (cost.claim === '본소') !== (cost.side === stage.mainValueTarget))
       return '청구 당사자 범위 변경으로 확인이 필요한 인지대입니다. 기존 금액과 귀속 당사자를 확인하세요.';
     return '';
   }
-  const values = cost.claim === '본소' ? stage.appealValues?.main : stage.appealValues?.counter;
-  if (!values || stageLevel(stage, 0) !== '항소심') return '항소범위 변경으로 확인이 필요한 인지대입니다. 청구별 항소범위를 확인하세요.';
+  const scope = cost.stampEntry === 'cassation' ? stage.cassationValues : stage.appealValues;
+  const values = cost.claim === '본소' ? scope?.main : scope?.counter;
+  if (!values || stageLevel(stage, 0) !== level || (cost.stampEntry === 'cassation') !== (level === '상고심'))
+    return `${action}범위 변경으로 확인이 필요한 인지대입니다. 청구별 ${action}범위를 확인하세요.`;
   if (cost.claim === '반소' && cost.appealPart !== '원고' && cost.appealPart !== '피고')
-    return '항소범위 변경으로 확인이 필요한 인지대입니다. 반소 불복 부분을 확인하세요.';
+    return `${action}범위 변경으로 확인이 필요한 인지대입니다. 반소 불복 부분을 확인하세요.`;
   const ids = cost.claim === '반소'
     ? (cost.appealPart === '원고' ? values.plaintiff : values.defendant).partyIds
     : [...values.plaintiff.partyIds, ...values.defendant.partyIds];
   const owners = costOwnerIds(cost);
   return owners.some(id => !ids.includes(id))
-    ? '항소범위 변경으로 확인이 필요한 인지대입니다. 기존 금액과 귀속 당사자를 확인하세요.' : '';
+    ? `${action}범위 변경으로 확인이 필요한 인지대입니다. 기존 금액과 귀속 당사자를 확인하세요.` : '';
 }
 
 export type StampSplitEntry = { id: string; scope: StampScope; paid: string; refund: string; recognized?: string };

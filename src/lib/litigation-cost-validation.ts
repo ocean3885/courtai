@@ -54,13 +54,13 @@ function validCost(v: unknown): boolean {
     ['claimSplit', 'appealSplit'].every(key => optional(v[key], oneOf('소가 비율', '균분'))) &&
     optional(v.opponentMethod, oneOf('균분', '안분')) &&
     optional(v.ownerWeights, v => dictionary(v, amount)) &&
-    optional(v.stampEntry, oneOf('claim', 'appeal', 'appeal-total', 'expansion')) &&
+    optional(v.stampEntry, oneOf('claim', 'appeal', 'appeal-total', 'cassation', 'cassation-total', 'expansion')) &&
     (v.stampEntry === undefined || (v.kind === '인지대' &&
-      (v.stampEntry === 'appeal-total' ? v.claim === '공통' : oneOf('본소', '반소')(v.claim)))) &&
+      (v.stampEntry === 'appeal-total' || v.stampEntry === 'cassation-total' ? v.claim === '공통' : oneOf('본소', '반소')(v.claim)))) &&
     optional(v.stampAllocation, v => record(v) &&
       optional(v.amounts, v => record(v) && amount(v.main) && amount(v.counter)) &&
       optional(v.partyValues, v => record(v) && ['main', 'counter'].every(key => optional(v[key], v => dictionary(v, amount))))) &&
-    (v.stampAllocation === undefined || v.stampEntry === 'appeal-total') &&
+    (v.stampAllocation === undefined || v.stampEntry === 'appeal-total' || v.stampEntry === 'cassation-total') &&
     (v.stampEntry === 'expansion' ? id(v.expansionId) && !v.shared && v.appealPart === undefined &&
       v.appealSplit === undefined && v.claimSplit === undefined && v.application === undefined : v.expansionId === undefined) &&
     ['expansionFeeValues', 'expansionAllocationValues'].every(key => optional(v[key], values =>
@@ -97,7 +97,8 @@ function validStage(v: unknown): boolean {
     !optional(v.claimRelations, rows => v.level === '1심' &&
       list(rows, row => record(row) && id(row.id) && (row.plaintiffId === '' || id(row.plaintiffId)) &&
         ids(row.defendantIds) && amount(row.amount)) && unique(rows as unknown[])) ||
-    !optional(v.costs, v => list(v, validCost) && unique(v as unknown[])) ||
+    !optional(v.costs, rows => list(rows, row => validCost(row) && record(row) &&
+      (row.stampEntry !== 'cassation' && row.stampEntry !== 'cassation-total' || v.level === '상고심')) && unique(rows as unknown[])) ||
     !optional(v.rules, v => list(v, validRule) && unique(v as unknown[])) ||
     !optional(v.omittedRules, v => list(v, validRule) && unique(v as unknown[])) ||
     !optional(v.orderInput, oneOf('pending', 'entered', 'inherit')) ||
@@ -105,10 +106,14 @@ function validStage(v: unknown): boolean {
     !optional(v.partialCounter, v => record(v) && ids(v.counterPlaintiffIds) && ids(v.counterDefendantIds)) ||
     !optional(v.claimExpansions, rows => v.level === '항소심' &&
       list(rows, row => record(row) && id(row.id) && (row.claim === '본소' || row.claim === '반소' && Boolean(v.counter)) &&
-        (row.partyId === '' || id(row.partyId)) && amount(row.before) && amount(row.after) && amount(row.stampCredit)) && unique(rows as unknown[])) ||
-    !optional(v.appealManualValues, v => record(v) && amount(v.value) && amount(v.counterValue))) return false;
-  return ['appealValues', 'appealValuesDraft'].every(key => optional(v[key], appeal => record(appeal) && v.level === '항소심' &&
-    validAppealClaim(appeal.main) && (v.counter ? validAppealClaim(appeal.counter) : appeal.counter === undefined)));
+        (row.partyId === '' || id(row.partyId)) && amount(row.before) && amount(row.after) && optional(row.stampCredit, amount)) && unique(rows as unknown[])) ||
+    !optional(v.appealManualValues, v => record(v) && amount(v.value) && amount(v.counterValue)) ||
+    !optional(v.cassationManualValues, values => v.level === '상고심' && record(values) &&
+      amount(values.value) && amount(values.counterValue) && optional(values.roles, roles => dictionary(roles, role => text(role, 100))))) return false;
+  const scope = (value: unknown) => record(value) && validAppealClaim(value.main) &&
+    (v.counter ? validAppealClaim(value.counter) : value.counter === undefined);
+  return ['appealValues', 'appealValuesDraft'].every(key => optional(v[key], values => v.level === '항소심' && scope(values))) &&
+    ['cassationValues', 'cassationValuesDraft'].every(key => optional(v[key], values => v.level === '상고심' && scope(values)));
 }
 
 // An unfinished draft may contain empty values; its object structure must still be safe to load.
@@ -154,11 +159,12 @@ export function validateLitigationCostCaseData(v: unknown): boolean {
       !(stage.claimRelations || []).every(row => known([row.plaintiffId, ...row.defendantIds]) &&
         [row.plaintiffId, ...row.defendantIds].every(id => !id || Object.hasOwn(stage.members || {}, id))) ||
       !Object.values(stage.members || {}).every(member => known([...Object.keys(member.relationValues || {}), ...Object.keys(member.counterRelationValues || {})])) ||
-      ![stage.appealValues?.main, stage.appealValues?.counter, stage.appealValuesDraft?.main, stage.appealValuesDraft?.counter]
+      ![stage.appealValues, stage.appealValuesDraft, stage.cassationValues, stage.cassationValuesDraft]
+        .flatMap(scope => [scope?.main, scope?.counter])
         .every(claim => !claim || known([...claim.plaintiff.partyIds, ...claim.defendant.partyIds])) ||
       (stage.partialCounter && !known([...stage.partialCounter.counterPlaintiffIds, ...stage.partialCounter.counterDefendantIds]))) return false;
   }
-  return (v.applicationCosts as Cost[]).every(cost => cost.stampEntry !== 'expansion' && !cost.expansionFeeValues &&
+  return (v.applicationCosts as Cost[]).every(cost => !['expansion', 'cassation', 'cassation-total'].includes(cost.stampEntry || '') && !cost.expansionFeeValues &&
     !cost.expansionAllocationValues && costReferences(cost)) &&
     new TextEncoder().encode(JSON.stringify(v)).byteLength <= 1_000_000;
 }

@@ -1,6 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
+import { reviewScopeValues } from './appealValues';
 import { isApplicantSideParty, type Party, type Rule, type Stage, stageLevel } from './caseInput';
 import { burden } from './costReview';
 import { canSelectOrderParty, conflictingOrderPairs, orderDescription, orderIssues, orderScopeIssues, patchOrder, percentageFraction, suggestedOrder, summarizeOrders } from './burdenOrders';
@@ -134,7 +135,7 @@ function OrderEditor({ stage, stages, index, rule, parties, label, change }: {
           {!stages.some(s => s.costs.length) && <p className="text-xs text-slate-500">①에서 지출 비용을 먼저 추가하세요.</p>}
         </fieldset>}
       </div>}
-      {level === '항소심' && stage.appealValues?.counter && rule.claim === '반소' && <label className="block space-y-1 text-xs font-semibold text-slate-700">
+      {level !== '1심' && reviewScopeValues(stage)?.counter && rule.claim === '반소' && <label className="block space-y-1 text-xs font-semibold text-slate-700">
         <span>반소 주문 적용 불복 부분</span>
         <select className={input} value={rule.appealPart || ''} onChange={e => change({ appealPart: (e.target.value || undefined) as Rule['appealPart'] })}>
           <option value="">반소 전체</option>

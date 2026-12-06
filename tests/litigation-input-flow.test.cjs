@@ -110,6 +110,29 @@ test('변호사보수는 대리 범위만 선택하고 기존 불복분과 별�
   assert.ok(select(render('allocation'), '반소 공통비용의 불복 부분별 배분 기준'));
 });
 
+test('청구확장 후 변호사보수 한도는 별도 소가 입력 없이 기존 입력값으로 계산한다', () => {
+  const data = fixture(), s = data.stages[0];
+  s.level = '항소심';
+  s.appealValues = { main: {
+    plaintiff: { partyIds: ['a'], amount: '20000000' }, defendant: { partyIds: [], amount: '' },
+  } };
+  s.claimExpansions = [{ id: 'expansion', claim: '본소', partyId: 'a', before: '20000000', after: '70000000' }];
+  const c = { ...s.costs[0], kind: '변호사보수', paid: '9000000' };
+  const render = () => expand(CostEditor({ section: 'expense', cost: c, stage: s, parties: data.parties, stages: [s],
+    label: p => p.id, update: patch => Object.assign(c, patch) }));
+
+  const expense = render();
+  assert.match(text(expense), /적용 소가 70,000,000원.*한도 계산식:.*소송비용 산입액/);
+  assert.doesNotMatch(text(expense), /확장 반영 보수 산정 소가|참고 소가.*적용/);
+  assert.equal(c.expansionFeeValues, undefined);
+
+  delete s.appealValues;
+  s.value = '60000000';
+  assert.match(text(render()), /적용 소가 60,000,000원.*한도 계산식:/, '직접 입력한 항소심 소가에 확장액을 중복 가산하지 않음');
+  s.claimExpansions[0].after = '';
+  assert.doesNotMatch(text(render()), /한도 계산식:/, '미완료 확장 금액으로는 계산하지 않음');
+});
+
 test('항소심 양측 송달료는 범위 선택을 기본 접고 금액과 귀속자 입력은 유지한다', () => {
   const data = fixture(), s = data.stages[0];
   s.level = '항소심'; s.counter = '반소'; s.counterValue = '500000';

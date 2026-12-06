@@ -1,6 +1,6 @@
 import { isApplicantSideParty, stageLevel, type AppealRole, type Party, type Rule, type Stage } from './caseInput';
 import { resolveRuleRoutes } from './costReview';
-import { appealPortionValue } from './appealValues';
+import { appealPortionValue, isUnchallengedCassationClaim, reviewScopeValues, reviewTerms } from './appealValues';
 import { isExpansionStampOrder } from './claimExpansions';
 
 export function suggestedOrder(stage: Stage, parties: Party[], index: number, id: string): Rule {
@@ -81,10 +81,12 @@ export function orderIssues(stage: Stage, rule: Rule, parties: Party[]): string[
   if (rule.mode === '원문만 기록') {
     if (!rule.text?.trim()) issues.push('기록할 부담주문 원문을 입력하세요.');
   }
-  if (rule.appealPart && (stageLevel(stage, 0) !== '항소심' || !stage.counter || rule.claim !== '반소' || !stage.appealValues?.counter))
-    issues.push('반소 불복 부분별 주문은 항소심 반소 불복분 상세 입력과 함께 사용하세요.');
-  if (rule.appealPart && stage.appealValues?.counter && appealPortionValue(stage.appealValues.counter, rule.appealPart) === BigInt(0))
-    issues.push('선택한 반소 불복 부분에 항소인이 없습니다.');
+  const counter = reviewScopeValues(stage)?.counter;
+  const { level, appellant } = reviewTerms(stage);
+  if (rule.appealPart && (stageLevel(stage, 0) !== level || !stage.counter || rule.claim !== '반소' || !counter))
+    issues.push(`반소 불복 부분별 주문은 ${level} 반소 불복분 상세 입력과 함께 사용하세요.`);
+  if (rule.appealPart && counter && appealPortionValue(counter, rule.appealPart) === BigInt(0))
+    issues.push(`선택한 반소 불복 부분에 ${appellant}이 없습니다.`);
   if (rule.mode !== '원문만 기록' && (!rule.left.length || !rule.right.length)) issues.push('주문을 적용할 양측 당사자를 선택하세요.');
   const ids = [...rule.left, ...rule.right];
   if (new Set(ids).size !== ids.length) issues.push('주문 양측에 같은 당사자가 중복되어 있습니다.');
@@ -142,11 +144,13 @@ export function summarizeOrders(stages: Stage[], parties: Party[]) {
       ? ['본소', '반소'] : [undefined];
     for (const owner of owners) {
       for (const claim of claims) {
-        const directionStage = claim === '반소' ? stages.slice(index).find((s, offset) => s.appealValues?.counter &&
+        if (isUnchallengedCassationClaim(stage, claim)) continue;
+        const directionStage = claim === '반소' ? stages.slice(index).find((s, offset) => reviewScopeValues(s)?.counter &&
           s.rules.some(r => (offset === 0 || r.scope === '소송총비용') && r.claim === '반소' && r.appealPart)) : undefined;
-        const parts: (AppealRole | undefined)[] = directionStage?.appealValues?.counter
+        const counter = directionStage && reviewScopeValues(directionStage)?.counter;
+        const parts: (AppealRole | undefined)[] = counter
           ? (['원고', '피고'] as const).filter(role => {
-            const value = appealPortionValue(directionStage.appealValues!.counter, role);
+            const value = appealPortionValue(counter, role);
             return value !== null && value > BigInt(0);
           })
           : [undefined];

@@ -19,7 +19,7 @@ export type ClaimExpansion = {
   partyId: string;
   before: string;
   after: string;
-  stampCredit: string;
+  stampCredit?: string; // Legacy saved reference input; new estimates use the before value.
 };
 export type Party = { id: string; group: Group; side?: PartySide; name: string };
 export type Member = {
@@ -57,9 +57,9 @@ export type Cost = {
   recognized?: string;
   ruleId?: string;
   claim?: CostClaim;
-  stampEntry?: 'claim' | 'appeal' | 'appeal-total' | 'expansion';
+  stampEntry?: 'claim' | 'appeal' | 'appeal-total' | 'cassation' | 'cassation-total' | 'expansion';
   expansionId?: string;
-  expansionFeeValues?: { main?: string; counter?: string };
+  expansionFeeValues?: { main?: string; counter?: string }; // Legacy per-fee overrides.
   expansionAllocationValues?: { main?: string; counter?: string };
   stampAllocation?: {
     amounts?: { main: string; counter: string };
@@ -131,6 +131,9 @@ export type Stage = {
   // Preserve detailed entry while the user edits manual stage values.
   appealValuesDraft?: AppealValues;
   appealManualValues?: { value: string; counterValue: string };
+  cassationValues?: AppealValues;
+  cassationValuesDraft?: AppealValues;
+  cassationManualValues?: { value: string; counterValue: string; roles?: Record<string, string> };
   useIndividualValues?: boolean;
   // Missing on older cases: retain their side-based allocation until edited.
   allocationByClaim?: boolean;

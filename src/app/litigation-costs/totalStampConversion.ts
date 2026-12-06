@@ -38,7 +38,7 @@ export function convertTotalStampCosts(costs: Cost[], stage: Stage, stages: Stag
       recognized += cost.recognized ? BigInt(cost.recognized) : net;
     }
     if (paid.toString().length > 16 || refund.toString().length > 16) return keep;
-    const cost = syncTotalStampOwners({ ...first, claim: '공통', stampEntry: 'appeal-total', stampAllocation: allocation,
+    const cost = syncTotalStampOwners({ ...first, claim: '공통', stampEntry: stage.level === '상고심' ? 'cassation-total' : 'appeal-total', stampAllocation: allocation,
       method: method(first), paid: paid.toString(), refund: refund.toString(), recognized: recognized.toString(),
       appealPart: undefined, appealSplit: undefined, claimSplit: undefined, title: '',
       evidence: [...new Set(costs.map(cost => cost.evidence).filter(Boolean))].join(' / ') }, stage, parties);

@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { costOwnerIds, isApplicantCost, stageLevel, type Cost, type Party, type PartySide, type Stage } from './caseInput';
 import { inferredCostClaim, inferredCostAppealPart } from './costReview';
-import { bindStampScope, splitStampCost, stampScopeIssue, stampScopes, type StampScope } from './stampCosts';
+import { bindStampScope, isTotalStamp, splitStampCost, stampScopeIssue, stampScopes, type StampScope } from './stampCosts';
 import { createStageCost } from './caseCommands';
 import { CostEditor } from './CostEditor';
 import { AppealStampSection } from './AppealStampSection';
@@ -48,8 +48,8 @@ function LegacyStampSplit({ cost, scopes, replaceCost }: {
   </details>;
 }
 type Props = { stage: Stage; stages: Stage[]; parties: Party[]; side: PartySide; label: (party: Party) => string;
-  onCostsChange: (costs: Cost[]) => void; onExpansionCreditChange: (id: string, credit: string) => void; section?: 'expense' | 'all' };
-export function StampCostSection({ stage: s, stages, parties, side, label, onCostsChange, onExpansionCreditChange, section = 'all' }: Props) {
+  onCostsChange: (costs: Cost[]) => void; section?: 'expense' | 'all' };
+export function StampCostSection({ stage: s, stages, parties, side, label, onCostsChange, section = 'all' }: Props) {
   const level = stageLevel(s, stages.findIndex(stage => stage.id === s.id));
   const scopes = stampScopes(s, parties, side);
   const costs = s.costs.filter(c => c.kind === '인지대' && isApplicantCost(c, parties) === (side === '신청인측'));
@@ -85,9 +85,10 @@ export function StampCostSection({ stage: s, stages, parties, side, label, onCos
         </>}
       </div>;
   const legacy = costs.filter(cost => !scopes.some(scope => matches(cost, scope)));
-  if (level === '항소심') return <AppealStampSection stage={s} stages={stages} parties={parties} side={side}
-    label={label} onCostsChange={onCostsChange} onExpansionCreditChange={onExpansionCreditChange} costs={costs} section={section}
-    legacy={costs.filter(cost => cost.stampEntry !== 'appeal-total' && cost.stampEntry !== 'expansion').map(legacyEditor)} />;
+  if (level === '항소심' || level === '상고심' && (s.cassationValues || costs.some(isTotalStamp)))
+    return <AppealStampSection stage={s} stages={stages} parties={parties} side={side}
+    label={label} onCostsChange={onCostsChange} costs={costs} section={section}
+    legacy={costs.filter(cost => !isTotalStamp(cost) && cost.stampEntry !== 'expansion').map(legacyEditor)} />;
   return <section aria-label={side + ' 인지대'} className="space-y-3 border-t border-slate-200 pt-3">
     {scopes.map(scope => {
       const scopeCosts = costs.filter(cost => matches(cost, scope));

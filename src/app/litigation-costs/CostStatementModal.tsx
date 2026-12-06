@@ -7,6 +7,7 @@ import {
   type Stage,
   stageLevel,
 } from './caseInput';
+import { reviewScopeValues } from './appealValues';
 import { money } from './costReview';
 import { isApplicantSideParty } from './caseInput';
 import { calculateLitigationCosts, describeOrder, expenseRemark, type LitigationCalculation } from './litigationCalculation';
@@ -219,6 +220,7 @@ export function CostStatementModal({
               {/* 심급별 소가 */}
               <div className="pt-1">
                 {stageResults.map(({ stage: s, level: sLevel, mainValue: soga, counterValue: counterSoga, value: combined }, idx) => {
+                  const scope = reviewScopeValues(s);
                   const printedLevel = { '1심': '제1심', '항소심': '제2심', '상고심': '제3심' }[sLevel];
                   return (
                     <span key={s.id} className="mr-3">
@@ -229,13 +231,13 @@ export function CostStatementModal({
                           {s.counterFeeMode && ` · ${s.counterFeeMode === '흡수' ? '흡수' : '합산'}`})
                         </span>
                       )}
-                      {s.appealValues && <span className="text-xs text-slate-600">
-                        {' '}[본소 원고 불복분 {formatAppealWon(s.appealValues.main.plaintiff.amount, !!s.appealValues.main.plaintiff.partyIds.length)}
-                        {' '}+ 본소 피고 불복분 {formatAppealWon(s.appealValues.main.defendant.amount, !!s.appealValues.main.defendant.partyIds.length)}]
+                      {scope && <span className="text-xs text-slate-600">
+                        {' '}[본소 원고 불복분 {formatAppealWon(scope.main.plaintiff.amount, !!scope.main.plaintiff.partyIds.length)}
+                        {' '}+ 본소 피고 불복분 {formatAppealWon(scope.main.defendant.amount, !!scope.main.defendant.partyIds.length)}]
                       </span>}
-                      {s.appealValues?.counter && <span className="text-xs text-slate-600">
-                        {' '}[반소 원고 불복분 {formatAppealWon(s.appealValues.counter.plaintiff.amount, !!s.appealValues.counter.plaintiff.partyIds.length)}
-                        {' '}+ 반소 피고 불복분 {formatAppealWon(s.appealValues.counter.defendant.amount, !!s.appealValues.counter.defendant.partyIds.length)}]
+                      {scope?.counter && <span className="text-xs text-slate-600">
+                        {' '}[반소 원고 불복분 {formatAppealWon(scope.counter.plaintiff.amount, !!scope.counter.plaintiff.partyIds.length)}
+                        {' '}+ 반소 피고 불복분 {formatAppealWon(scope.counter.defendant.amount, !!scope.counter.defendant.partyIds.length)}]
                       </span>}
                       {s.claimExpansions?.map(expansion => <span key={expansion.id} className="text-xs text-slate-600">
                         {' '}[{expansion.claim} 청구확장 {formatAppealWon(expansion.before, true)} → {formatAppealWon(expansion.after, true)}]

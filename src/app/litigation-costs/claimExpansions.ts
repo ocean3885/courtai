@@ -17,6 +17,17 @@ export function expansionIncrease(expansion: ClaimExpansion): bigint | null {
   return before !== null && after !== null && after > before ? after - before : null;
 }
 
+export function claimExpansionIncreaseTotal(stage: Stage, claim: ClaimExpansion['claim']): bigint | null {
+  let total = 0n;
+  for (const expansion of stage.claimExpansions || []) {
+    if (expansion.claim !== claim) continue;
+    const increase = expansionIncrease(expansion);
+    if (increase === null) return null;
+    total += increase;
+  }
+  return total;
+}
+
 export function expansionFeeClaims(cost: Cost, stage: Stage): ClaimExpansion['claim'][] {
   return [...new Set((stage.claimExpansions || []).filter(expansion =>
     (!cost.claim || cost.claim === '공통' || cost.claim === expansion.claim) &&

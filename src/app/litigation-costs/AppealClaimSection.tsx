@@ -1,9 +1,9 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
-import { appealAppellantSide, appealClaimValue } from './appealValues';
+import { appealAppellantSide, appealClaimValue, reviewScopeValues, reviewTerms } from './appealValues';
 import { isApplicantSideParty, type AppealAppellantSide, type AppealClaimValues, type Party, type Stage } from './caseInput';
-import { expansionIncrease } from './claimExpansions';
+import { claimExpansionIncreaseTotal } from './claimExpansions';
 import { button, Field } from './formControls';
 
 export const appealClaimFieldGrid = 'grid grid-cols-1 items-start gap-4 md:grid-cols-[repeat(2,minmax(0,24rem))]';
@@ -20,8 +20,12 @@ type Props = {
 
 export function AppealClaimSection({ stage, claimName, parties, label, change, changeCounterNumber, children }: Props) {
   const [pendingSide, setPendingSide] = useState<AppealAppellantSide | null>(null);
-  const claim = stage.appealValues![claimName === '본소' ? 'main' : 'counter']!;
+  const { action, level, appellant } = reviewTerms(stage);
+  const claim = reviewScopeValues(stage)![claimName === '본소' ? 'main' : 'counter']!;
   const selection = appealAppellantSide(claim);
+  const sideLabels = claimName === '반소'
+    ? { 원고: '반소원고', 피고: '반소피고', 양측: '쌍방', 없음: `${action} 없음` }
+    : { 원고: '원고', 피고: '피고', 양측: '쌍방', 없음: `${action} 없음` };
   const people = parties.filter(p => stage.members[p.id]);
   const plaintiffIsApplicant = claimName === '본소'
     ? stage.mainValueTarget === '신청인측' : stage.mainValueTarget === '피신청인측';
@@ -48,16 +52,13 @@ export function AppealClaimSection({ stage, claimName, parties, label, change, c
     else applySelection(side);
   }
   const appealValue = appealClaimValue(claim);
-  const expansions = (stage.claimExpansions || []).filter(expansion => expansion.claim === claimName);
-  const expansionValue = expansions.reduce<bigint | null>((sum, expansion) => {
-    const increase = expansionIncrease(expansion);
-    return sum === null || increase === null ? null : sum + increase;
-  }, 0n);
+  const hasExpansions = stage.claimExpansions?.some(expansion => expansion.claim === claimName);
+  const expansionValue = claimExpansionIncreaseTotal(stage, claimName);
   const total = appealValue === null || expansionValue === null ? null : appealValue + expansionValue;
   const summaryStatus = appealValue === null
-    ? selection === '미선택' ? '항소범위 선택 전' : '항소인·불복금액 입력 필요'
+    ? selection === '미선택' ? `${action}범위 선택 전` : `${appellant}·불복금액 입력 필요`
     : expansionValue === null ? '청구확장의 변경 전·후 청구액 입력 필요'
-    : expansions.length === 0 ? selection === '없음' ? '항소 없음 · 0원' : '선택한 불복금액으로 자동 계산'
+    : !hasExpansions ? selection === '없음' ? `${action} 없음 · 0원` : '선택한 불복금액으로 자동 계산'
     : null;
 
   return <fieldset className="min-w-0 space-y-4 rounded-xl border border-slate-200 bg-white p-3.5 sm:p-4" data-claim={claimName}>
@@ -71,24 +72,24 @@ export function AppealClaimSection({ stage, claimName, parties, label, change, c
       <Field label="반소 사건번호" value={stage.counterNumber || ''} change={changeCounterNumber} />
     </div>}
     <fieldset>
-      <legend className="text-sm font-semibold text-slate-800">{claimName} 항소한 측</legend>
+      <legend className="text-sm font-semibold text-slate-800">{claimName} {action}한 측</legend>
       <div className="mt-2 flex flex-wrap gap-2">
         {(['원고', '피고', '양측', '없음'] as const).map(side => <label key={side}
           className={`inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm has-disabled:cursor-not-allowed has-disabled:opacity-50 ${selection === side ? 'border-blue-600 bg-blue-50 font-semibold text-blue-950' : 'border-slate-300 text-slate-700'}`}>
           <input type="radio" name={`${stage.id}-${claimName}-appellant-side`} checked={selection === side}
             disabled={!stage.mainValueTarget} onChange={() => select(side)} className="accent-blue-700" />
-          {side === '없음' ? '항소 없음' : side === '양측' ? side : side + ' 측'}
+          {sideLabels[side]}
         </label>)}
       </div>
     </fieldset>
     {pendingSide && <div role="alert" className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
-      <p>항소한 측을 변경하면 제외되는 측의 항소인 선택과 불복금액이 지워집니다. 비용 안분용 소가는 유지됩니다.</p>
+      <p>{action}한 측을 변경하면 제외되는 측의 {appellant} 선택과 불복금액이 지워집니다. 비용 안분용 소가는 유지됩니다.</p>
       <div className="flex flex-wrap gap-2">
-        <button type="button" className={button} onClick={() => applySelection(pendingSide)}>항소한 측 변경</button>
+        <button type="button" className={button} onClick={() => applySelection(pendingSide)}>{action}한 측 변경</button>
         <button type="button" className={button} onClick={() => setPendingSide(null)}>취소</button>
       </div>
     </div>}
-    {selection === '미선택' && <p className="text-sm text-slate-600">항소한 측을 선택하세요. 해당 청구에 항소가 없으면 항소 없음을 선택하세요.</p>}
+    {selection === '미선택' && <p className="text-sm text-slate-600">{action}한 측을 선택하세요. 해당 청구에 {action}가 없으면 {action} 없음을 선택하세요.</p>}
     <div className={appealClaimFieldGrid}>
       {groups.map(group => {
         const part = claim[group.key];
@@ -97,7 +98,7 @@ export function AppealClaimSection({ stage, claimName, parties, label, change, c
           <h4 className="text-sm font-semibold text-slate-800">{claimName} {group.role} 측</h4>
           {isActive ? <>
             <fieldset>
-              <legend className="text-sm text-slate-700">{claimName} {group.role} 항소인</legend>
+              <legend className="text-sm text-slate-700">{claimName} {group.role} {appellant}</legend>
               {group.people.length === 1 && part.partyIds.includes(group.people[0].id) ? <p className="mt-2 text-sm text-slate-800">{label(group.people[0])} · 자동 선택</p>
                 : <div className="mt-2 flex flex-wrap gap-2">{group.people.map(p => <label key={p.id}
                     className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-800">
@@ -107,26 +108,26 @@ export function AppealClaimSection({ stage, claimName, parties, label, change, c
                     }} />{label(p)}
                   </label>)}</div>}
             </fieldset>
-            {!part.partyIds.length && <p role="status" className="text-xs text-amber-800">실제 항소한 당사자를 선택하세요.</p>}
+            {!part.partyIds.length && <p role="status" className="text-xs text-amber-800">실제 {action}한 당사자를 선택하세요.</p>}
             <Field claimValue label={`${claimName} ${group.role} 불복금액 (원)`} value={part.amount}
               disabled={!part.partyIds.length} change={amount => change({ ...claim, [group.key]: { ...part, amount } })} />
-            <p className="text-xs text-slate-600">선택한 항소인들의 해당 불복분 금액입니다.</p>
+            <p className="text-xs text-slate-600">선택한 {appellant}들의 해당 불복분 금액입니다.</p>
             {!!part.partyIds.length && (!/^\d{1,16}$/.test(part.amount) || BigInt(part.amount) === BigInt(0)) &&
               <p role="status" className="text-xs text-amber-800">0원보다 큰 불복금액을 입력하세요.</p>}
-          </> : <p className="text-sm text-slate-500">{selection === '미선택' ? '항소범위 선택 전' : '항소 없음'}</p>}
+          </> : <p className="text-sm text-slate-500">{selection === '미선택' ? `${action}범위 선택 전` : `${action} 없음`}</p>}
         </div>;
       })}
     </div>
-    <div className={appealClaimFieldGrid}>
+    {children}
+    <div className={`${appealClaimFieldGrid} rounded-lg border border-blue-200 bg-blue-50/50 p-3`}>
       <div aria-live="polite">
-        <Field claimValue label={`${claimName} 항소심 소가 (원)`} value={total?.toLocaleString('ko-KR') ?? ''} />
-        {expansions.length > 0 && <p className="mt-1 text-xs tabular-nums text-slate-600">
+        <Field claimValue label={`${claimName} ${level} 소가 (원)`} value={total?.toLocaleString('ko-KR') ?? ''} />
+        {hasExpansions && <p className="mt-1 text-xs tabular-nums text-slate-600">
           불복 소가 {appealValue === null ? '확인 필요' : `${appealValue.toLocaleString('ko-KR')}원`}
           {' + '}청구확장 소가 {expansionValue === null ? '확인 필요' : `${expansionValue.toLocaleString('ko-KR')}원`}
         </p>}
         {summaryStatus && <p className="mt-1 text-xs text-slate-600" role="status">{summaryStatus}</p>}
       </div>
     </div>
-    {children}
   </fieldset>;
 }

@@ -78,6 +78,72 @@ test('본소 원고만, 반소 양측 항소: 항소심 소가·보수 한도 �
   assert.equal(validateLitigationCostCaseData(JSON.parse(JSON.stringify(data))), true);
 });
 
+test('반소만 상고한 경우 상고심 인지대와 보수는 독립된 불복금액·부담 주문으로 계산하고 저장·출력한다', () => {
+  const { restoreLitigationCase } = load('src/app/litigation-costs/caseMigration.ts');
+  const { CostStatementModal } = load('src/app/litigation-costs/CostStatementModal.tsx');
+  const { renderToStaticMarkup } = require('react-dom/server');
+  const { createElement } = require('react');
+  const prior = appeal();
+  prior.rules = [rule('appeal-order', '본소와 반소', '2측 전부 부담')];
+  prior.costs = [cost('appeal-fee', 'a', '변호사보수', 1000000, { claim: '본소' })];
+  const s = {
+    ...prior, id: 'cassation', level: '상고심', appealValues: undefined, allocationByClaim: true,
+    members: { a: { role: '피상고인' }, b: { role: '상고인' } },
+    cassationValues: {
+      main: { appellantSide: '없음', plaintiff: { partyIds: [], amount: '' }, defendant: { partyIds: [], amount: '' } },
+      counter: { appellantSide: '원고', plaintiff: { partyIds: ['b'], amount: '12000000' }, defendant: { partyIds: [], amount: '' } },
+    },
+    costs: [cost('cassation-stamp', 'b', '인지대', 108000, { side: '피신청인측', stampEntry: 'cassation-total', claim: '공통' }),
+      cost('cassation-fee', 'b', '변호사보수', 9000000, { claim: '반소' }),
+      cost('cassation-delivery', 'b', '송달료', 10000, { claim: '공통' })],
+    rules: [rule('cassation-order', '반소', '1측 전부 부담', { scope: '상고심 비용', appealPart: '원고' })],
+  };
+  const data = { court: '', caseNumber: '', applicationDate: '', parties, stages: [prior, s], applicationCosts: [] };
+  const restored = restoreLitigationCase(JSON.parse(JSON.stringify(data)));
+  assert(restored);
+  assert.deepEqual(restored.stages[1].cassationValues, s.cassationValues);
+  assert.equal(restored.stages[1].appealValues, undefined);
+  assert.equal(validateLitigationCostCaseData({ ...data, stages: [prior, { ...s, level: '항소심' }] }), false);
+  assert.equal(validateLitigationCostCaseData({ ...data, stages: [prior, { ...s, claimExpansions: [] }] }), false);
+  assert.deepEqual(summarizeOrders(restored.stages, parties).issues, []);
+
+  const result = calculateLitigationCosts(parties, restored.stages, []);
+  assert.deepEqual(result.errors, []);
+  assert.deepEqual(result.stageResults.map(row => [row.mainValue, row.counterValue]), [[20000000n, 25000000n], [0n, 12000000n]]);
+  assert.equal(result.stageResults[1].expenses.find(entry => entry.cost.kind === '변호사보수').feeBasis, 12000000n);
+  assert.deepEqual(result.main.lines.filter(line => line.stageId === s.id).map(line => [line.owner, line.debtor, money(line.amount)]),
+    [['b', 'a', '108,000원'], ['b', 'a', '1,200,000원'], ['b', 'a', '10,000원']]);
+  assert.deepEqual(result.stageResults[0].totals, calculateLitigationCosts(parties, [prior], []).stageResults[0].totals);
+  const html = renderToStaticMarkup(createElement(CostStatementModal, { ...restored, label: p => p.name, onClose() {} }));
+  assert.match(html, /제3심 소가\s*:\s*12,000,000원/);
+  assert.match(html, /반소 원고 불복분 12,000,000원/);
+  assert.match(html, /상고심 인지대/);
+  s.costs[2].claim = '본소';
+  assert.match(reviewCosts([s], parties).errors.join(' '), /상고하지 않은 청구/);
+});
+
+test('쌍방 상고 소가는 양측 불복금액으로 계산하고 기존 상고심 직접 입력은 유지한다', () => {
+  const { restoreLitigationCase } = load('src/app/litigation-costs/caseMigration.ts');
+  const legacy = { ...appeal(), level: '상고심', appealValues: undefined, mainValueTarget: '신청인측', value: '33000000', counterValue: '88000000' };
+  legacy.costs = [cost('legacy', 'a', '변호사보수', 2200000, { claim: '반소' })];
+  legacy.rules = [rule('legacy-order', '본소와 반소', '2측 전부 부담', { scope: '상고심 비용' })];
+  const data = { court: '', caseNumber: '', applicationDate: '', parties, stages: [legacy], applicationCosts: [] };
+  const restored = restoreLitigationCase(JSON.parse(JSON.stringify(data)));
+  assert(restored);
+  assert.equal(restored.stages[0].cassationValues, undefined);
+  const reviewed = reviewCosts(restored.stages, parties);
+  assert.deepEqual(reviewed.errors, []);
+  assert.equal(reviewed.expenses[0].feeBasis, 88000000n);
+  assert.equal(stageEffectiveValue(legacy), 33000000n);
+  assert.equal(counterEffectiveValue(legacy), 88000000n);
+  const s = { ...legacy, counter: '', cassationValues: { main: { appellantSide: '양측',
+    plaintiff: { partyIds: ['a'], amount: '6000000' }, defendant: { partyIds: ['b'], amount: '10000000' },
+  } } };
+  assert.deepEqual(appealValueIssues(s, parties), []);
+  assert.equal(stageEffectiveValue(s), 16000000n);
+  assert.equal(counterEffectiveValue(s), null);
+});
+
 test('반소 확장 인지대 전용 주문은 항소장 인지대와 확정신청비용에 섞이지 않고 저장·복원된다', () => {
   const { restoreLitigationCase } = load('src/app/litigation-costs/caseMigration.ts');
   const { expansionStampEstimate } = load('src/app/litigation-costs/stampCosts.ts');
@@ -87,12 +153,16 @@ test('반소 확장 인지대 전용 주문은 항소장 인지대와 확정신�
   const s = appeal();
   s.appealValues.main = { appellantSide: '없음', plaintiff: { partyIds: [], amount: '' }, defendant: { partyIds: [], amount: '' } };
   s.appealValues.counter = { appellantSide: '피고', plaintiff: { partyIds: [], amount: '' }, defendant: { partyIds: ['a'], amount: '626196802' } };
-  const expansion = { id: 'extension', claim: '반소', partyId: 'b', before: '626196802', after: '3519345199', stampCredit: '' };
+  const expansion = { id: 'extension', claim: '반소', partyId: 'b', before: '626196802', after: '3519345199' };
   s.claimExpansions = [expansion];
-  assert.equal(expansionStampEstimate(expansion).electronic, null);
-  assert.equal(expansionStampEstimate({ ...expansion, stampCredit: '3839600' }).electronic, 13922400n);
-  assert.equal(expansionStampEstimate({ ...expansion, stampCredit: '0' }).paper, 19309000n);
-  assert.equal(expansionStampEstimate({ ...expansion, stampCredit: '19309100' }).paper, null);
+  const estimate = expansionStampEstimate(expansion);
+  assert.equal(estimate.beforeFee.amount, 3839600n);
+  assert.equal(estimate.afterFee.amount, 19309000n);
+  assert.equal(estimate.paper, 15469400n);
+  assert.equal(estimate.electronicAmount, 13922400n);
+  assert.deepEqual(expansionStampEstimate({ ...expansion, stampCredit: '0' }), estimate);
+  assert.equal(expansionStampEstimate({ ...expansion, before: '0' }).paper, 19309000n);
+  assert.equal(expansionStampEstimate({ ...expansion, after: expansion.before }), null);
   s.costs = [cost('appeal-stamp', 'a', '인지대', 100, { claim: '공통', stampEntry: 'appeal-total' }),
     cost('extension-stamp', 'b', '인지대', 13922000, { claim: '반소', stampEntry: 'expansion', expansionId: expansion.id })];
   s.rules = [rule('appeal-rule', '반소', '2측 전부 부담', { appealPart: '피고' })];
@@ -138,15 +208,17 @@ test('본소·반소 확장 후 보수 한도와 공통보수 안분은 근거�
   s.rules = [rule('main', '본소', '2측 전부 부담'), rule('counter', '반소', '각자 부담')];
   const fee = cost('fee', 'a', '변호사보수', 6000);
   s.costs = [fee];
-  assert.equal(resolveFeeBasisValue(fee, s), null);
-  assert.match(reviewCosts([s], parties).errors.join(' '), /보수 산정에 적용할 소가/);
-  fee.expansionFeeValues = { main: '70000000', counter: '80000000' };
   assert.equal(resolveFeeBasisValue(fee, s), 150000000n);
+  assert.equal(resolveFeeBasisValue({ ...fee, claim: '반소' }, s), 80000000n);
+  assert.equal(resolveFeeBasisValue({ ...fee, claim: '반소', appealPart: '피고' }, s), 10000000n);
   assert.match(reviewCosts([s], parties).errors.join(' '), /공통비용의 본소·반소 소가 비율/);
   fee.expansionAllocationValues = { main: '1', counter: '2' };
   assert.deepEqual(reviewCosts([s], parties).lines.map(line => money(line.amount)), ['2,000원', '0원']);
+  assert.equal(calculateLitigationCosts(parties, [s], []).main.expenses[0].feeBasis, 150000000n);
   s.counterFeeMode = '흡수';
   assert.equal(resolveFeeBasisValue(fee, s), 80000000n);
+  fee.expansionFeeValues = { counter: '81000000' };
+  assert.equal(resolveFeeBasisValue(fee, s), 81000000n, '기존 자료의 보수별 지정 금액은 보존');
   assert.equal(stageEffectiveValue(s), 20000000n);
   assert.equal(counterEffectiveValue(s), 25000000n);
 });

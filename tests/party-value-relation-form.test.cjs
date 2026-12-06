@@ -125,8 +125,9 @@ test('항소인 측 또는 양측 선택은 참여 당사자 지위의 기본값
   assert.equal(first.members.a.role, '원고');
 
   current().counter = '반소';
-  select('본소 원고 측', '피신청인측');
-  assert.equal(current().mainValueTarget, '피신청인측');
+  current().mainValueTarget = '피신청인측';
+  select('본소 원고 측', '신청인측');
+  assert.equal(current().mainValueTarget, '신청인측');
   assert.equal(current().appellantSelection, '신청인측');
   assert.deepEqual(['a', 'a2', 'b'].map(id => current().members[id].role), ['항소인', '항소인', '피항소인']);
 });
@@ -165,6 +166,7 @@ test('반소 없는 1심은 소가 대상 선택 없이 개별소가를 입력�
   f.current().useIndividualValues = false;
   let root = f.render();
   assert(!text(root).includes('본소 원고 측'));
+  assert(!text(root).includes('보수 산정에 적용할 소가'));
   assert(text(root).includes('1심 원고 선택'));
   assert.equal(nodes(root, n => n.type === 'input' && n.props.placeholder === '안분 기준 소가 입력').length, 0);
 
@@ -180,6 +182,97 @@ test('반소 없는 1심은 소가 대상 선택 없이 개별소가를 입력�
   const counterView = text(f.render());
   assert(counterView.includes('1심 원고 선택'));
   assert(counterView.includes('본소 전체 소가 (원)'));
+});
+
+test('1심과 상고심의 보수 산정 소가는 각각 해당 심급의 본소·반소 금액을 사용한다', () => {
+  const f = setup(true);
+  const first = f.current();
+  const final = { ...first, id: 'final', level: '상고심', value: '6000000', counterValue: '9000000' };
+  states[4] = [first, { ...first, id: 'appeal', level: '항소심', value: '2000000', counterValue: '3000000' }, final];
+  const summary = () => nodes(f.render(), n => n.props.role === 'status' && text(n).includes('보수 산정에 적용할 소가'));
+  assert.equal(summary().length, 1);
+  assert.match(text(summary()[0]), /보수 산정에 적용할 소가80,000,000원/);
+
+  states[5] = '상고심';
+  assert.equal(summary().length, 1);
+  assert.match(text(summary()[0]), /보수 산정에 적용할 소가15,000,000원/);
+  const absorb = nodes(f.render(), n => n.type === 'input' && n.props.name === 'counter-fee-mode-final' && n.props.value === '흡수')[0];
+  absorb.props.onChange();
+  assert.match(text(summary()[0]), /보수 산정에 적용할 소가9,000,000원/);
+  assert(!text(f.render()).includes('전체 항소심 소가'));
+});
+
+test('상급심은 1심 본소 원고 측을 재선택하지 않고 저장된 다른 값과 상고인 지위를 보존한다', () => {
+  const f = setup();
+  const checkbox = label => nodes(nodes(f.render(), n => n.type === 'label' && text(n) === label)[0], n => n.type === 'input')[0];
+  const sideSelect = () => nodes(f.render(), n => n.type === 'select' && n.props['aria-label'] === '본소 원고 측')[0];
+
+  checkbox('항소심').props.onChange({ target: { checked: true } });
+  assert.equal(states[4].find(s => s.level === '항소심').mainValueTarget, '신청인측');
+  assert.match(text(f.render()), /본소 원고 측: 신청인 측 \(1심 기준\)/);
+  assert.equal(sideSelect(), undefined);
+
+  checkbox('상고심').props.onChange({ target: { checked: true } });
+  const last = () => states[4].find(s => s.level === '상고심');
+  assert.equal(last().mainValueTarget, '신청인측');
+  setAppealMode(f, false);
+  last().members = { a: { role: '피상고인', number: '1' }, b: { role: '상고인', number: '1' } };
+  const participants = structuredClone(last().members);
+  checkbox('반소').props.onChange({ target: { checked: true } });
+  assert.equal(last().mainValueTarget, '신청인측');
+  assert.equal(sideSelect(), undefined);
+  assert.deepEqual(last().members, participants);
+
+  last().mainValueTarget = '피신청인측';
+  assert.equal(sideSelect().props.value, '피신청인측');
+  sideSelect().props.onChange({ target: { value: '신청인측' } });
+  assert.equal(sideSelect(), undefined);
+  assert.equal(last().members.a.role, '피상고인');
+  assert.equal(last().members.b.role, '상고인');
+});
+
+test('상고심의 청구별 불복금액, 합계 인지대와 직접 입력 초안은 항소심과 독립적이다', () => {
+  const f = detailedStampFixture();
+  const appeal = f.current();
+  const beforeAppeal = structuredClone(appeal);
+  const checkbox = label => nodes(nodes(f.render(), n => n.type === 'label' && text(n) === label)[0], n => n.type === 'input')[0];
+  checkbox('상고심').props.onChange({ target: { checked: true } });
+  const current = () => states[4].find(s => s.level === '상고심');
+  current().mainValueTarget = appeal.mainValueTarget;
+  for (const name of ['신청인 1 a', '신청인 2 a2', '피신청인 1 b']) {
+    const participants = nodes(f.render(), n => n.type === 'fieldset' && text(n).startsWith('상고심 참여 당사자'))[0];
+    const participant = nodes(participants, n => n.type === 'label' && text(n).trim() === name)[0];
+    nodes(participant, n => n.type === 'input')[0].props.onChange({ target: { checked: true } });
+  }
+  checkbox('반소').props.onChange({ target: { checked: true } });
+  assert.equal(current().appealValues, undefined);
+  assert.equal(current().cassationValues.main.appellantSide, '미선택');
+  assert(!text(f.render()).includes('청구확장 추가'));
+  chooseClaimSide(f, '본소', '원고');
+  chooseClaimSide(f, '반소', '상고 없음');
+  const appellantList = nodes(f.render(), n => n.type === 'fieldset' && text(n).startsWith('본소 원고 상고인'))[0];
+  const appellant = nodes(appellantList, n => n.type === 'label' && text(n) === '신청인 1 a')[0];
+  nodes(appellant, n => n.type === 'input')[0].props.onChange({ target: { checked: true } });
+  enterAmount(f.render(), '본소 원고 불복금액 (원)', '10000000');
+  assert.deepEqual(current().cassationValues.main.plaintiff.partyIds, ['a']);
+  assert.equal(current().members.a.role, '상고인');
+  assert.equal(current().members.a2.role, '');
+  assert.equal(current().members.b.role, '피상고인');
+  assert.match(text(stampSection(f)), /\(10,000,000원 × 0\.45% \+ 5,000원\) × 2 = 100,000원/);
+  assert(!text(stampSection(f, '피신청인측')).includes('소가 기준 인지액'));
+  assert.equal(current().costs.length, 0);
+
+  setAppealMode(f, false);
+  assert.equal(current().cassationValues, undefined);
+  enterAmount(f.render(), '본소 상고심 소가 (원)', '11000000');
+  setAppealMode(f, true);
+  assert.equal(current().cassationValues.main.plaintiff.amount, '10000000');
+  assert.equal(current().cassationManualValues.value, '11000000');
+  enterAmount(stampSection(f), '납부액 (원)', '90000');
+  assert.equal(current().costs[0].stampEntry, 'cassation-total');
+  setAppealMode(f, false);
+  assert(current().cassationValues, '상고범위에 연결된 인지대를 보존');
+  assert.deepEqual(states[4].find(s => s.level === '항소심'), beforeAppeal);
 });
 
 test('새 1심 본소에서 원고 측에 맞춰 복수 피고 청구를 한 행에 입력한다', () => {
@@ -312,8 +405,16 @@ test('항소심 본소 원고만·반소 양측 불복분을 입력하면 청구
   assert(text(f.render()).includes('본소·반소 항소 범위에는 여기서 선택한 당사자만 표시됩니다.'));
   assert.equal(nodes(fieldset('항소심 참여 당사자'), n => n.type === 'input').length, 4);
   assert.equal(find('input', '본소 원고 불복금액 (원)'), undefined, '선택 전 금액 입력은 숨김');
-  chooseClaimSide(f, '본소', '원고 측');
-  chooseClaimSide(f, '반소', '양측');
+  assert.deepEqual(nodes(fieldset('본소 항소한 측'), n => n.type === 'label').map(text), ['원고', '피고', '쌍방', '항소 없음']);
+  chooseClaimSide(f, '본소', '원고');
+  const counterSideLabels = nodes(fieldset('반소 항소한 측'), n => n.type === 'label');
+  assert.deepEqual(counterSideLabels.map(text), ['반소원고', '반소피고', '쌍방', '항소 없음']);
+  assert(counterSideLabels.every(label => nodes(label, n => n.type === 'input')[0].props.type === 'radio'));
+  chooseClaimSide(f, '반소', '항소 없음');
+  assert.equal(current().appealValues.counter.appellantSide, '없음');
+  assert.equal(find('input', '반소 항소심 소가 (원)').props.value, '0');
+  chooseClaimSide(f, '반소', '쌍방');
+  assert.equal(current().appealValues.counter.appellantSide, '양측');
   assert.deepEqual(current().appealValues.main.plaintiff.partyIds, ['a'], '단독 당사자는 자동 선택');
   for (const who of ['신청인 2 a2', '피신청인 2 b2']) {
     const participant = nodes(fieldset('항소심 참여 당사자'), n => n.type === 'label' && text(n).trim() === who)[0];
@@ -468,7 +569,11 @@ test('항소범위와 안분 기준은 청구별 통합 영역에 모으고 비�
   assert(integrated);
   assert.deepEqual(nodes(integrated, n => n.type === 'fieldset' && n.props['data-claim']).map(n => n.props['data-claim']), ['본소', '반소']);
   assert.equal(nodes(integrated, n => n.type === 'details' && n.props.id?.startsWith('allocation-')).length, 2);
-  assert(text(integrated).includes('보수 산정 시 본소·반소 소가 적용'));
+  const counterSettings = integrated.props.children.find(n => n?.props?.['aria-label'] === '반소 설정');
+  assert(counterSettings);
+  const feeSettings = integrated.props.children[integrated.props.children.indexOf(counterSettings) + 1];
+  assert.equal(feeSettings.type, 'fieldset');
+  assert.equal(text(feeSettings.props.children[0]), '보수 산정 시 본소·반소 소가 적용');
   assert(text(root).indexOf('항소범위·소가·비용 안분') < text(root).indexOf('② 소송비용부담 주문'));
   assert(text(root).indexOf('소송비용 부담 주문') < text(root).indexOf('신청인 측 지출 비용'));
   assert.equal(nodes(root, n => n.type === 'input' && n.props['aria-label'] === '반소 사건번호').length, 1);
@@ -483,8 +588,10 @@ test('소가 직접 입력으로 전환 후 돌아와도 불복금액·선택·�
   setAppealMode(f, false);
   assert.equal(f.current().appealValues, undefined);
   assert.deepEqual(f.current().appealValuesDraft, original);
+  f.current().claimExpansions = [{ id: 'main-expansion', claim: '본소', partyId: 'a', before: '5000000', after: '7000000' }];
   enterAmount(f.render(), '본소 항소심 소가 (원)', '7000000');
   enterAmount(f.render(), '반소 항소심 소가 (원)', '8000000');
+  assert(text(appealValueTotal(f)).includes('15,000,000원'));
   setAppealMode(f, true);
   assert.deepEqual(f.current().appealValues, original);
   assert.equal(f.current().value, '20000000');
@@ -594,6 +701,10 @@ test('항소심 인지대는 측별 합계 입력칸 하나를 표시하고 입�
   assert.equal(nodes(f.render(), n => n.type === 'select' && n.props['aria-label'] === '반소 비용 적용 불복 부분').length, 0);
 });
 
+function appealValueTotal(f) {
+  return nodes(f.render(), n => n.type === 'section' && n.props['aria-label'] === '전체 항소심 소가')[0];
+}
+
 test('본소와 반소의 청구확장은 항소인과 별개로 입력하고 실제 납부액을 보존한다', () => {
   const f = detailedStampFixture();
   f.current().appealValues.counter = {
@@ -605,9 +716,17 @@ test('본소와 반소의 청구확장은 항소인과 별개로 입력하고 �
   assert.equal(nodes(stampSection(f, '피신청인측'), n => n.type === 'input').length, 0);
   clickText(claim('반소'), '+ 청구확장 추가');
   assert.equal(displayedSoga('반소'), '');
+  assert.match(text(claim('반소')), /확장한 당사자를 선택하면 해당 측 지출 비용에 인지대 계산 내역이 표시됩니다/);
   assert.match(text(claim('반소')), /청구확장의 변경 전·후 청구액 입력 필요/);
+  assert.match(text(appealValueTotal(f)), /청구확장의 변경 전·후 청구액을 확인하세요/);
   const party = nodes(claim('반소'), n => n.type === 'select' && n.props['aria-label'] === '반소 확장한 당사자')[0];
   party.props.onChange({ target: { value: 'b' } });
+  const respondentStamp = () => stampSection(f, '피신청인측');
+  assert.doesNotMatch(text(claim('반소')), /청구확장 인지대 계산 보기/);
+  const feePanel = () => nodes(respondentStamp(), n => n.type === 'div' && n.props['aria-live'] === 'polite' &&
+    text(n).startsWith('반소 청구확장 인지대 차액 계산 (참고)'))[0];
+  assert.equal(feePanel().type, 'div', '항소하지 않은 측에도 접히지 않은 계산 내역을 표시');
+  assert.match(text(feePanel()), /청구확장의 변경 전·후 청구액을 확인하세요/);
   enterAmount(claim('반소'), '반소 변경 전 청구액 (원)', '626196802');
   enterAmount(claim('반소'), '반소 변경 후 청구액 (원)', '3519345199');
   assert.match(text(claim('반소')), /확장액 · 2,893,148,397원/);
@@ -615,11 +734,14 @@ test('본소와 반소의 청구확장은 항소인과 별개로 입력하고 �
   assert.equal(displayedSoga('본소'), '20,000,000');
   assert.match(text(claim('반소')), /불복 소가 626,196,802원 \+ 청구확장 소가 2,893,148,397원/);
   assert.deepEqual(f.current().appealValues, knownAppeal);
-  const respondentStamp = () => stampSection(f, '피신청인측');
-  assert.match(text(respondentStamp()), /공제액 확인 필요/);
+  assert.match(text(feePanel()), /변경 전 기준 · \(626,196,802원 × 0\.4% \+ 55,000원\) × 1\.5 → 3,839,600원/);
+  assert.match(text(feePanel()), /변경 후 기준 · \(3,519,345,199원 × 0\.35% \+ 555,000원\) × 1\.5 → 19,309,000원/);
+  assert.match(text(feePanel()), /서면 제출 · 19,309,000원 − 3,839,600원 = 15,469,400원/);
+  assert.match(text(feePanel()), /전자소송 · 15,469,400원 × 0\.9 → 13,922,400원/);
+  assert.equal(nodes(feePanel(), n => n.type === 'input').length, 0);
+  assert.equal(f.current().costs.length, 0, '참고액은 실제 납부액으로 저장하지 않음');
+  assert.doesNotMatch(text(respondentStamp()), /소가 기준 인지액 \(참고\)/);
   enterAmount(respondentStamp(), '납부액 (원)', '13922400');
-  enterAmount(respondentStamp(), '공제할 인지액 (서면 기준, 원)', '3839600');
-  assert.match(text(respondentStamp()), /전자소송 참고 13,922,400원/);
   assert.deepEqual(f.current().costs.map(c => [c.stampEntry, c.claim, c.payer, c.paid]), [['expansion', '반소', 'b', '13922400']]);
   assert.equal(nodes(claim('반소'), n => n.type === 'button' && text(n) === '청구확장 삭제').length, 0);
   enterAmount(claim('반소'), '반소 변경 후 청구액 (원)', '3600000000');
@@ -628,6 +750,17 @@ test('본소와 반소의 청구확장은 항소인과 별개로 입력하고 �
   assert.equal(calculateLitigationCosts(f.parties, [f.current()], []).stageResults[0].counterValue, 626196802n);
   clickText(claim('본소'), '+ 청구확장 추가');
   assert.deepEqual(f.current().claimExpansions.map(row => row.claim), ['반소', '본소']);
+  enterAmount(claim('본소'), '본소 변경 전 청구액 (원)', '20000000');
+  enterAmount(claim('본소'), '본소 변경 후 청구액 (원)', '30000000');
+  assert.match(text(appealValueTotal(f)), /3,630,000,000원합산 · 본소 30,000,000원 \+ 반소 3,600,000,000원/);
+  const absorb = nodes(f.render(), n => n.type === 'input' && n.props.name === `counter-fee-mode-${f.current().id}` && n.props.value === '흡수')[0];
+  absorb.props.onChange();
+  assert.match(text(appealValueTotal(f)), /3,600,000,000원흡수 · 본소 30,000,000원과 반소 3,600,000,000원 중 큰 금액/);
+  for (const name of ['본소', '반소']) {
+    const sections = claim(name).props.children;
+    assert(text(sections.slice(0, -1)).includes(`${name} 청구확장`));
+    assert.equal(nodes(sections.at(-1), n => n.type === 'input' && n.props['aria-label'] === `${name} 항소심 소가 (원)`).length, 1);
+  }
 });
 
 test('다수 항소인은 기본 공동지출 한 건으로 소가 비율 안분하고 균분으로 변경할 수 있다', () => {

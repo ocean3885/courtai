@@ -1,6 +1,6 @@
-import { appealClaimValue } from './appealValues';
+import { appealClaimValue, reviewScopeKeys, reviewTerms } from './appealValues';
 import { costOwnerIds, isApplicantSideParty, usesClaimRelations, type AppealValues, type Cost, type Party, type Stage } from './caseInput';
-import { bindStampScope, syncTotalStampOwners, type StampScope } from './stampCosts';
+import { bindStampScope, isTotalStamp, syncTotalStampOwners, type StampScope } from './stampCosts';
 
 export function patchCaseStage(stages: Stage[], id: string, patch: Partial<Stage>): Stage[] {
   return stages.map(stage => stage.id === id ? { ...stage, ...patch } : stage);
@@ -23,6 +23,8 @@ export function createStageCost(stage: Stage, parties: Party[], side: 'applicant
 }
 
 export function changeAppealValues(stage: Stage, appealValues: AppealValues, parties: Party[]): Partial<Stage> {
+  const { values } = reviewScopeKeys(stage);
+  const { appellant, respondent } = reviewTerms(stage);
   const main = appealClaimValue(appealValues.main);
   const counter = appealClaimValue(appealValues.counter);
   const appellantIds = new Set([appealValues.main, appealValues.counter].filter(Boolean)
@@ -35,12 +37,12 @@ export function changeAppealValues(stage: Stage, appealValues: AppealValues, par
   const members = Object.fromEntries(Object.entries(stage.members).map(([id, value]) => {
     const party = partyById.get(id);
     const opposite = party && appellantSides.has(!isApplicantSideParty(party));
-    const role = appellantIds.has(id) ? opposite ? '항소인 겸 피항소인' : '항소인' : opposite ? '피항소인' : '';
+    const role = appellantIds.has(id) ? opposite ? `${appellant} 겸 ${respondent}` : appellant : opposite ? respondent : '';
     return [id, { ...value, role }];
   }));
-  return { appealValues, members, appellantSelection: undefined,
-    costs: stage.costs.map(cost => cost.stampEntry === 'appeal-total'
-      ? syncTotalStampOwners(cost, { ...stage, appealValues, members }, parties) : cost),
+  const nextStage = { ...stage, [values]: appealValues, members };
+  return { [values]: appealValues, members, appellantSelection: undefined,
+    costs: stage.costs.map(cost => isTotalStamp(cost) ? syncTotalStampOwners(cost, nextStage, parties) : cost),
     ...(main === null ? {} : { value: String(main) }),
     ...(stage.counter && counter !== null ? { counterValue: String(counter) } : {}) };
 }

@@ -2,10 +2,11 @@
 import { ordinaryFeeFormula, ordinaryFeeLimit } from './ordinaryFee';
 import { costOwnerIds, isApplicantCost, isApplicantSideParty, stageLevel, usesClaimRelations, type Cost, type CostClaim, type ClaimSplit, type Party, type Stage } from './caseInput';
 import { Field, Pick, input, button, box, small } from './formControls';
+import { reviewScopeValues } from './appealValues';
 import { ApplicationCostAllocation } from './ApplicationCostAllocation';
 import { allocationMemberValue, inferredCostClaim, inferredCostAppealPart, needsClaimAllocation,
   needsAppealPartAllocation, opponentAllocationGroups, resolveFeeBasisValue } from './costReview';
-import { stampCostLabel, stampScopeIssue, stampScopes } from './stampCosts';
+import { isTotalStamp, stampCostLabel, stampScopeIssue, stampScopes } from './stampCosts';
 import { expansionClaimKey, expansionFeeClaims, isExpansionStampOrder } from './claimExpansions';
 const splitOptions = ['균분', '안분'] as const;
 const natural = (v: string) => (/^\d{1,16}$/.test(v) ? BigInt(v) : null);
@@ -19,7 +20,7 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
     refund = natural(c.refund);
   const net = paid !== null && refund !== null && paid >= refund ? paid - refund : null;
   const costIsApplicant = isApplicantCost(c, parties);
-  const totalStamp = c.stampEntry === 'appeal-total';
+  const totalStamp = isTotalStamp(c);
   const expansionStamp = c.stampEntry === 'expansion';
   const rawOwners = costOwnerIds(c);
   const boundScope = s && c.stampEntry ? stampScopes(s, parties, costIsApplicant ? '신청인측' : '피신청인측')
@@ -45,7 +46,7 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
   });
   const sum = weights.reduce<bigint>((total, w) => total + (w ?? BigInt(0)), BigInt(0));
   const feeBasis = s && c.kind === '변호사보수' ? resolveFeeBasisValue(c, s) : null;
-  const feeLimit = feeBasis !== null ? ordinaryFeeLimit(feeBasis) : null;
+  const feeLimit = feeBasis === null ? null : ordinaryFeeLimit(feeBasis);
   const separateClaims = Boolean(s?.counter && needsClaimAllocation(stages, stages.findIndex(v => v.id === s.id), owners));
   const directionalAppeal = Boolean(s?.counter && (needsAppealPartAllocation(stages, stages.findIndex(v => v.id === s.id), owners) || c.appealPart || c.appealSplit));
   const expandedFeeClaims = s && c.kind === '변호사보수' ? expansionFeeClaims(c, s) : [];
@@ -55,8 +56,8 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
   const showClaim = Boolean(!totalStamp && s?.counter && (c.kind === '인지대'
     ? costClaim === '공통' && (separateClaims || c.claimSplit || c.mainRuleId || c.counterRuleId)
     : true));
-  const appealDelivery = Boolean(s && stageLevel(s, stages.findIndex(v => v.id === s.id)) === '항소심' && c.kind === '송달료');
-  const showAppealScope = Boolean(s && (directionalAppeal || s.appealValues?.counter) && !c.stampEntry &&
+  const appealDelivery = Boolean(s && (stageLevel(s, stages.findIndex(v => v.id === s.id)) === '항소심' || s.cassationValues) && c.kind === '송달료');
+  const showAppealScope = Boolean(s && (directionalAppeal || reviewScopeValues(s)?.counter) && !c.stampEntry &&
     (costClaim === '반소' || costClaim === '공통'));
   const showAppealAllocation = showAllocation && directionalAppeal && costAppealPart === '공통' && !expansionCounterOrder;
   const showSavedFeeAppealScope = showExpense && c.kind === '변호사보수' && costAppealPart !== '공통';
@@ -414,12 +415,6 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
         <div className="space-y-2 rounded-lg border border-blue-200 bg-blue-50/40 p-3">
           <p className="text-sm font-semibold text-blue-950">소가 기준 보수 한도 계산</p>
           <p className="text-xs leading-relaxed text-slate-600">변호사보수의 소송비용 산입에 관한 규칙 별표 기준</p>
-          {expandedFeeClaims.map(claim => {
-            const key = expansionClaimKey(claim);
-            return <Field key={claim} numeric label={`${claim} 확장 반영 보수 산정 소가 (원)`}
-              value={c.expansionFeeValues?.[key] || ''}
-              change={value => update({ expansionFeeValues: { ...c.expansionFeeValues, [key]: value } })} />;
-          })}
           {feeBasis !== null && feeLimit !== null ? (
             <div className="space-y-2 text-sm text-slate-800">
               <p className="break-words">
@@ -445,7 +440,7 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
             </div>
           ) : (
             <p className="text-xs leading-relaxed text-slate-600">
-              {expandedFeeClaims.length ? '확장된 청구의 보수 산정 소가와 대리 범위를 확인하세요.' : !s.counter || c.claim === '본소'
+              {expandedFeeClaims.length ? '항소심 소가와 청구확장의 변경 전·후 금액, 보수 대리 범위를 확인하세요.' : !s.counter || c.claim === '본소'
                 ? '해당 심급의 본소 소가를 확인하세요.'
                 : c.claim === '반소'
                   ? '반소 전체 소가를 확인하세요.'
