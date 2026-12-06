@@ -11,6 +11,7 @@ import { reviewScopeValues } from './appealValues';
 import { money } from './costReview';
 import { isApplicantSideParty } from './caseInput';
 import { calculateLitigationCosts, describeOrder, expenseRemark, type LitigationCalculation } from './litigationCalculation';
+import { unallocatedApplicationNotice } from './applicationCosts';
 
 type Props = {
   parties: Party[];
@@ -254,7 +255,7 @@ export function CostStatementModal({
                   const sLevel = stageLevel(s, idx);
                   const rules = s.rules || [];
                   return rules.map((r, rIdx) => {
-                    const desc = sLevel + ' · ' + describeOrder(r, parties, label);
+                    const desc = sLevel + ' · ' + describeOrder(r, parties, label, s);
                     return (
                       <div key={`${s.id}-${rIdx}`} className="text-slate-800">
                         • &ldquo;{desc}&rdquo;
@@ -308,16 +309,17 @@ export function CostStatementModal({
             </div>
 
             <div className="border border-black p-4 mb-8 bg-slate-50/60 space-y-4">
-              <h2 className="text-base font-bold text-black">2. 당사자별 최종 정산액</h2>
+              <h2 className="text-base font-bold text-black">2. 당사자별 {application.unallocatedRelations?.size ? '정산 산출액' : '최종 정산액'}</h2>
+              {!!application.unallocatedRelations?.size && <p className="text-xs">{unallocatedApplicationNotice}</p>}
               {!settlements.length && <p>비용과 부담 주문의 입력을 확인하세요.</p>}
               {settlements.map(row => <div key={row.a.id + ':' + row.b.id}>
                 <h3 className="text-sm font-bold">{label(row.a)} ↔ {label(row.b)}</h3>
                 {row.missing ? <p className="text-sm">최종 정산액 입력 확인 필요: {row.missing}</p> : <>
-                  <p className="text-sm">{label(row.payer)}이(가) {label(row.receiver)}에게 지급할 금액</p>
+                  <p className="text-sm">{label(row.payer)}이(가) {label(row.receiver)}에게 지급할 금액{row.applicationUnallocated && ' (미배분 신청비용 제외)'}</p>
                   <p className="text-lg font-bold">금 {money(row.payable)}</p>
                   <p className="text-xs">신청인 본안 회수액 {money(row.forward)} − 피신청인 본안 회수액 {money(row.reverse)} = 본안 정산액 {money(row.net)}</p>
-                  <p className="text-xs">본안 정산액 {money(row.net)} + 확정신청비용 {money(row.applicationAmount)} = {money(row.combinedAmount)}</p>
-                  <p className="text-xs">최종 지급액에서만 1원 미만 버림 · 절사액 {money(row.discarded)}</p>
+                  <p className="text-xs">본안 정산액 {money(row.net)} + {row.applicationUnallocated ? '산출된 확정신청비용' : '확정신청비용'} {money(row.applicationAmount)} = {money(row.combinedAmount)}</p>
+                  <p className="text-xs">{row.applicationUnallocated ? '현재 산출액에서' : '최종 지급액에서만'} 1원 미만 버림 · 절사액 {money(row.discarded)}</p>
                 </>}
               </div>)}
             </div>
@@ -327,7 +329,9 @@ export function CostStatementModal({
               <p className="my-2">{calculation.roundingDescription}</p>
               {[...main.lines.map(line => ({ ...line, basis: line.stage + ' 발생 비용 · ' + line.order + ' 적용' })), ...application.lines].map((line, index) => (
                 <div key={index} className="mb-3 break-inside-avoid border-b border-slate-200 pb-2">
-                  <strong>{line.kind} · {line.basis} · {name(line.owner)} → {name(line.debtor)}: {money(line.amount)}</strong>
+                  <strong>{line.kind} · {line.basis} · {'reviewBurdenRuleId' in line
+                    ? `${name(line.debtor)} 부담 / ${name(line.owner)} 지출`
+                    : `${name(line.owner)} → ${name(line.debtor)}`}: {money(line.amount)}</strong>
                   {!line.steps.length && <p>배분 및 부담률 1 · {money(line.amount)}</p>}
                   {line.steps.map((step, i) => <p key={i}>
                     {step.label}: {money(step.input)} × {String(step.factor.n)}/{String(step.factor.d)} = {money(step.amount)}
@@ -343,7 +347,7 @@ export function CostStatementModal({
                 1) 변호사보수액은 대법원규칙에 의하여 산정된 금액과 실제 지급한(또는 지급할) 금액 중 적은 금액을 소송비용으로 인정한다(민사소송법 제109조 제1항, 변호사보수의 소송비용 산입에 관한 규칙 제3조 제1항).
               </div>
               <div>
-                2) 소송비용액확정신청비용의 분담비율은 본안 확정 판결의 소송비용부담 재판에서의 비율에 따라 산정한다.
+                2) 확정신청비용은 본안 주문에서 산정할 수 있는 부담률 또는 별도로 입력한 부담률을 적용한다.
               </div>
             </div>
           </div>

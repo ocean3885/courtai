@@ -103,6 +103,37 @@ test('주문 대상 체크박스는 참여자 목록과 독립적이며 부담 �
   assert.match(text(appealSection()), /이 주문에 포함되지 않은 참여자: d/);
 });
 
+test('상고로 인한 비용 부담 유형은 상고심에만 표시되고 종전 심급에 적용되지 않는다', () => {
+  const { stages, render } = setup();
+  const title = '각자의 상고로 인한 비용 부담';
+  const buttons = () => nodes(render(), n => n.type === 'button' && text(n) === title);
+  assert.equal(buttons().length, 0);
+  const s = stages[1];
+  s.mainValueTarget = '피신청인측';
+  const values = { main: { plaintiff: { partyIds: ['c'], amount: '40000000' }, defendant: { partyIds: ['a'], amount: '60000000' } } };
+  s.appealValues = values;
+  s.rules = [{ ...suggestedOrder(s, parties, 1, 'appeal'), scope: '소송총비용' }];
+  const appealMode = () => nodes(render(), n => n.type === 'button' && text(n) === '각자의 항소로 인한 비용 부담');
+  assert.equal(appealMode().length, 1);
+  appealMode()[0].props.onClick();
+  assert.equal(appealMode()[0].props['aria-pressed'], true);
+  assert.equal(s.rules[0].scope, '항소심 비용');
+  assert.match(text(render()), /전체 항소심 소가 100,000,000원/);
+
+  s.level = '상고심';
+  delete s.appealValues;
+  s.cassationValues = values;
+  s.rules = [{ ...suggestedOrder(s, parties, 1, 'cassation'), scope: '소송총비용' }];
+  assert.equal(appealMode().length, 0);
+  buttons()[0].props.onClick();
+  assert.equal(buttons()[0].props['aria-pressed'], true);
+  assert.equal(s.rules[0].scope, '상고심 비용');
+  assert.match(text(render()), /인지대 각자 부담 · 변호사보수는 불복금액 비율 · 송달료는 양측 균분/);
+  assert.match(text(render()), /신청인 측 불복금액 60,000,000원/);
+  assert.match(text(render()), /비목별 부담/);
+  assert.doesNotMatch(text(render()), /부담 비율 확인 필요/);
+});
+
 test('1심 주문 입력 생략은 편집기를 숨기고 비용·참여자를 보존하며 해제 시 원래 주문 복원', () => {
   const { stages, render } = setup();
   stages[0].costs = [{ id: 'expense', payer: 'a', paid: '120000' }];

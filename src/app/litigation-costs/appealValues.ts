@@ -1,4 +1,9 @@
-import { isApplicantSideParty, stageLevel, type AppealAppellantSide, type AppealClaimValues, type AppealRole, type AppealValues, type Party, type PartySide, type Stage } from './caseInput';
+import { isApplicantSideParty, stageLevel, type AppealAppellantSide, type AppealClaimValues, type AppealRole, type AppealValues, type Level, type Party, type PartySide, type Rule, type Stage } from './caseInput';
+
+export const appealBurdenMode = '각자의 항소로 인한 비용 부담';
+export const cassationBurdenMode = '각자의 상고로 인한 비용 부담';
+export const isReviewBurdenMode = (mode: string | undefined) => mode === appealBurdenMode || mode === cassationBurdenMode;
+export const reviewBurdenMode = (level: Level) => level === '항소심' ? appealBurdenMode : level === '상고심' ? cassationBurdenMode : undefined;
 
 export function reviewScopeKeys(stage: Stage) {
   return stage.level === '상고심'
@@ -54,6 +59,43 @@ export function appealClaimValue(claim: AppealClaimValues | undefined): bigint |
 export function isUnchallengedCassationClaim(stage: Stage, claim: '본소' | '반소' | undefined): boolean {
   return Boolean(claim && stage.cassationValues &&
     appealClaimValue(stage.cassationValues[claim === '본소' ? 'main' : 'counter']) === 0n);
+}
+
+export function reviewBurdenBasis(stage: Stage, rule: Rule) {
+  const { action, level, appellant } = reviewTerms(stage);
+  if (stage.level !== level || rule.mode !== reviewBurdenMode(level) || rule.scope !== `${level} 비용` || rule.appealPart ||
+    rule.claim !== (stage.counter ? '본소와 반소' : '') || rule.targetStageIds || rule.targetCostIds) {
+    throw Error(`${rule.mode}은 ${rule.mode === cassationBurdenMode ? '상고심' : '항소심'} 비용 전체에만 적용할 수 있습니다.`);
+  }
+  const values = reviewScopeValues(stage);
+  if (!values || !stage.mainValueTarget) throw Error(`${action}범위 상세 입력에서 양측 ${appellant}과 불복금액을 확인하세요.`);
+
+  const main = appealClaimValue(values.main);
+  const counter = stage.counter ? appealClaimValue(values.counter) : 0n;
+  if (main === null || counter === null || main + counter === 0n)
+    throw Error(`본소·반소 ${action}범위와 불복금액을 확인하세요. 전체 ${level} 소가는 0원보다 커야 합니다.`);
+  if (main > 0n && counter > 0n && stage.counterFeeMode !== '합산')
+    throw Error(`본소와 반소를 모두 ${action}한 경우 이 주문의 비율은 소가 관계가 합산일 때 계산할 수 있습니다.`);
+
+  const applicantIsPlaintiff = stage.mainValueTarget === '신청인측';
+  let applicant = 0n;
+  let respondent = 0n;
+  const collect = (claim: AppealClaimValues, applicantAsPlaintiff: boolean) => {
+    const applicantPart = applicantAsPlaintiff ? claim.plaintiff : claim.defendant;
+    const respondentPart = applicantAsPlaintiff ? claim.defendant : claim.plaintiff;
+    if (applicantPart.partyIds.some(id => !rule.left.includes(id)) || respondentPart.partyIds.some(id => !rule.right.includes(id)))
+      throw Error(`이 주문의 비율을 적용하려면 입력한 불복금액에 해당하는 양측 ${appellant}을 모두 주문 대상에 포함해야 합니다.`);
+    applicant += appealPortionValue(claim, applicantAsPlaintiff ? '원고' : '피고')!;
+    respondent += appealPortionValue(claim, applicantAsPlaintiff ? '피고' : '원고')!;
+  };
+  collect(values.main, applicantIsPlaintiff);
+  if (stage.counter && values.counter) collect(values.counter, !applicantIsPlaintiff);
+  const totalLabel = stage.claimExpansions?.length ? `전체 ${level} 불복금액` : `전체 ${level} 소가`;
+  return { applicant, respondent, total: applicant + respondent, totalLabel };
+}
+
+export function reviewBurdenDescription({ applicant, respondent, total, totalLabel }: ReturnType<typeof reviewBurdenBasis>): string {
+  return `신청인 측 불복금액 ${applicant.toLocaleString('ko-KR')}원 · 피신청인 측 불복금액 ${respondent.toLocaleString('ko-KR')}원 · ${totalLabel} ${total.toLocaleString('ko-KR')}원`;
 }
 
 export function appealValueIssues(stage: Stage, parties: Party[]): string[] {

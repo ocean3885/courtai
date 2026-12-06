@@ -3,7 +3,9 @@
 import { useMemo, useState } from 'react';
 import { isApplicantSideParty, type Cost, type Party, type Stage } from './caseInput';
 import { money, type Amount, type ReviewedExpense } from './costReview';
-import { calculateLitigationCosts, expenseRemark, type LitigationCalculation } from './litigationCalculation';
+import { calculateLitigationCosts, describeOrder, expenseRemark, type LitigationCalculation } from './litigationCalculation';
+import { isReviewBurdenMode, reviewTerms } from './appealValues';
+import { unallocatedApplicationNotice } from './applicationCosts';
 import { CostStatementModal } from './CostStatementModal';
 import { buildSettlementReport } from './settlementReport';
 
@@ -37,9 +39,9 @@ function SettlementDetails({ rows, formula, label }: { rows: Settlement[]; formu
       <div><dt>A · 피신청인이 신청인에게 부담할 본안비용</dt><dd className="mt-1 break-all font-medium tabular-nums">{readableWon(row.forward)}</dd></div>
       <div><dt>B · 신청인이 피신청인에게 부담할 본안비용</dt><dd className="mt-1 break-all font-medium tabular-nums">{readableWon(row.reverse)}{row.respondentRecoveryExcluded && ' (판결 주문상 상환 없음)'}</dd></div>
       <div className="border-t border-slate-200 pt-2"><dt>본안 차액 · A − B (신청인 기준)</dt><dd className="mt-1 break-all tabular-nums">{readableWon(row.net)}</dd></div>
-      <div><dt>C · 확정신청비용 중 피신청인 부담액</dt><dd className="mt-1 break-all tabular-nums">{readableWon(row.applicationAmount)}</dd></div>
+      <div><dt>C · 확정신청비용 중 {row.applicationUnallocated ? '산출된 부담액' : '피신청인 부담액'}</dt><dd className="mt-1 break-all tabular-nums">{readableWon(row.applicationAmount)}</dd></div>
       <div><dt>정산 차액 · A − B + C (신청인 기준)</dt><dd className="mt-1 break-all tabular-nums">{readableWon(row.combinedAmount)}{row.negative && ' (신청인 지급 방향)'}</dd></div>
-      <div className="border-t border-slate-200 pt-2"><dt>최종 지급액에서만 1원 미만 버림</dt><dd className="mt-1 break-all tabular-nums">{row.payable.n === BigInt(0) ? '지급할 금액 없음' : `${label(row.payer)} → ${recipients} ${rows.length > 1 ? '각 ' : ''}${money(row.payable)}`} · 절사액 {readableWon(row.discarded)}</dd></div>
+      <div className="border-t border-slate-200 pt-2"><dt>{row.applicationUnallocated ? '현재 산출액에서' : '최종 지급액에서만'} 1원 미만 버림</dt><dd className="mt-1 break-all tabular-nums">{row.payable.n === BigInt(0) ? (row.applicationUnallocated ? '현재 산출액 0원' : '지급할 금액 없음') : `${label(row.payer)} → ${recipients} ${rows.length > 1 ? '각 ' : ''}${money(row.payable)}`} · 절사액 {readableWon(row.discarded)}</dd></div>
     </dl>
     <p className="mt-2 text-xs text-slate-500">중간 금액은 보기 쉽게 원 미만을 생략한 참고값입니다. 표시값끼리 계산하면 차이가 날 수 있으며, 실제 정산은 생략 전 정밀값으로 계산합니다.</p>
   </details>;
@@ -56,8 +58,17 @@ export function CostReview({ parties, stages, applicationCosts, applicationCaseN
     </section>;
   }
   const { main, application, settlements } = calculation;
+  const applicationUnallocated = Boolean(application.unallocatedRelations?.size);
   const { lines, errors } = main;
   const report = buildSettlementReport(calculation);
+  const reviewOrders = errors.length ? [] : stages.flatMap(stage =>
+    stage.rules.filter(rule => isReviewBurdenMode(rule.mode)).map(rule => ({ stage, rule,
+      lines: lines.filter(line => line.stageId === stage.id && line.reviewBurdenRuleId === rule.id) }))
+  ).filter(order => order.lines.length);
+  const partyName = (id: string) => {
+    const party = parties.find(p => p.id === id);
+    return party ? label(party) : id;
+  };
   const hasExpenses = !!main.expenses.length || !!application.expenses.length;
   const stagesWithExpenses = calculation.stageResults.filter(result => result.expenses.length);
   const won = (amount: bigint) => `${amount.toLocaleString('ko-KR')}원`;
@@ -92,7 +103,7 @@ export function CostReview({ parties, stages, applicationCosts, applicationCaseN
         <div>
           <h2 className="text-xl font-bold text-slate-900">소송비용 계산 및 상환액 산출</h2>
           <p className="mt-1 text-xs text-slate-500">
-            판결 주문의 부담 비율과 법정 한도 및 상계를 반영한 최종 정산 결과입니다.
+            판결 주문의 부담 비율과 법정 한도 및 상계를 반영한 정산 결과입니다.
           </p>
         </div>
         {(!!lines.length || !!application.lines.length) && (
@@ -135,8 +146,10 @@ export function CostReview({ parties, stages, applicationCosts, applicationCaseN
         </div>
       )}
 
+      {applicationUnallocated && <p role="status" className="rounded-lg bg-blue-50 p-3 text-sm text-slate-700">{unallocatedApplicationNotice}</p>}
+
       {!!settlements.length && <div className="space-y-2" aria-label="최종 상환액 및 계산 내역">
-        <h3 className={heading}>최종 상환액 및 계산 내역</h3>
+        <h3 className={heading}>{applicationUnallocated ? '상환 산출액 및 계산 내역' : '최종 상환액 및 계산 내역'}</h3>
         <ol className="divide-y divide-slate-200 rounded-lg border border-slate-200">
           {report.map(({ rows, formula }, index) => {
             const row = rows[0];
@@ -147,8 +160,9 @@ export function CostReview({ parties, stages, applicationCosts, applicationCaseN
                 {marker}. {row.missing
                   ? <>{label(row.b)} · {label(row.a)} <span className="text-amber-800">계산 미완료</span></>
                   : row.payable.n === BigInt(0)
-                    ? <>{label(row.b)} · {label(row.a)} <span className="text-slate-600">지급할 금액 없음</span></>
+                    ? <>{label(row.b)} · {label(row.a)} <span className="text-slate-600">{row.applicationUnallocated ? '현재 산출액 0원' : '지급할 금액 없음'}</span></>
                     : <>{label(row.payer)} → {recipients}에게 {rows.length > 1 ? '각 ' : ''}<strong className="tabular-nums text-blue-950">{money(row.payable)}</strong></>}
+                {row.applicationUnallocated && ' · 미배분 신청비용 제외'}
               </h4>
               {row.missing && <p className="text-xs text-amber-800">{row.missing}</p>}
               {!row.missing && <SettlementDetails rows={rows} formula={formula} label={label} />}
@@ -157,9 +171,20 @@ export function CostReview({ parties, stages, applicationCosts, applicationCaseN
         </ol>
       </div>}
 
+      {reviewOrders.map(({ stage, rule, lines }) => <details key={stage.id + ':' + rule.id} className="space-y-2 rounded-lg border border-slate-200 p-3 text-xs">
+        <summary className="cursor-pointer text-sm font-semibold text-blue-800">{reviewTerms(stage).action}로 인한 비용 부담 계산 상세</summary>
+        <p>{describeOrder(rule, parties, label, stage)}</p>
+        <ul className="space-y-1">
+          {lines.map((line, i) => <li key={i}>
+            {line.kind} · {partyName(line.debtor)} → {partyName(line.owner)}: <strong>{money(line.amount)}</strong>
+            <span className="ml-2 text-slate-600">{line.formula}</span>
+          </li>)}
+        </ul>
+      </details>)}
+
       {hasExpenses && <div className="space-y-2" aria-label="인정 비용 총액">
         <h3 className={heading}>인정 비용 내역 <span className="font-normal text-slate-500">(부담률 적용 전)</span></h3>
-        <p className="text-xs text-slate-600">지출 비용 중 인정된 금액입니다. 실제 지급액은 위 최종 상환액에 표시됩니다.</p>
+        <p className="text-xs text-slate-600">지출 비용 중 인정된 금액입니다. 상환 산출액은 위 정산 결과에서 확인할 수 있습니다.</p>
         <div className="overflow-x-auto rounded-lg border border-slate-200">
           <table className="w-full min-w-[840px] text-sm" aria-label="심급·비목별 인정 비용">
             <thead className="bg-slate-50 text-slate-700">

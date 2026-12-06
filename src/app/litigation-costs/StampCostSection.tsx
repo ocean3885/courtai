@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { costOwnerIds, isApplicantCost, stageLevel, type Cost, type Party, type PartySide, type Stage } from './caseInput';
 import { inferredCostClaim, inferredCostAppealPart } from './costReview';
-import { bindStampScope, isTotalStamp, splitStampCost, stampScopeIssue, stampScopes, type StampScope } from './stampCosts';
+import { bindStampScope, isTotalStamp, splitStampCost, stampScopeIssue, stampScopes, summedStampScopeValues, type StampScope } from './stampCosts';
 import { createStageCost } from './caseCommands';
 import { CostEditor } from './CostEditor';
 import { AppealStampSection } from './AppealStampSection';
@@ -89,7 +89,9 @@ export function StampCostSection({ stage: s, stages, parties, side, label, onCos
     return <AppealStampSection stage={s} stages={stages} parties={parties} side={side}
     label={label} onCostsChange={onCostsChange} costs={costs} section={section}
     legacy={costs.filter(cost => !isTotalStamp(cost) && cost.stampEntry !== 'expansion').map(legacyEditor)} />;
+  const showSharedReference = Boolean(summedStampScopeValues(s, level, scopes));
   return <section aria-label={side + ' 인지대'} className="space-y-3 border-t border-slate-200 pt-3">
+    {showSharedReference && <StampFeeReference stage={s} level={level} scopes={scopes} />}
     {scopes.map(scope => {
       const scopeCosts = costs.filter(cost => matches(cost, scope));
       return <div key={scope.key} className="space-y-2">
@@ -98,7 +100,7 @@ export function StampCostSection({ stage: s, stages, parties, side, label, onCos
           <button type="button" className={button} onClick={() => onCostsChange([...s.costs, createStageCost(s, parties, side === '신청인측' ? 'applicant' : 'opponent', '인지대', uid(), scope)])}>+ {scope.label}</button>
         </div>
         {!scopeCosts.length && scope.ownerIds.length === 1 && <p className="text-xs text-slate-600">납부대상 · {label(parties.find(p => p.id === scope.ownerIds[0])!)}</p>}
-        <StampFeeReference stage={s} level={level} scopes={[scope]} />
+        {!showSharedReference && <StampFeeReference stage={s} level={level} scopes={[scope]} />}
         {scopeCosts.map(editor)}
       </div>;
     })}

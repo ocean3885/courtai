@@ -4,6 +4,7 @@ import { reviewAutomaticApplicationCosts } from './applicationCosts';
 import { settleCosts } from './settlements';
 import { ordinaryFeeFormula } from './ordinaryFee';
 import { calculationSupportIssues } from './calculationSupport';
+import { isReviewBurdenMode, reviewBurdenBasis, reviewBurdenDescription } from './appealValues';
 
 const sum = (expenses: ReviewedExpense[]) => expenses.reduce((total, e) => total + e.recognized, BigInt(0));
 
@@ -55,14 +56,19 @@ export function expenseRemark(expense: ReviewedExpense): string {
     recognized !== net ? `실지출 ${won(net)} → 검토 인정액 ${won(recognized)}` : '', cost.evidence].filter(Boolean).join(' · ');
 }
 
-export function describeOrder(rule: Rule, parties: Party[], label: (p: Party) => string): string {
+export function describeOrder(rule: Rule, parties: Party[], label: (p: Party) => string, stage?: Stage): string {
   const names = (ids: string[]) => ids.map(id => { const p = parties.find(p => p.id === id); return p ? label(p) : '당사자 확인 필요'; }).join(', ');
   const left = names(rule.left), right = names(rule.right);
   let content: string;
   try {
-    const leftRate = burden(rule, false), rightRate = burden(rule, true);
-    content = rule.mode === '각자 부담' ? '각자 부담'
-      : `${left} ${leftRate.n}/${leftRate.d} 부담 · ${right} ${rightRate.n}/${rightRate.d} 부담`;
+    if (isReviewBurdenMode(rule.mode)) {
+      content = `${rule.mode} (인지대 각자 부담 · 변호사보수 불복금액 비율 · 송달료 양측 균분)`;
+      if (stage) content += ` · ${reviewBurdenDescription(reviewBurdenBasis(stage, rule))}`;
+    } else {
+      const leftRate = burden(rule, false), rightRate = burden(rule, true);
+      content = rule.mode === '각자 부담' ? '각자 부담'
+        : `${left} ${leftRate.n}/${leftRate.d} 부담 · ${right} ${rightRate.n}/${rightRate.d} 부담`;
+    }
   } catch { content = '부담 내용 입력 확인 필요'; }
   return `${left} ↔ ${right} · ${rule.scope}${rule.claim ? ` · ${rule.claim}` : ''}${rule.appealPart ? ` · ${rule.appealPart} 불복분` : ''} : ${content}`;
 }

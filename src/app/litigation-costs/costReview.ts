@@ -14,7 +14,7 @@ import {
   type Stage,
   type ValueMode,
 } from './caseInput';
-import { appealClaimValue, appealPortionValue, appealValueIssues, isUnchallengedCassationClaim, reviewScopeValues, reviewTerms } from './appealValues';
+import { appealClaimValue, appealPortionValue, appealValueIssues, isReviewBurdenMode, isUnchallengedCassationClaim, reviewBurdenBasis, reviewScopeValues, reviewTerms } from './appealValues';
 import { ordinaryFeeLimit } from './ordinaryFee';
 import { claimRelationAmounts, relationAmounts } from './relationValues';
 import { isTotalStamp, stampCostLabel, stampScopeIssue, stampScopes, stampScopeValue } from './stampCosts';
@@ -302,6 +302,24 @@ export function burden(rule: Rule, ownerOnLeft: boolean) {
       throw Error('부담 방식을 선택하세요.');
   }
 }
+
+function expenseBurden(expense: ReviewedExpense, rule: Rule, owner: string, basis?: ReturnType<typeof reviewBurdenBasis>) {
+  const ownerOnLeft = rule.left.includes(owner);
+  if (!isReviewBurdenMode(rule.mode)) return { label: '부담률 적용', factor: burden(rule, ownerOnLeft) };
+  if (!basis) throw Error('해당 심급의 부담 주문과 불복금액을 확인하세요.');
+  if (expense.cost.kind === '인지대') return { label: '인지대 각자 부담', factor: nothing };
+  if (expense.cost.kind === '송달료') return { label: '송달료 양측 균분', factor: fraction(1n, 2n) };
+  if (expense.cost.kind === '변호사보수') {
+    const opponentValue = ownerOnLeft ? basis.respondent : basis.applicant;
+    const side = ownerOnLeft ? '피신청인 측' : '신청인 측';
+    return {
+      label: `${side} 불복금액 ${money(fraction(opponentValue))} ÷ ${basis.totalLabel} ${money(fraction(basis.total))}`,
+      factor: fraction(opponentValue, basis.total),
+    };
+  }
+  if (expense.recognized === zero) return { label: '산입액 없음', factor: nothing };
+  throw Error('이 주문은 인지대·변호사보수·송달료만 자동 계산합니다. 기타 비용의 부담 기준을 확인하세요.');
+}
 const includesOwner = (r: Rule, id: string) => r.left.includes(id) || r.right.includes(id);
 type SpecificClaim = '본소' | '반소';
 export function needsClaimAllocation(stages: Stage[], index: number, ownerIds?: string[]): boolean {
@@ -372,8 +390,15 @@ function claimPortions(c: Cost, stages: Stage[], index: number, parties: Party[]
   const reviewValues = reviewScopeValues(s);
   if ((stageLevel(s, index) === '항소심' || s.cassationValues) && c.appealPart && !reviewValues?.counter)
     throw Error(`반소 불복 부분별 비용을 적용하려면 ${reviewTerms(s).level} 반소 불복분 상세 입력을 확인하세요.`);
-  if (reviewValues && c.kind === '인지대' && !claim)
-    throw Error(`${reviewTerms(s).appellant} 정보만으로 이 인지대의 청구를 확정할 수 없습니다. 청구별 인지대 내역으로 지정하거나 나누어 입력하세요.`);
+  if (reviewValues && c.kind === '인지대' && !claim) {
+    // A legacy stamp can stay unsplit if every applicable order excludes it from recovery.
+    const onlySelfPaid = !separate && s.rules.some(rule => isReviewBurdenMode(rule.mode)) && owners.every(owner => {
+      const routes = resolveRuleRoutes(stages, index, owner, c.ruleId);
+      return routes.every(route => isReviewBurdenMode(route.rule.mode));
+    });
+    if (!onlySelfPaid)
+      throw Error(`${reviewTerms(s).appellant} 정보만으로 이 인지대의 청구를 확정할 수 없습니다. 청구별 인지대 내역으로 지정하거나 나누어 입력하세요.`);
+  }
   if (claim !== '공통' && isUnchallengedCassationClaim(s, claim))
     throw Error('상고하지 않은 청구에 지정된 비용의 발생 범위를 확인하세요.');
   const activeClaims = (['본소', '반소'] as const).filter(part => !isUnchallengedCassationClaim(s, part));
@@ -614,6 +639,7 @@ type Line = {
   amount: Amount;
   formula: string;
   order: string;
+  reviewBurdenRuleId?: string;
   exactAmount: Amount;
   steps: CalculationStep[];
 };
@@ -623,8 +649,19 @@ export function reviewCosts(stages: Stage[], parties: Party[]) {
   const unsupported = calculationSupportIssues(stages);
   if (unsupported.length) return { lines, errors: unsupported, ownerTotals: new Map<string, Amount>(),
     expenses: [] as (ReviewedExpense & { stageId: string })[] };
-  stages.forEach((stage, index) => appealValueIssues(stage, parties).forEach(issue =>
-    errors.push(`${stageLevel(stage, index)} · ${issue}`)));
+  const reviewBases = new Map<Rule, ReturnType<typeof reviewBurdenBasis>>();
+  stages.forEach((stage, index) => {
+    const level = stageLevel(stage, index);
+    appealValueIssues(stage, parties).forEach(issue => errors.push(`${level} · ${issue}`));
+    stage.rules.forEach((rule, i) => {
+      if (!isReviewBurdenMode(rule.mode)) return;
+      try {
+        reviewBases.set(rule, reviewBurdenBasis(stage, rule));
+      } catch (error) {
+        errors.push(`${level} 주문 ${i + 1} · ${(error as Error).message}`);
+      }
+    });
+  });
   for (const stage of stages) {
     const seenExpansions = new Set<string>();
     for (const expansion of stage.claimExpansions || []) {
@@ -667,7 +704,8 @@ export function reviewCosts(stages: Stage[], parties: Party[]) {
             const ownerShare = portion.ownerWeight || (s.allocationByClaim
               ? costOwnerWeights(c, owners, s, parties, portion.claim)[j] : shares[j]);
             owned = add(owned, product(value, product(portion.weight, ownerShare)));
-            const allZero = routes.every(r => burden(r.rule, r.rule.left.includes(owner)).n === zero);
+            const rates = routes.map(({ rule }) => expenseBurden(expense, rule, owner, reviewBases.get(rule)));
+            const allZero = rates.every(rate => rate.factor.n === zero);
             if (!allZero && routes.length > 1 && !method)
               throw Error('상대방 전체의 비용 배분 기준(균분/안분)을 선택하세요.');
             const counterpartIds = routes.map(r => r.debtor);
@@ -684,11 +722,10 @@ export function reviewCosts(stages: Stage[], parties: Party[]) {
             const parts = allZero ? routes.map(() => fraction(one)) : related
               ? related.map(n => fraction(n, relatedSum!)) : weights(counterpartIds, method || '', s, parties, portion.claim);
             routes.forEach(({ debtor, rule, source }, k) => {
-              const rate = burden(rule, rule.left.includes(owner));
               const calculation = calculateSteps(value, [
                 { label: '본소·반소 배분', factor: portion.weight },
                 { label: '공동비용 귀속', factor: ownerShare },
-                { label: '부담률 적용', factor: rate },
+                rates[k],
                 { label: related ? '상대방별 배분 (관계별 소가)' : '상대방별 배분', factor: parts[k] },
               ]);
               pending.push({
@@ -700,7 +737,9 @@ export function reviewCosts(stages: Stage[], parties: Party[]) {
                 owner,
                 debtor,
                 ...calculation,
+                ...(isReviewBurdenMode(rule.mode) ? { reviewBurdenRuleId: rule.id } : {}),
                 order: stageLevel(stages[source], source) + ' · ' + rule.scope +
+                  (isReviewBurdenMode(rule.mode) ? ` · ${rule.mode}` : '') +
                   (rule.appealPart ? ` · 반소 ${rule.appealPart} 불복분` : ''),
               });
             });

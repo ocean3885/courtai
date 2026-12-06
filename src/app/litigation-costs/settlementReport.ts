@@ -44,7 +44,7 @@ export function buildSettlementReport(calculation: Calculation) {
   const relations = reportIndex(calculation);
   for (const row of calculation.settlements) {
     const formula = row.missing ? '' : settlementFormula(row, calculation, relations);
-    const key = row.missing || row.payable.n === BigInt(0)
+    const key = row.missing || row.applicationUnallocated || row.payable.n === BigInt(0)
       ? JSON.stringify([row.a.id, row.b.id])
       : JSON.stringify([row.payer.id, row.negative, String(row.payable.n), formula,
         [row.forward, row.reverse, row.applicationAmount].map(value => [String(value.n), String(value.d)])]);

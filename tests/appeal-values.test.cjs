@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const load = require('./load-ts.cjs')();
-const { appealAppellantSide, appealClaimValue, appealValueIssues } = load('src/app/litigation-costs/appealValues.ts');
+const { appealAppellantSide, appealBurdenMode, appealClaimValue, appealValueIssues, cassationBurdenMode } = load('src/app/litigation-costs/appealValues.ts');
 const { reviewCosts, stageEffectiveValue, counterEffectiveValue, resolveFeeBasisValue, inferredCostClaim, inferredCostAppealPart, money } = load('src/app/litigation-costs/costReview.ts');
 const { calculateLitigationCosts, describeOrder } = load('src/app/litigation-costs/litigationCalculation.ts');
 const { validateLitigationCostCaseData } = load('src/lib/litigation-cost-validation.ts');
@@ -120,6 +120,138 @@ test('반소만 상고한 경우 상고심 인지대와 보수는 독립된 불�
   assert.match(html, /상고심 인지대/);
   s.costs[2].claim = '본소';
   assert.match(reviewCosts([s], parties).errors.join(' '), /상고하지 않은 청구/);
+});
+
+test('각자의 상고로 인한 비용은 인정 보수에 상대방 불복비율, 송달료에 1/2, 인지대에 0을 적용한다', () => {
+  const { restoreLitigationCase } = load('src/app/litigation-costs/caseMigration.ts');
+  const { CostStatementModal } = load('src/app/litigation-costs/CostStatementModal.tsx');
+  const { CostReview } = load('src/app/litigation-costs/CostReview.tsx');
+  const { renderToStaticMarkup } = require('react-dom/server');
+  const { createElement } = require('react');
+  const part = (id, amount) => ({ partyIds: [id], amount: String(amount) });
+  const s = { ...appeal(), id: 'cassation', level: '상고심', appealValues: undefined,
+    cassationValues: {
+      main: { plaintiff: part('a', 35_000_000), defendant: part('b', 15_000_000) },
+      counter: { plaintiff: part('b', 25_000_000), defendant: part('a', 25_000_000) },
+    },
+    rules: [rule('cassation-order', '본소와 반소', cassationBurdenMode, { scope: '상고심 비용' })],
+    costs: [cost('af', 'a', '변호사보수', 7_000_000, { recognized: '6000000' }), cost('bf', 'b', '변호사보수', 3_000_000),
+      cost('ad', 'a', '송달료', 120_000), cost('bd', 'b', '송달료', 80_000),
+      cost('as', 'a', '인지대', 300_000, { stampEntry: 'cassation-total', claim: '공통', side: '신청인측', refund: '10000' }),
+      cost('bs', 'b', '인지대', 200_000, { stampEntry: 'cassation-total', claim: '공통', side: '피신청인측' })],
+  };
+  const data = { court: '', caseNumber: '', applicationDate: '', parties, stages: [s], applicationCosts: [] };
+  const restored = restoreLitigationCase(JSON.parse(JSON.stringify(data)));
+  assert.equal(restored.stages[0].rules[0].mode, cassationBurdenMode);
+  const run = (...stages) => calculateLitigationCosts(parties, stages, []);
+  const result = run(...restored.stages);
+  assert.deepEqual(result.errors, []);
+  assert.deepEqual(result.main.lines.filter(line => ['af', 'bf', 'ad', 'bd'].includes(line.costId)).map(line =>
+    [line.costId, line.amount.n, line.amount.d]), [['af', 2_400_000n, 1n], ['bf', 1_800_000n, 1n], ['ad', 60_000n, 1n], ['bd', 40_000n, 1n]]);
+  assert(result.main.lines.filter(line => ['as', 'bs'].includes(line.costId)).every(line => line.amount.n === 0n));
+  assert.equal(result.main.expenses.find(e => e.cost.id === 'as').recognized, 290_000n);
+  assert.deepEqual([result.settlements[0].payer.id, result.settlements[0].payable.n], ['b', 620_000n]);
+  const html = renderToStaticMarkup(createElement(CostStatementModal, { ...restored, label: p => p.id, onClose() {} }));
+  assert.match(html, /신청인 측 불복금액 60,000,000원 · 피신청인 측 불복금액 40,000,000원 · 전체 상고심 소가 100,000,000원/);
+  assert.match(html, /620,000원/);
+  assert.match(html, /송달료 양측 균분/);
+  const resultsHtml = renderToStaticMarkup(createElement(CostReview, { ...restored, label: p => p.id }));
+  assert.match(resultsHtml, /상고로 인한 비용 부담 계산 상세/);
+  assert.match(resultsHtml, /620,000원/);
+  assert.match(resultsHtml, /피신청인 측 불복금액 40,000,000원 ÷ 전체 상고심 소가 100,000,000원/);
+
+  const legacy = { ...s, costs: [...s.costs, cost('legacy', 'a', '인지대', 3000)] };
+  const legacyResult = run(legacy);
+  assert.deepEqual(legacyResult.errors, []);
+  assert.equal(legacyResult.main.lines.find(line => line.costId === 'legacy').amount.n, 0n);
+
+  const prior = appeal();
+  prior.rules = [rule('prior', '본소와 반소', '2측 전부 부담')];
+  prior.costs = [cost('prior-delivery', 'a', '송달료', 10_000)];
+  assert.deepEqual(run(prior, s).main.lines.filter(line => line.stageId === prior.id), run(prior).main.lines);
+
+  const reversedRoles = structuredClone(s);
+  reversedRoles.mainValueTarget = '피신청인측';
+  for (const claim of Object.values(reversedRoles.cassationValues))
+    [claim.plaintiff, claim.defendant] = [claim.defendant, claim.plaintiff];
+  assert.equal(run(reversedRoles).settlements[0].payable.n, 620_000n);
+
+  const onePayer = { ...s, costs: s.costs.filter(c => c.id !== 'bd') };
+  assert.equal(run(onePayer).settlements[0].payable.n, 660_000n);
+  const reversePayment = { ...s, costs: s.costs.map(c => c.id === 'bf' ? { ...c, paid: '6000000' } : c) };
+  const reversed = run(reversePayment).settlements[0];
+  assert.deepEqual([reversed.payer.id, reversed.payable.n], ['a', 1_180_000n]);
+
+  const oldOrder = { ...s, rules: [{ ...s.rules[0], mode: '각자 부담' }] };
+  assert.equal(run(oldOrder).settlements[0].payable.n, 0n);
+  for (const [stage, error] of [
+    [{ ...s, cassationValues: undefined }, /상고범위 상세 입력/],
+    [{ ...s, counterFeeMode: '흡수' }, /합산일 때/],
+    [{ ...s, rules: [{ ...s.rules[0], scope: '소송총비용' }] }, /상고심 비용 전체에만/],
+    [{ ...s, costs: [...s.costs, cost('other', 'a', '기타 비용', 100)] }, /기타 비용의 부담 기준/],
+  ]) {
+    const invalid = run(stage);
+    assert.match(invalid.errors.join(' '), error);
+    assert.deepEqual(invalid.main.lines, []);
+  }
+  const application = cost('app', 'a', '송달료', 20_000);
+  for (const stage of [s, { ...s, level: '항소심', appealValues: s.cassationValues, cassationValues: undefined,
+    costs: s.costs.filter(c => c.kind !== '인지대'), rules: [rule('appeal-order', '본소와 반소', appealBurdenMode)] }]) {
+    const withApplication = calculateLitigationCosts(parties, [stage], [application]);
+    assert.deepEqual(withApplication.errors, []);
+    assert.equal(withApplication.applicationTotal, 20_000n);
+    assert.deepEqual(withApplication.application.lines, []);
+    assert.equal(withApplication.settlements[0].applicationUnallocated, true);
+    assert.equal(withApplication.settlements[0].payable.n, 620_000n);
+    assert.equal(withApplication.settlements[0].missing, '');
+  }
+  const pendingProps = { ...restored, applicationCosts: [application], label: p => p.id };
+  for (const view of [CostReview, CostStatementModal]) {
+    const html = renderToStaticMarkup(createElement(view, { ...pendingProps, onClose() {} }));
+    assert.match(html, /미배분 신청비용 제외/);
+    assert.match(html, /620,000원/);
+    assert.doesNotMatch(html, /신청비용 입력 확인 필요/);
+  }
+  const manual = { ...application, application: { useManualAllocation: true, opponentIds: ['b'], rates: { a: { b: { n: '1', d: '2' } } } } };
+  const separatelyReviewed = reviewAutomaticApplicationCosts([manual], parties, [s]);
+  assert.deepEqual(separatelyReviewed.errors, []);
+  assert.equal(separatelyReviewed.lines[0].amount.n, 10_000n);
+  assert.equal(calculateLitigationCosts(parties, [s], [manual]).settlements[0].applicationUnallocated, false);
+  assert.equal(calculateLitigationCosts(parties, [s], [{ ...application, recognized: '0' }]).settlements[0].applicationUnallocated, false);
+});
+
+test('각자의 항소로 인한 비용은 항소 불복금액을 적용하고 상고심 비용이나 청구확장 전용 주문에 섞이지 않는다', () => {
+  const { restoreLitigationCase } = load('src/app/litigation-costs/caseMigration.ts');
+  const s = appeal();
+  s.rules = [rule('appeal-order', '본소와 반소', appealBurdenMode)];
+  s.costs = [cost('af', 'a', '변호사보수', 3_000_000), cost('bf', 'b', '변호사보수', 1_000_000),
+    cost('ad', 'a', '송달료', 90_000), cost('bd', 'b', '송달료', 50_000),
+    cost('stamp', 'a', '인지대', 100_000, { claim: '공통', stampEntry: 'appeal-total' })];
+  const other = { ...appeal(), id: 'cassation', level: '상고심', appealValues: undefined,
+    cassationValues: { ...s.appealValues, main: { ...s.appealValues.main, plaintiff: { partyIds: ['a'], amount: '5000000' } } },
+    rules: [rule('cassation-order', '본소와 반소', cassationBurdenMode, { scope: '상고심 비용' })],
+    costs: [cost('cf', 'a', '변호사보수', 2_000_000)],
+  };
+  const data = { court: '', caseNumber: '', applicationDate: '', parties, stages: [s, other], applicationCosts: [] };
+  const restored = restoreLitigationCase(JSON.parse(JSON.stringify(data)));
+  assert.equal(restored.stages[0].rules[0].mode, appealBurdenMode);
+  const result = calculateLitigationCosts(parties, restored.stages, []);
+  assert.deepEqual(result.errors, []);
+  assert.equal(result.settlements[0].payable.n, 1_353_333n);
+  assert.equal(money(result.settlements[0].discarded), '1/3원');
+  assert.deepEqual(result.main.lines.map(line => [line.costId, money(line.amount)]),
+    [['af', '1,000,000원'], ['bf', '2,000,000/3원'], ['ad', '45,000원'], ['bd', '25,000원'], ['stamp', '0원'], ['stamp', '0원'], ['cf', '1,000,000원']]);
+  assert.match(result.main.lines[0].formula, /15,000,000원 ÷ 전체 항소심 소가 45,000,000원/);
+  assert.match(result.main.lines.at(-1).formula, /15,000,000원 ÷ 전체 상고심 소가 30,000,000원/);
+  assert.match(describeOrder(s.rules[0], parties, p => p.id, s), /각자의 항소로 인한 비용 부담.*전체 항소심 소가 45,000,000원/);
+
+  s.claimExpansions = [{ id: 'extension', claim: '반소', partyId: 'b', before: '25000000', after: '30000000' }];
+  s.costs.push(cost('extension-stamp', 'b', '인지대', 30_000, { claim: '반소', stampEntry: 'expansion', expansionId: 'extension' }));
+  s.rules.push(rule('extension-order', '반소', '1측 전부 부담', { scope: '선택 비용', targetStageIds: [s.id], targetCostIds: ['extension-stamp'] }));
+  const withExpansion = calculateLitigationCosts(parties, [s], []);
+  assert.deepEqual(withExpansion.errors, []);
+  assert.equal(withExpansion.main.lines.find(line => line.costId === 'extension-stamp').amount.n, 30_000n);
+  assert.match(withExpansion.main.lines[0].formula, /전체 항소심 불복금액 45,000,000원/);
 });
 
 test('쌍방 상고 소가는 양측 불복금액으로 계산하고 기존 상고심 직접 입력은 유지한다', () => {

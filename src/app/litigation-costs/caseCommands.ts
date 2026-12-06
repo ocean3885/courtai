@@ -1,9 +1,15 @@
-import { appealClaimValue, reviewScopeKeys, reviewTerms } from './appealValues';
+import { appealClaimValue, isReviewBurdenMode, reviewScopeKeys, reviewTerms } from './appealValues';
 import { costOwnerIds, isApplicantSideParty, usesClaimRelations, type AppealValues, type Cost, type Party, type Stage } from './caseInput';
 import { bindStampScope, isTotalStamp, syncTotalStampOwners, type StampScope } from './stampCosts';
 
 export function patchCaseStage(stages: Stage[], id: string, patch: Partial<Stage>): Stage[] {
-  return stages.map(stage => stage.id === id ? { ...stage, ...patch } : stage);
+  return stages.map(stage => {
+    if (stage.id !== id) return stage;
+    const next = { ...stage, ...patch };
+    if (Boolean(stage.counter) === Boolean(next.counter)) return next;
+    return { ...next, rules: (next.rules || []).map(rule => isReviewBurdenMode(rule.mode)
+      ? { ...rule, claim: next.counter ? '본소와 반소' : '' } : rule) };
+  });
 }
 
 export function createStageCost(stage: Stage, parties: Party[], side: 'applicant' | 'opponent', kind: string,

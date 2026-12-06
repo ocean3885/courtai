@@ -115,6 +115,19 @@ export function stampScopeValue(scope: StampScope, stage: Stage): bigint | null 
   return values.some(value => value === null) ? null : values.reduce<bigint>((sum, value) => sum + value!, BigInt(0));
 }
 
+export function summedStampScopeValues(stage: Stage, level: Level, scopes: StampScope[]) {
+  if (level === '1심' || !stage.counter || stage.counterFeeMode !== '합산' || scopes.length < 2) return null;
+  let main = 0n;
+  let counter = 0n;
+  for (const scope of scopes) {
+    const value = stampScopeValue(scope, stage);
+    if (value === null) return null;
+    if (scope.claim === '본소') main += value;
+    else counter += value;
+  }
+  return main > 0n && counter > 0n ? { main, counter, total: main + counter } : null;
+}
+
 export function syncTotalStampOwners(cost: Cost, stage: Stage, parties: Party[]): Cost {
   const side = isApplicantCost(cost, parties) ? '신청인측' : '피신청인측';
   const ids = totalStampOwnerIds(stage, parties, side);

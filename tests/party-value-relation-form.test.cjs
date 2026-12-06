@@ -681,10 +681,12 @@ test('항소심 인지대는 측별 합계 입력칸 하나를 표시하고 입�
   assert.equal(nodes(root, n => n.type === 'button' && text(n) === '자동 연결로 돌아가기').length, 0);
   assert.match(text(stampSection(f)), /본소·반소 인지대는 합산해/);
   assert.doesNotMatch(text(stampSection(f, '피신청인측')), /본소·반소 인지대는 합산해/);
-  assert.match(text(stampSection(f)), /본소서면 제출 · \(20,000,000원 × 0\.45% \+ 5,000원\) × 1\.5 = 142,500원/);
-  assert.match(text(stampSection(f)), /전자소송 · 142,500원 × 0\.9 → 128,200원 \(100원 미만 버림\)/);
-  assert.match(text(stampSection(f)), /반소 피고 불복분서면 제출 · .*75,000원/);
-  assert.doesNotMatch(text(stampSection(f, '피신청인측')), /142,500원/);
+  const applicantStampText = text(stampSection(f));
+  assert.match(applicantStampText, /합산 소가 · 본소 20,000,000원 \+ 반소 10,000,000원 = 30,000,000원/);
+  assert.match(applicantStampText, /서면 제출 · \(30,000,000원 × 0\.45% \+ 5,000원\) × 1\.5 = 210,000원/);
+  assert.match(applicantStampText, /전자소송 · 210,000원 × 0\.9 = 189,000원/);
+  assert.equal((applicantStampText.match(/서면 제출 ·/g) || []).length, 1);
+  assert.doesNotMatch(text(stampSection(f, '피신청인측')), /합산 소가/);
   for (const side of ['신청인측', '피신청인측']) {
     assert.equal(nodes(stampSection(f, side), n => n.type === 'button' && text(n).startsWith('+ ')).length, 0);
   }
@@ -695,8 +697,8 @@ test('항소심 인지대는 측별 합계 입력칸 하나를 표시하고 입�
     ['공통', undefined, 'a', '100', 'appeal-total'], ['공통', undefined, 'b', '300', 'appeal-total'],
   ]);
   enterAmount(f.render(), '본소 원고 불복금액 (원)', '30000000');
-  assert.match(text(stampSection(f)), /210,000원/);
-  assert.match(text(stampSection(f)), /전자소송 · 210,000원 × 0\.9 = 189,000원/);
+  assert.match(text(stampSection(f)), /합산 소가 · 본소 30,000,000원 \+ 반소 10,000,000원 = 40,000,000원/);
+  assert.match(text(stampSection(f)), /전자소송 · 277,500원 × 0\.9 → 249,700원 \(100원 미만 버림\)/);
   assert.deepEqual(f.current().costs.map(c => c.paid), ['100', '300']);
   assert.equal(nodes(f.render(), n => n.type === 'select' && n.props['aria-label'] === '반소 비용 적용 불복 부분').length, 0);
 });

@@ -60,6 +60,48 @@ function appealStage() {
   return s;
 }
 
+test('항소·상고 인지액은 같은 측 본소·반소 불복금액을 합산한 소가에 요율과 절사를 한 번 적용한다', () => {
+  const React = require('react');
+  const { renderToStaticMarkup } = require('react-dom/server');
+  const { StampCostSection } = load('src/app/litigation-costs/StampCostSection.tsx');
+  const render = (stage, side = '신청인측') => renderToStaticMarkup(React.createElement(StampCostSection, {
+    stage, stages: [stage], parties, side, label: p => p.id, onCostsChange() {},
+  }));
+
+  for (const [level, key, paper, electronic] of [
+    ['항소심', 'appealValues', '108,700원', '97,800원'],
+    ['상고심', 'cassationValues', '145,000원', '130,500원'],
+  ]) {
+    const { appealValues, ...base } = appealStage();
+    const s = { ...base, level, counterFeeMode: '합산', costs: [], [key]: appealValues };
+    appealValues.main.plaintiff.amount = '8000000';
+    appealValues.counter.defendant.amount = '7000000';
+    appealValues.counter.plaintiff.amount = '20000000';
+
+    const assertCombined = html => {
+      assert.match(html, /합산 소가 · 본소 8,000,000원 \+ 반소 7,000,000원 = <strong>15,000,000원<\/strong>/);
+      assert.equal((html.match(/서면 제출 ·/g) || []).length, 1);
+      assert.equal((html.match(/전자소송 ·/g) || []).length, 1);
+      assert(html.includes(`<strong>${paper}</strong>`));
+      assert(html.includes(`<strong>${electronic}</strong>`));
+    };
+    assertCombined(render(s));
+    const opponent = render(s, '피신청인측');
+    assert.match(opponent, /반소 원고 불복분/);
+    assert.doesNotMatch(opponent, /합산 소가/);
+
+    const absorbed = render({ ...s, counterFeeMode: '흡수' });
+    assert.doesNotMatch(absorbed, /합산 소가/);
+    assert.equal((absorbed.match(/서면 제출 ·/g) || []).length, 2);
+
+    const manual = { ...s, [key]: undefined };
+    assertCombined(render({ ...manual, value: '8000000', counterValue: '7000000' }));
+    const mainOnly = render({ ...manual, value: '8000000', counterValue: '0' });
+    assert.doesNotMatch(mainOnly, /합산 소가/);
+    assert.equal((mainOnly.match(/서면 제출 ·/g) || []).length, 1);
+  }
+});
+
 test('청구별 입력은 공동귀속·관계별 소가·주문 제한 및 최종 정산 결과를 보존', () => {
   for (const method of ['균분', '안분']) {
     const s = appealStage();

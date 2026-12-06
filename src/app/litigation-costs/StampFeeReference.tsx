@@ -1,5 +1,5 @@
 import type { ClaimExpansion, Level, Stage } from './caseInput';
-import { expansionStampEstimate, stampFeeEstimate, stampScopeValue, type StampScope } from './stampCosts';
+import { expansionStampEstimate, stampFeeEstimate, stampScopeValue, summedStampScopeValues, type StampScope } from './stampCosts';
 
 const won = (value: bigint) => `${value.toLocaleString('ko-KR')}원`;
 const referenceBox = 'space-y-1 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700';
@@ -21,22 +21,29 @@ function StampElectronicLine({ paper, electronicAmount, electronicTruncated }: {
 }
 
 export function StampFeeReference({ stage, level, scopes }: { stage: Stage; level: Level; scopes: StampScope[] }) {
-  const rows = scopes.flatMap(scope => {
+  const summed = summedStampScopeValues(stage, level, scopes);
+  const rows = summed ? [{
+    key: '합산', value: summed.total, isCounter: false,
+    heading: <>합산 소가 · 본소 {won(summed.main)} + 반소 {won(summed.counter)} = <strong>{won(summed.total)}</strong></>,
+  }] : scopes.flatMap(scope => {
     const value = stampScopeValue(scope, stage);
     if (value === null || value <= 0n) return [];
-    return [{ scope, value, estimate: stampFeeEstimate(value, level) }];
+    const heading = scope.appealPart ? `${scope.claim} ${scope.appealPart} 불복분` : scope.claim;
+    return [{ key: scope.key, value, isCounter: scope.claim === '반소', heading }];
   });
   if (!rows.length) return null;
-  const hasCounter = rows.some(({ scope }) => scope.claim === '반소');
 
   return <div className={referenceBox}>
     <p className="font-semibold text-slate-800">소가 기준 인지액 (참고)</p>
-    {rows.map(({ scope, value, estimate }) => <div key={scope.key} className={calculationLines}>
-      {level !== '1심' && <p className="font-medium">{scope.claim}{scope.appealPart && ` ${scope.appealPart} 불복분`}</p>}
-      <StampPaperLine value={value} estimate={estimate} />
-      <StampElectronicLine paper={estimate.amount} electronicAmount={estimate.electronicAmount} electronicTruncated={estimate.electronicTruncated} />
-    </div>)}
-    {hasCounter && <p className="text-slate-600">본소와 목적이 같은 반소장의 차액은 반영하지 않습니다.</p>}
+    {rows.map(({ key, value, heading }) => {
+      const estimate = stampFeeEstimate(value, level);
+      return <div key={key} className={calculationLines}>
+        {level !== '1심' && <p className="font-medium">{heading}</p>}
+        <StampPaperLine value={value} estimate={estimate} />
+        <StampElectronicLine paper={estimate.amount} electronicAmount={estimate.electronicAmount} electronicTruncated={estimate.electronicTruncated} />
+      </div>;
+    })}
+    {rows.some(row => row.isCounter) && <p className="text-slate-600">본소와 목적이 같은 반소장의 차액은 반영하지 않습니다.</p>}
   </div>;
 }
 

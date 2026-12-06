@@ -43,6 +43,7 @@ export function settleCosts(
       relationships.add(relationKey(line.debtor, line.owner));
     }
   }
+  application.unallocatedRelations?.forEach(key => relationships.add(key));
   const total = (owner: string, debtor: string) => mainAmounts.get(relationKey(owner, debtor)) ?? nothing;
   return parties.filter(p => p.group === '신청인').flatMap(a =>
     parties.filter(b => b.group === '피신청인' && relationships.has(relationKey(a.id, b.id))).map(b => {
@@ -50,6 +51,7 @@ export function settleCosts(
       const reverse = total(b.id, a.id);
       const net = subtract(forward, reverse);
       const applicationAmount = applicationAmounts.get(relationKey(a.id, b.id)) ?? nothing;
+      const applicationUnallocated = application.unallocatedRelations?.has(relationKey(a.id, b.id)) ?? false;
       const combinedAmount = add(net, applicationAmount);
       const respondentRecoveryExcluded = !main.ownerTotals.has(b.id) && cannotRecover(stages, b.id, a.id);
       let missing = '';
@@ -59,7 +61,7 @@ export function settleCosts(
       const negative = combinedAmount.n < BigInt(0);
       const exactPayable = absoluteAmount(combinedAmount);
       const payable = truncateWon(exactPayable);
-      return { a, b, forward, reverse, net, applicationAmount, combinedAmount, missing,
+      return { a, b, forward, reverse, net, applicationAmount, applicationUnallocated, combinedAmount, missing,
         applicantEntered: main.ownerTotals.has(a.id), respondentEntered: main.ownerTotals.has(b.id), respondentRecoveryExcluded,
         negative, payer: negative ? a : b, receiver: negative ? b : a,
         payable, discarded: subtract(exactPayable, payable) };

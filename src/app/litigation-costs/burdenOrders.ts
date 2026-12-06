@@ -1,6 +1,6 @@
 import { isApplicantSideParty, stageLevel, type AppealRole, type Party, type Rule, type Stage } from './caseInput';
 import { resolveRuleRoutes } from './costReview';
-import { appealPortionValue, isUnchallengedCassationClaim, reviewScopeValues, reviewTerms } from './appealValues';
+import { appealPortionValue, isReviewBurdenMode, isUnchallengedCassationClaim, reviewBurdenBasis, reviewScopeValues, reviewTerms } from './appealValues';
 import { isExpansionStampOrder } from './claimExpansions';
 
 export function suggestedOrder(stage: Stage, parties: Party[], index: number, id: string): Rule {
@@ -78,6 +78,10 @@ export function orderDescription(rule: Rule): string {
 
 export function orderIssues(stage: Stage, rule: Rule, parties: Party[]): string[] {
   const issues: string[] = [];
+  if (isReviewBurdenMode(rule.mode)) {
+    try { reviewBurdenBasis(stage, rule); }
+    catch (error) { issues.push((error as Error).message); }
+  }
   if (rule.mode === '원문만 기록') {
     if (!rule.text?.trim()) issues.push('기록할 부담주문 원문을 입력하세요.');
   }

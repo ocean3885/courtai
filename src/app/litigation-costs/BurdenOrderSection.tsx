@@ -1,7 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { reviewScopeValues } from './appealValues';
+import { isReviewBurdenMode, reviewBurdenBasis, reviewBurdenDescription, reviewBurdenMode, reviewScopeValues } from './appealValues';
 import { isApplicantSideParty, type Party, type Rule, type Stage, stageLevel } from './caseInput';
 import { burden } from './costReview';
 import { canSelectOrderParty, conflictingOrderPairs, orderDescription, orderIssues, orderScopeIssues, patchOrder, percentageFraction, suggestedOrder, summarizeOrders } from './burdenOrders';
@@ -37,7 +37,10 @@ function OrderEditor({ stage, stages, index, rule, parties, label, change }: {
   // Keep the stored fraction exact; switching the display never changes the order.
   const [format, setFormat] = useState<'percent' | 'fraction'>(rule.d === '100' ? 'percent' : 'fraction');
   const level = stageLevel(stage, index);
+  const reviewMode = isReviewBurdenMode(rule.mode);
   const issues = [...orderIssues(stage, rule, parties), ...orderScopeIssues(rule, stages)];
+  const mode = reviewBurdenMode(level);
+  const availableModes = mode ? [...modes, [mode, mode] as const] : modes;
   const selectedIds = [...rule.left, ...rule.right];
   const unused = parties.filter(p => stage.members[p.id] && !selectedIds.includes(p.id));
   const suggested = suggestedOrder(stage, parties, index, rule.id);
@@ -90,7 +93,7 @@ function OrderEditor({ stage, stages, index, rule, parties, label, change }: {
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="space-y-1 text-xs font-semibold text-slate-700">
           <span>주문이 정한 비용 범위</span>
-          <select className={input} value={rule.scope} onChange={e => change({ scope: e.target.value,
+          <select className={input} value={rule.scope} disabled={reviewMode} onChange={e => change({ scope: e.target.value,
             targetStageIds: e.target.value === '선택 비용' ? [stage.id] : undefined, targetCostIds: undefined })}>
             <option value={level + ' 비용'}>{level} 비용만 적용</option>
             {level !== '1심' && <option value="소송총비용">소송총비용 (종전 심급 비용 포함)</option>}
@@ -99,7 +102,7 @@ function OrderEditor({ stage, stages, index, rule, parties, label, change }: {
         </label>
         {stage.counter && <label className="space-y-1 text-xs font-semibold text-slate-700">
           <span>적용 청구</span>
-          <select className={input} value={rule.claim} onChange={e => change({ claim: e.target.value, appealPart: undefined })}>
+          <select className={input} value={rule.claim} disabled={reviewMode} onChange={e => change({ claim: e.target.value, appealPart: undefined })}>
             <option value="">청구 선택</option>
             {['본소와 반소', '본소', '반소'].map(value => <option key={value}
               disabled={conflictingOrderPairs(stage, { ...rule, claim: value }).length > 0}>{value}</option>)}
@@ -147,12 +150,18 @@ function OrderEditor({ stage, stages, index, rule, parties, label, change }: {
         선택한 당사자 관계의 종전 심급 비용까지 이 주문 비율로 덮어씁니다 (미선택 당사자는 종전 주문 유지).
       </p>}
       <div className="grid gap-2 sm:grid-cols-3">
-        {modes.map(([value, title]) => <button key={value} type="button" aria-pressed={rule.mode === value}
-          onClick={() => change({ mode: value })}
+        {availableModes.map(([value, title]) => <button key={value} type="button" aria-pressed={rule.mode === value}
+          disabled={value === mode && conflictingOrderPairs(stage, { ...rule, claim: stage.counter ? '본소와 반소' : '', appealPart: undefined }).length > 0}
+          onClick={() => change(value === mode ? { mode: value, scope: `${level} 비용`, claim: stage.counter ? '본소와 반소' : '',
+            appealPart: undefined, targetStageIds: undefined, targetCostIds: undefined } : { mode: value })}
           className={`rounded-lg border p-3 text-left text-sm ${rule.mode === value ? 'border-blue-600 bg-blue-50 font-bold text-blue-950 ring-1 ring-blue-600' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'}`}>
           {title}
         </button>)}
       </div>
+      {reviewMode && <div className="space-y-1 rounded-lg bg-blue-50 p-3 text-xs text-blue-950">
+        <p>인지대 각자 부담 · 변호사보수는 불복금액 비율 · 송달료는 양측 균분</p>
+        {!issues.length && <p>{reviewBurdenDescription(reviewBurdenBasis(stage, rule))}</p>}
+      </div>}
       {rule.mode === '비율로 분담' && <div className="space-y-3 rounded-lg border border-blue-200 bg-white p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs font-semibold text-slate-800">신청인 측 부담 비율</span>
@@ -212,6 +221,7 @@ function OrderEditor({ stage, stages, index, rule, parties, label, change }: {
 
 function OrderShare({ rule, owner, applicant }: { rule: Rule; owner: string; applicant: boolean }) {
   if (rule.mode === '각자 부담') return <span className="font-semibold text-slate-600">각자 부담</span>;
+  if (isReviewBurdenMode(rule.mode)) return <span className="font-semibold text-slate-600">비목별 부담</span>;
   const rate = (() => {
     try {
       const onLeft = rule.left.includes(owner);
@@ -346,7 +356,7 @@ export function BurdenOrderSection({ stages, parties, label, onUpdateStageRules,
                     </td>
                     <td className="order-5 col-span-2 min-w-0 align-top text-xs text-slate-600 md:table-cell md:px-3 md:py-3">
                       <span className="mb-1 block text-xs text-slate-500 md:hidden">적용 주문</span>
-                      <span className="inline-block rounded-md border border-slate-200 bg-slate-50 px-2 py-1">{stageLevel(stages[row.source], row.source)} · {row.rule.scope}</span>
+                      <span className="inline-block rounded-md border border-slate-200 bg-slate-50 px-2 py-1">{stageLevel(stages[row.source], row.source)} · {row.rule.scope}{isReviewBurdenMode(row.rule.mode) && ` · ${row.rule.mode}`}</span>
                     </td>
                   </tr>)}
                 </tbody>;

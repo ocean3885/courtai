@@ -3,6 +3,10 @@ import { add, burden, calculateSteps, expenseNet, fraction, nothing, product, re
 import { orderIssues } from './burdenOrders';
 import { calculationSupportIssues } from './calculationSupport';
 import { isExpansionStampOrder } from './claimExpansions';
+import { isReviewBurdenMode } from './appealValues';
+import { relationKey } from './relationIndex';
+
+export const unallocatedApplicationNotice = '확정신청비용은 지출 내역에 표시됩니다. 항소·상고로 인한 부분을 각자 부담하는 주문에서 단일 부담률을 산정할 수 없는 신청비용은 상환액에 반영하지 않았습니다.';
 
 const natural = (value: string | undefined, label: string) => {
   if (!value || !/^\d{1,16}$/.test(value)) throw Error(label + '을 확인하세요.');
@@ -24,7 +28,8 @@ export type ApplicationLine = {
   exactAmount: Amount; steps: CalculationStep[];
 };
 
-type ApplicationReview = { lines: ApplicationLine[]; errors: string[]; ownerTotals: Map<string, Amount>; expenses: ReviewedExpense[] };
+type ApplicationReview = { lines: ApplicationLine[]; errors: string[]; ownerTotals: Map<string, Amount>; expenses: ReviewedExpense[];
+  unallocatedRelations?: Set<string> };
 
 export function reviewAutomaticApplicationCosts(costs: Cost[], parties: Party[], stages: Stage[]): ApplicationReview {
   const unsupported = calculationSupportIssues(stages);
@@ -39,12 +44,13 @@ export function reviewAutomaticApplicationCosts(costs: Cost[], parties: Party[],
     const ownerTotals = new Map(automatic.ownerTotals);
     manual.ownerTotals.forEach((amount, id) => ownerTotals.set(id, add(ownerTotals.get(id) ?? nothing, amount)));
     return { lines: [...automatic.lines, ...manual.lines], errors: [...automatic.errors, ...manual.errors],
-      ownerTotals, expenses: [...automatic.expenses, ...manual.expenses] };
+      ownerTotals, expenses: [...automatic.expenses, ...manual.expenses], unallocatedRelations: automatic.unallocatedRelations };
   }
   const owners = parties.filter(p => p.group === '신청인').map(p => p.id);
   const opponents = parties.filter(p => p.group === '피신청인').map(p => p.id);
   const rates: NonNullable<Cost['application']>['rates'] = {};
   const bases = new Map<string, string>();
+  const reviewOrderRelations = new Set<string>();
   try {
     if (!owners.length || !opponents.length) throw Error('사건·당사자에서 신청인과 피신청인을 입력하세요.');
     for (const owner of owners) {
@@ -64,6 +70,11 @@ export function reviewAutomaticApplicationCosts(costs: Cost[], parties: Party[],
             if (issues.length) throw Error(`${stageLevel(stage, index)} 판결 주문을 확인하세요: ${issues.join(' ')}`);
             if (stage.counter && !['본소', '반소', '본소와 반소'].includes(rule.claim))
               throw Error('판결 주문 입력에서 본소·반소의 적용 청구를 확인하세요.');
+          }
+          if (rules.length === 1 && isReviewBurdenMode(rules[0].mode)) {
+            reviewOrderRelations.add(relationKey(owner, debtor));
+            found = true;
+            break;
           }
           const amounts = rules.map(r => burden(r, r.left.includes(owner)));
           if (rules.some(rule => rule.appealPart)) {
@@ -95,14 +106,16 @@ export function reviewAutomaticApplicationCosts(costs: Cost[], parties: Party[],
   }
   const normalized = costs.map(c => ({ ...c, payer: owners[0], ids: owners, shared: owners.length > 1, method: '균분',
     application: { opponentIds: opponents, opponentMethod: '균분' as const, rates } }));
-  const result = reviewApplicationCosts(normalized, parties);
+  const result = reviewApplicationCosts(normalized, parties, [], undefined, reviewOrderRelations);
   return { ...result, lines: result.lines.map(line => ({ ...line, basis: bases.get(line.owner + ':' + line.debtor)! })) };
 }
 
-export function reviewApplicationCosts(costs: Cost[], parties: Party[], stages: Stage[] = [], policy?: ApplicationPolicy) {
+export function reviewApplicationCosts(costs: Cost[], parties: Party[], stages: Stage[] = [], policy?: ApplicationPolicy,
+  reviewOrderRelations?: ReadonlySet<string>): ApplicationReview {
   const lines: ApplicationLine[] = [], errors: string[] = [];
   const ownerTotals = new Map<string, Amount>();
   const expenses: ReviewedExpense[] = [];
+  const unallocatedRelations = new Set<string>();
   for (const c of costs) {
     try {
       const owners = applicationOwners(c);
@@ -123,6 +136,7 @@ export function reviewApplicationCosts(costs: Cost[], parties: Party[], stages: 
       const ownerShares = shares(owners, c.method || '균분', allocation?.ownerWeights);
       const opponentShares = shares(opponents, allocation?.opponentMethod || '균분', allocation?.opponentWeights);
       const pending: ApplicationLine[] = [];
+      const unallocated: string[] = [];
       owners.forEach((owner, i) => {
         const index = policy?.stageId ? stages.findIndex(s => s.id === policy.stageId) : 0;
         const judgment = common && policy.mode === '판결 기준';
@@ -133,6 +147,11 @@ export function reviewApplicationCosts(costs: Cost[], parties: Party[], stages: 
         opponents.forEach((debtor, j) => {
           const route = routes.find(r => r.debtor === debtor);
           if (judgment && !route) throw Error('선택한 판결 기준에 신청비용 대상 상대방이 없습니다. 적용 심급·청구·당사자를 확인하세요.');
+          const key = relationKey(owner, debtor);
+          if (reviewOrderRelations?.has(key) || isReviewBurdenMode(route?.rule.mode)) {
+            if (recognized > 0n && ownerShares[i].n > 0n && opponentShares[j].n > 0n) unallocated.push(key);
+            return;
+          }
           const liveRate = route ? burden(route.rule, route.rule.left.includes(owner)) : undefined;
           const rate = liveRate ? { n: String(liveRate.n), d: String(liveRate.d) } : allocation?.rates?.[owner]?.[debtor];
           const n = natural(rate?.n, '신청비용 부담 분자'), d = natural(rate?.d, '신청비용 부담 분모');
@@ -149,12 +168,13 @@ export function reviewApplicationCosts(costs: Cost[], parties: Party[], stages: 
         });
       });
       lines.push(...pending);
+      unallocated.forEach(key => unallocatedRelations.add(key));
       expenses.push({ cost: c, owners, paid: BigInt(c.paid), refund: BigInt(c.refund), net, recognized, feeBasis: null, feeLimit: null });
       owners.forEach((owner, i) => ownerTotals.set(owner, add(ownerTotals.get(owner) || nothing, product(fraction(recognized), ownerShares[i]))));
     } catch (error) {
       errors.push((c.title || c.kind) + ' — ' + (error as Error).message);
     }
   }
-  return { lines: errors.length ? [] : lines, errors, ownerTotals, expenses };
+  return { lines: errors.length ? [] : lines, errors, ownerTotals, expenses, unallocatedRelations };
 }
 
