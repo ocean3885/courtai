@@ -1,19 +1,67 @@
 'use client';
+import type { ReactNode } from 'react';
 import { ordinaryFeeFormula, ordinaryFeeLimit } from './ordinaryFee';
-import { costOwnerIds, isApplicantCost, isApplicantSideParty, stageLevel, usesClaimRelations, type Cost, type CostClaim, type ClaimSplit, type Party, type Stage } from './caseInput';
+import { costOwnerIds, expenseInputId, isApplicantCost, isApplicantSideParty, stageLevel, usesClaimRelations, type Cost, type CostClaim, type ClaimSplit, type Party, type Stage } from './caseInput';
 import { Field, Pick, input, button, box, small } from './formControls';
 import { reviewScopeValues } from './appealValues';
 import { ApplicationCostAllocation } from './ApplicationCostAllocation';
-import { allocationMemberValue, inferredCostClaim, inferredCostAppealPart, needsClaimAllocation,
-  needsAppealPartAllocation, opponentAllocationGroups, resolveFeeBasisValue } from './costReview';
+import { allocationMemberValue, claimFeeOwnerAllocation, fraction, inferredCostClaim, inferredCostAppealPart, needsClaimAllocation,
+  needsAppealPartAllocation, opponentAllocationGroups, product, recognizedExpenseAmount, resolveFeeBasisValue, type Amount } from './costReview';
 import { isTotalStamp, stampCostLabel, stampScopeIssue, stampScopes } from './stampCosts';
 import { expansionClaimKey, expansionFeeClaims, isExpansionStampOrder } from './claimExpansions';
 const splitOptions = ['균분', '안분'] as const;
 const natural = (v: string) => (/^\d{1,16}$/.test(v) ? BigInt(v) : null);
 const won = (v: bigint) => v.toLocaleString('ko-KR') + '원';
+const percent = new Intl.NumberFormat('ko-KR', { style: 'percent', maximumFractionDigits: 4 });
 type Props = { cost: Cost; stage?: Stage; parties: Party[]; stages: Stage[]; label: (party: Party) => string;
-  update: (patch: Partial<Cost>) => void; remove?: () => void; section?: 'expense' | 'allocation' | 'all' };
-export function CostEditor({ cost: c, stage: s, parties, stages, label, update, remove, section = 'all' }: Props) {
+  update: (patch: Partial<Cost>) => void; remove?: () => void; section?: 'expense' | 'allocation' | 'all';
+  renderAllocation?: (editor: ReactNode) => ReactNode };
+
+function previewWon({ n, d }: Amount): string {
+  if (d === 1n) return won(n);
+  const hundredths = (n * 100n + d / 2n) / d;
+  if (hundredths === 0n) return '0.01원 미만';
+  const whole = (hundredths / 100n).toLocaleString('ko-KR');
+  const decimal = (hundredths % 100n).toString().padStart(2, '0');
+  return `${(n * 100n) % d === 0n ? '' : '약 '}${whole}.${decimal}원`;
+}
+
+function FeeAllocationPreview({ stage, parties, owners, label, recognized }: Pick<Props, 'parties' | 'label'> & {
+  stage: Stage; owners: string[]; recognized: bigint | null;
+}) {
+  let allocation;
+  try {
+    allocation = claimFeeOwnerAllocation(stage, parties, owners);
+  } catch (error) {
+    return <p role="status" className="mt-2 text-xs text-amber-800">{(error as Error).message}</p>;
+  }
+
+  return <div className="mt-2 space-y-1 text-xs text-slate-700">
+    <p>안분 기준 소가 합계 <strong>{won(allocation.total)}</strong></p>
+    <div className="overflow-x-auto">
+      <table aria-label="공동 변호사보수 귀속 내역" className="w-full text-left tabular-nums">
+        <thead className="text-slate-600"><tr>
+          <th scope="col" className="py-1 pr-2">비용 귀속자</th>
+          <th scope="col" className="px-2 py-1 text-right">기준 소가</th>
+          <th scope="col" className="px-2 py-1 text-right">귀속 비율</th>
+          <th scope="col" className="py-1 pl-2 text-right">귀속액</th>
+        </tr></thead>
+        <tbody>{allocation.rows.map(({ id, value, share }) => {
+          const party = parties.find(p => p.id === id);
+          return <tr key={id} className="border-t border-slate-200">
+            <th scope="row" className="py-1 pr-2 font-medium">{party ? label(party) : id}</th>
+            <td className="whitespace-nowrap px-2 py-1 text-right">{won(value)}</td>
+            <td className="whitespace-nowrap px-2 py-1 text-right">{percent.format(Number(share.n) / Number(share.d))}</td>
+            <td className="whitespace-nowrap py-1 pl-2 text-right">{recognized === null ? '—' : previewWon(product(fraction(recognized), share))}</td>
+          </tr>;
+        })}</tbody>
+      </table>
+    </div>
+    <p className="text-slate-600">{recognized === null ? '소송비용 산입액이 확인되면 귀속액을 표시합니다.' : '귀속액은 소송비용 산입액 기준입니다. 1원 미만은 최종 지급액에서 버립니다.'}</p>
+  </div>;
+}
+
+export function CostEditor({ cost: c, stage: s, parties, stages, label, update, remove, section = 'all', renderAllocation }: Props) {
   const showExpense = section !== 'allocation';
   const showAllocation = section !== 'expense';
   const paid = natural(c.paid),
@@ -35,8 +83,9 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
   const owners = s ? costOwnerIds(c) : eligible.map(p => p.id);
   const normalizedMethod = c.method === '소가 비율' ? '안분' : c.method;
   const claimRelations = Boolean(s && usesClaimRelations(s));
+  const claimFee = claimRelations && c.kind === '변호사보수';
   const directOwnership = normalizedMethod === '직접 비율';
-  const ownershipOptions = claimRelations ? ['균분', '직접 비율'] :
+  const ownershipOptions = claimRelations && !claimFee ? ['균분', '직접 비율'] :
     [...splitOptions, '직접 비율'];
   const weights = owners.map((id) => {
     if (normalizedMethod === '균분') return BigInt(1);
@@ -47,6 +96,15 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
   const sum = weights.reduce<bigint>((total, w) => total + (w ?? BigInt(0)), BigInt(0));
   const feeBasis = s && c.kind === '변호사보수' ? resolveFeeBasisValue(c, s) : null;
   const feeLimit = feeBasis === null ? null : ordinaryFeeLimit(feeBasis);
+  let recognizedFee: bigint | null = null;
+  let recognizedFeeIssue = '';
+  if (showExpense && s && c.kind === '변호사보수' && net !== null && (feeLimit !== null || c.recognized)) {
+    try {
+      recognizedFee = recognizedExpenseAmount(c, net, feeLimit);
+    } catch (error) {
+      recognizedFeeIssue = (error as Error).message;
+    }
+  }
   const separateClaims = Boolean(s?.counter && needsClaimAllocation(stages, stages.findIndex(v => v.id === s.id), owners));
   const directionalAppeal = Boolean(s?.counter && (needsAppealPartAllocation(stages, stages.findIndex(v => v.id === s.id), owners) || c.appealPart || c.appealSplit));
   const expandedFeeClaims = s && c.kind === '변호사보수' ? expansionFeeClaims(c, s) : [];
@@ -59,7 +117,9 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
   const appealDelivery = Boolean(s && (stageLevel(s, stages.findIndex(v => v.id === s.id)) === '항소심' || s.cassationValues) && c.kind === '송달료');
   const showAppealScope = Boolean(s && (directionalAppeal || reviewScopeValues(s)?.counter) && !c.stampEntry &&
     (costClaim === '반소' || costClaim === '공통'));
-  const showAppealAllocation = showAllocation && directionalAppeal && costAppealPart === '공통' && !expansionCounterOrder;
+  const showAppealAllocation = showAllocation && showAppealScope && directionalAppeal && costAppealPart === '공통' && !expansionCounterOrder;
+  const showClaimSplit = showAllocation && showClaim && separateClaims && costClaim === '공통';
+  const showClearClaimSplit = showAllocation && showClaim && !separateClaims && Boolean(c.claimSplit || c.mainRuleId || c.counterRuleId);
   const showSavedFeeAppealScope = showExpense && c.kind === '변호사보수' && costAppealPart !== '공통';
   const savedDeliveryScope = Boolean((c.claim && c.claim !== '공통') || c.appealPart || c.appealSplit ||
     c.claimSplit || c.mainRuleId || c.counterRuleId);
@@ -88,6 +148,18 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
   const opponentGroups = s ? opponentAllocationGroups(c, stages, stages.findIndex(v => v.id === s.id), parties) : [];
   const showOpponentAllocation = Boolean(c.opponentMethod || opponentGroups.some(g => g.ids.length > 1 &&
     (claimRelations || g.multipleRules || g.laterOrder || s?.members[g.owner]?.relationValues || s?.members[g.owner]?.counterRelationValues)));
+  const selectedRuleId = (costClaim === '본소' ? c.mainRuleId : costClaim === '반소' ? c.counterRuleId : undefined) || c.ruleId || '';
+  const showRuleSelection = showAllocation && s && !totalStamp && !(separateClaims && costClaim === '공통') &&
+    !(directionalAppeal && !expansionCounterOrder && !c.stampEntry && (costClaim === '반소' || costClaim === '공통')) &&
+    (candidateRules.length > 1 || selectedRuleId || expansionCounterOrder || expansionStamp && candidateRules.length > 0);
+  const stampRuleChoices = showAllocation && s && totalStamp ? stampScopes(s, parties, costIsApplicant ? '신청인측' : '피신청인측').flatMap(scope => {
+    const key: 'mainRuleId' | 'counterRuleId' = scope.claim === '본소' ? 'mainRuleId' : 'counterRuleId';
+    const rules = s.rules.filter(rule => (rule.claim === scope.claim || rule.claim === '본소와 반소' || !s.counter && !rule.claim) &&
+      (!rule.appealPart || rule.appealPart === scope.appealPart));
+    return rules.length > 1 || c[key] || c.ruleId ? [{ scope, key, rules }] : [];
+  }) : [];
+  if (renderAllocation && s && !showClaimSplit && !showClearClaimSplit && !showAppealAllocation &&
+    !showRuleSelection && !stampRuleChoices.length && !showOpponentAllocation) return null;
   const automaticMethods = new Set(opponentGroups.map(g => g.method));
   const automaticOpponentMethod = automaticMethods.size === 1 ? opponentGroups[0]?.method || '' : '';
   const allowsRefund =
@@ -126,8 +198,9 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
     }
   }
 
-  return (
-    <div key={c.id} className={s ? box : 'min-w-0 space-y-2 rounded-lg border border-slate-200 bg-white p-3 shadow-2xs'}>
+  const editor = (
+    <div key={c.id} id={showExpense ? expenseInputId(s?.id, c.id) : undefined} tabIndex={showExpense ? -1 : undefined}
+      className={`scroll-mt-40 ${s ? box : 'min-w-0 space-y-2 rounded-lg border border-slate-200 bg-white p-3 shadow-2xs'}`}>
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
         <div className="flex flex-wrap items-center gap-2">
           <strong className="text-sm font-bold text-slate-900">{s && c.kind === '인지대' ? stampCostLabel(c, s, costClaim, costAppealPart) : c.kind}</strong>
@@ -201,7 +274,7 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
             </div>
 
             {s && owners.length > 1 && (
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-xs font-semibold text-slate-600">기준 :</span>
                 {ownershipOptions.map((opt) => (
                   <button
@@ -222,7 +295,7 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
             )}
           </div>
 
-          {s && owners.length > 1 && <p className="mt-2 text-sm font-semibold">{targetCounts}, 총 {owners.length}명{normalizedMethod === '균분' ? '에게 균분' : !claimRelations && normalizedMethod === '안분' ? '에게 소가 비율 안분' : ' 선택'}</p>}
+          {s && owners.length > 1 && <p className="mt-2 text-sm font-semibold">{targetCounts}, 총 {owners.length}명{normalizedMethod === '균분' ? '에게 균분' : normalizedMethod === '안분' && (!claimRelations || claimFee) ? '에게 소가 비율 안분' : ' 선택'}</p>}
           {s && owners.length > 1 && directOwnership && (
             <fieldset className="mt-2 grid gap-2 sm:grid-cols-2">
               <legend className="text-xs font-medium text-slate-700">공동 지출 귀속 비율</legend>
@@ -232,6 +305,8 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
               ))}
             </fieldset>
           )}
+          {s && claimFee && owners.length > 1 && normalizedMethod === '안분' &&
+            <FeeAllocationPreview stage={s} parties={parties} owners={owners} label={label} recognized={recognizedFee} />}
           {s?.allocationByClaim && s.counter && c.claim !== '본소' && c.claim !== '반소' && owners.length > 1 && normalizedMethod === '안분'
             ? <p className="mt-2 text-xs text-slate-600">본소·반소로 비용을 나눈 뒤 각 청구의 당사자별 소가 비율로 안분합니다.</p>
             : s && !claimRelations && owners.length > 1 && normalizedMethod === '안분' && (
@@ -356,10 +431,10 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
       {showClaim && (!appealDelivery || showAllocation) && (
         <div className="space-y-2 rounded-md border border-blue-100 bg-blue-50/40 p-3">
           {showExpense && !appealDelivery && (c.kind === '인지대' ? <p className="text-sm font-semibold text-slate-800">기존 공통 인지대의 발생 범위: 본소·반소 공통</p> : claimScopeInput)}
-          {showAllocation && !separateClaims && (c.claimSplit || c.mainRuleId || c.counterRuleId) && (
+          {showClearClaimSplit && (
             <button type="button" className={button} onClick={() => update({ claimSplit: undefined, mainRuleId: undefined, counterRuleId: undefined })}>청구별 배분 설정 해제</button>
           )}
-          {showAllocation && separateClaims && costClaim === '공통' && (
+          {showClaimSplit && (
             <>
               <Pick
                 label="공통비용의 본소·반소 배분 기준"
@@ -415,6 +490,7 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
         <div className="space-y-2 rounded-lg border border-blue-200 bg-blue-50/40 p-3">
           <p className="text-sm font-semibold text-blue-950">소가 기준 보수 한도 계산</p>
           <p className="text-xs leading-relaxed text-slate-600">변호사보수의 소송비용 산입에 관한 규칙 별표 기준</p>
+          {recognizedFeeIssue && <p role="status" className="text-xs text-amber-800">{recognizedFeeIssue}</p>}
           {feeBasis !== null && feeLimit !== null ? (
             <div className="space-y-2 text-sm text-slate-800">
               <p className="break-words">
@@ -428,13 +504,13 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
               </p>
               {feeBasis <= BigInt(3000000) && <p className="text-xs text-slate-600">소가 300만원 이하 구간의 보수 한도는 30만원입니다.</p>}
               <div className="border-t border-blue-200 pt-2">
-                {net !== null ? (
+                {recognizedFee !== null && net !== null ? (
                   <>
-                    <p className="break-words text-xs leading-relaxed">입력 보수 {won(net)}와 규칙상 한도 {won(feeLimit)} 중 작은 금액 적용</p>
-                    <p className="mt-1 font-semibold text-blue-950">소송비용 산입액 <span className="tabular-nums">{won(feeLimit < net ? feeLimit : net)}</span></p>
+                    <p className="break-words text-xs leading-relaxed">{c.recognized ? '검토 인정액 적용' : <>입력 보수 {won(net)}와 규칙상 한도 {won(feeLimit)} 중 작은 금액 적용</>}</p>
+                    <p className="mt-1 font-semibold text-blue-950">소송비용 산입액 <span className="tabular-nums">{won(recognizedFee)}</span></p>
                   </>
                 ) : (
-                  <p className="text-xs text-slate-600">변호사보수액을 입력하면 한도와 비교한 소송비용 산입액을 표시합니다.</p>
+                  !recognizedFeeIssue && <p className="text-xs text-slate-600">변호사보수액을 입력하면 한도와 비교한 소송비용 산입액을 표시합니다.</p>
                 )}
               </div>
             </div>
@@ -451,15 +527,15 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
         </div>
       )}
 
-      {showAllocation && s && !totalStamp && !(separateClaims && costClaim === '공통') &&
-        !(directionalAppeal && !expansionCounterOrder && !c.stampEntry && (costClaim === '반소' || costClaim === '공통')) &&
-        (candidateRules.length > 1 || c.ruleId || expansionCounterOrder || expansionStamp && candidateRules.length > 0) && (
+      {s && showRuleSelection && (
         <label className="block text-sm font-medium text-slate-800">
           비용의 부담 관계 적용
           <select
             className={input}
-            value={(costClaim === '본소' ? c.mainRuleId : costClaim === '반소' ? c.counterRuleId : undefined) || c.ruleId || ''}
-            onChange={(e) => update({ ruleId: e.target.value, ...(c.stampEntry ? { mainRuleId: undefined, counterRuleId: undefined } : {}) })}
+            value={selectedRuleId}
+            onChange={e => update({ ruleId: e.target.value || undefined,
+              ...(c.stampEntry || costClaim === '본소' ? { mainRuleId: undefined } : {}),
+              ...(c.stampEntry || costClaim === '반소' ? { counterRuleId: undefined } : {}) })}
           >
             <option value="">{expansionCounterOrder ? '확장된 반소 전체에 적용할 관계 선택' : '해당 상대방별로 자동 적용'}</option>
             {candidateRules.map((r) => (
@@ -472,15 +548,11 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
           </select>
         </label>
       )}
-      {showAllocation && s && totalStamp && stampScopes(s, parties, costIsApplicant ? '신청인측' : '피신청인측').map(scope => {
-        const key = scope.claim === '본소' ? 'mainRuleId' : 'counterRuleId';
-        const rules = s.rules.filter(rule => (rule.claim === scope.claim || rule.claim === '본소와 반소' || !s.counter && !rule.claim) &&
-          (!rule.appealPart || rule.appealPart === scope.appealPart));
-        if (rules.length < 2 && !c[key] && !c.ruleId) return null;
-        return <Pick key={scope.key} label={scope.claim + ' 인지대 부담 관계'} value={c[key] || c.ruleId || ''}
+      {s && stampRuleChoices.map(({ scope, key, rules }) => (
+        <Pick key={scope.key} label={scope.claim + ' 인지대 부담 관계'} value={c[key] || c.ruleId || ''}
           options={rules.map(rule => rule.id)} names={Object.fromEntries(rules.map(rule => [rule.id, `관계 ${s.rules.indexOf(rule) + 1}만 적용`]))}
-          change={value => update({ [key]: value || undefined, ruleId: undefined })} />;
-      })}
+          change={value => update({ [key]: value || undefined, ruleId: undefined })} />
+      ))}
       {showAllocation && s && showOpponentAllocation && (
         <div className="space-y-2 rounded-md border border-slate-200 bg-slate-50 p-3">
           <Pick
@@ -513,4 +585,5 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
       </div>}
     </div>
   );
+  return renderAllocation ? renderAllocation(editor) : editor;
 }

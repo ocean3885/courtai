@@ -13,6 +13,7 @@ const react = {
   useEffect() {},
   useRef(initial) { const i = cursor++; return states[i] ||= { current: initial }; },
   useCallback(callback) { return callback; },
+  useMemo(create) { return create(); },
   useState(initial) {
     const i = cursor++;
     if (!(i in states)) states[i] = typeof initial === 'function' ? initial() : initial;
@@ -22,7 +23,7 @@ const react = {
 const loaded = { exports: {} };
 const localRequire = name => {
   if (name === 'react') return react;
-  for (const component of ['CostReview', 'RelationValueInput', 'BurdenOrderSection', 'ApplicationCostAllocation']) {
+  for (const component of ['RelationValueInput', 'BurdenOrderSection', 'ApplicationCostAllocation']) {
     if (name === './' + component) return { [component]: () => null };
   }
   if (name.startsWith('./')) return load('src/app/litigation-costs/' + name.slice(2) + '.ts');
@@ -159,6 +160,44 @@ function setup(counter = false) {
   };
   return { parties, render, click, current: () => states[4][0] };
 }
+
+test('부담주문 입력 뒤 결과 단계에서 필요한 비용 배분을 수정하고 즉시 재계산한다', () => {
+  const f = setup();
+  const stage = f.current();
+  stage.claimRelations = [];
+  stage.costs = [stage.costs[0]];
+  stage.rules[0].rightMethod = '';
+  const step = id => nodes(f.render(), n => n.type === 'section' && n.props.id === id)[0];
+
+  assert.doesNotMatch(text(step('cost-inputs')), /상대방 전체 비용 배분 기준/);
+  assert.doesNotMatch(text(step('cost-orders')), /적용 주문·배분 수정|당사자 관계별 최종 적용 주문/);
+  assert.doesNotMatch(text(step('cost-results')), /적용 주문·배분 수정/);
+  nodes(step('cost-orders'), n => n.type === 'a' && n.props.href === '#cost-results')[0].props.onClick();
+
+  const results = () => step('cost-results');
+  const correction = nodes(results(), n => n.type === 'details' && text(n).includes('적용 주문·배분 수정'))[0];
+  assert.equal(correction.props.open, true);
+  const issueLink = nodes(results(), n => n.type === 'a' && text(n) === '① 해당 비용 확인')[0];
+  assert.equal(issueLink.props.href, '#cost-expense-first:a');
+  assert(nodes(step('cost-inputs'), n => n.props.id === issueLink.props.href.slice(1)).length);
+  assert.match(text(results()), /당사자 관계별 최종 적용 주문/);
+  const select = nodes(correction, n => n.type === 'select' && n.props['aria-label'] === '상대방 전체 비용 배분 기준')[0];
+  select.props.onChange({ target: { value: '균분' } });
+  assert.equal(f.current().costs[0].opponentMethod, '균분');
+  assert.doesNotMatch(text(results()), /입력 확인 필요|계산 미완료/);
+  assert.match(text(results()), /최종 상환액 및 계산 내역/);
+});
+
+test('자동으로 배분할 수 있는 비용에는 계산 결과에 별도 배분 수정 항목을 표시하지 않는다', () => {
+  const f = setup();
+  delete f.current().members.a2;
+  delete f.current().members.b2;
+  Object.assign(f.current().rules[0], { left: ['a'], right: ['b'] });
+  const results = () => nodes(f.render(), n => n.type === 'section' && n.props.id === 'cost-results')[0];
+  nodes(results(), n => n.type === 'button' && text(n) === '입력한 내용으로 계산 결과 확인')[0].props.onClick();
+  assert.match(text(results()), /최종 상환액 및 계산 내역/);
+  assert.doesNotMatch(text(results()), /적용 주문·배분 수정/);
+});
 
 test('반소 없는 1심은 소가 대상 선택 없이 개별소가를 입력하고 반소 때만 대상을 선택', () => {
   const f = setup();
@@ -495,7 +534,9 @@ test('본안·신청비용·송달료 금액은 오른쪽 정렬·콤마 표시�
   feeInput.props.onChange({ currentTarget: element });
   assert.equal(f.current().costs[0].paid, '1234567');
   assert.equal(nodes(f.render(), n => n.type === 'input' && n.props['aria-label'] === '변호사보수액 (원)')[0].props.value, '1,234,567');
-  const manual = nodes(f.render(), n => n.type === 'label' && text(n).includes('신청비용 부담률 직접 입력'))[0];
+  clickText(f.render(), '입력한 내용으로 계산 결과 확인');
+  const results = nodes(f.render(), n => n.type === 'section' && n.props.id === 'cost-results')[0];
+  const manual = nodes(results, n => n.type === 'label' && text(n).includes('신청비용 부담률 직접 입력'))[0];
   assert(manual);
   nodes(manual, n => n.type === 'input')[0].props.onChange({ currentTarget: { checked: true } });
   assert.equal(states[7][0].application.useManualAllocation, true);
@@ -541,6 +582,34 @@ function detailedStampFixture() {
 function stampSection(f, side = '신청인측') {
   return nodes(f.render(), n => n.type === 'section' && n.props['aria-label'] === side + ' 인지대')[0];
 }
+
+test('반소 없는 1심의 소가 기준 인지액은 원고 측에만 표시한다', () => {
+  const f = setup();
+  f.current().claimRelations = [];
+  f.current().costs.push({ id: 'saved-stamp', kind: '인지대', payer: 'b', ids: ['b'], side: '피신청인측',
+    claim: '본소', stampEntry: 'claim', shared: false, paid: '4200', refund: '0', title: '', evidence: '' });
+  const referenceShown = side => text(stampSection(f, side)).includes('소가 기준 인지액 (참고)');
+
+  assert.equal(referenceShown('신청인측'), true);
+  assert.equal(referenceShown('피신청인측'), false);
+  const savedAmount = nodes(stampSection(f, '피신청인측'), n => n.type === 'input' && n.props['aria-label'] === '납부액 (원)')[0];
+  assert.equal(savedAmount.props.value, '4,200');
+
+  delete f.current().mainValueTarget;
+  assert.equal(referenceShown('신청인측'), true);
+  assert.equal(referenceShown('피신청인측'), false);
+
+  const plaintiff = nodes(f.render(), n => n.type === 'select' && n.props['aria-label'] === '1심 원고 선택')[0];
+  plaintiff.props.onChange({ target: { value: '피신청인측' } });
+  assert.equal(referenceShown('신청인측'), false);
+  assert.equal(referenceShown('피신청인측'), true);
+
+  const counter = nodes(f.render(), n => n.type === 'label' && text(n) === '반소')[0];
+  nodes(counter, n => n.type === 'input')[0].props.onChange({ target: { checked: true } });
+  assert.equal(referenceShown('신청인측'), true);
+  assert.equal(referenceShown('피신청인측'), true);
+});
+
 function clickText(root, title) {
   const button = nodes(root, n => n.type === 'button' && text(n) === title)[0];
   assert(button, title); button.props.onClick();

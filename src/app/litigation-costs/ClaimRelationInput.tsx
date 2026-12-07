@@ -26,7 +26,7 @@ export function ClaimRelationInput({ stage, parties, label, change }: {
       <legend className="px-1 text-sm font-semibold text-slate-900">본소 청구 관계별 소가 · 비용 안분용</legend>
       {stage.counter ? <p className="text-sm text-slate-700">본소만 있는 사건에 적용하는 안분 기준입니다. 반소를 해제하면 다시 적용됩니다.</p> :
       <p className="text-xs leading-relaxed text-slate-600">
-        상대방 비용을 소가 비율로 안분할 때 입력하세요. 피고를 여러 명 선택하면 공통 청구 한 건으로 기록합니다.
+        공동 변호사보수 귀속과 상대방 비용 배분에 사용할 소가를 입력하세요. 피고를 여러 명 선택하면 공통 청구 한 건으로 기록합니다.
         피고별 청구는 행을 각각 추가하세요. 변호사보수 한도에는 1심 전체 소가를 사용합니다.
       </p>}
       {!canAdd && <p className="text-sm text-slate-700">1심 원고 측과 양쪽 참여 당사자를 먼저 선택하세요.</p>}

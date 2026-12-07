@@ -1,13 +1,14 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { isApplicantSideParty, type Cost, type Party, type Stage } from './caseInput';
+import { expenseInputId, isApplicantSideParty, type Cost, type Party, type Stage } from './caseInput';
 import { money, type Amount, type ReviewedExpense } from './costReview';
 import { calculateLitigationCosts, describeOrder, expenseRemark, type LitigationCalculation } from './litigationCalculation';
 import { isReviewBurdenMode, reviewTerms } from './appealValues';
 import { unallocatedApplicationNotice } from './applicationCosts';
 import { CostStatementModal } from './CostStatementModal';
 import { buildSettlementReport } from './settlementReport';
+import { CostAllocationSection } from './CostAllocationSection';
 
 type Props = {
   parties: Party[];
@@ -15,6 +16,8 @@ type Props = {
   applicationCosts: Cost[];
   applicationCaseNumber?: string;
   label: (p: Party) => string;
+  onUpdateCost: (stageId: string | undefined, costId: string, patch: Partial<Cost>) => void;
+  onGoToExpense: (stageId: string | undefined, costId: string) => void;
 };
 
 const heading = 'mb-2.5 text-sm font-bold text-slate-900';
@@ -47,19 +50,23 @@ function SettlementDetails({ rows, formula, label }: { rows: Settlement[]; formu
   </details>;
 }
 
-export function CostReview({ parties, stages, applicationCosts, applicationCaseNumber, label }: Props) {
+export function CostReview({ parties, stages, applicationCosts, applicationCaseNumber, label, onUpdateCost, onGoToExpense }: Props) {
   const [showStatementModal, setShowStatementModal] = useState(false);
   const calculation = useMemo(() => calculateLitigationCosts(parties, stages, applicationCosts), [parties, stages, applicationCosts]);
   if (!calculation.supported) {
     return <section id="cost-review" aria-label="소송비용 계산 및 상환액 산출"
       className="scroll-mt-24 rounded-xl border border-amber-300 bg-amber-50 p-5 text-sm text-amber-950">
       <h2 className="text-lg font-bold">소송비용 계산 및 상환액 산출</h2>
-      <p className="mt-2">일부반소 당사자 선택은 저장됩니다. 해당 범위의 상환액 계산과 PDF 인쇄는 아직 지원하지 않아 결과를 표시하지 않습니다.</p>
+      {stages.some(stage => stage.counter && stage.partialCounter) && <p className="mt-2">일부반소 당사자 선택은 저장됩니다.</p>}
+      <ul className="mt-2 list-disc space-y-1 pl-5">
+        {calculation.errors.map(error => <li key={error}>{error}</li>)}
+      </ul>
     </section>;
   }
   const { main, application, settlements } = calculation;
   const applicationUnallocated = Boolean(application.unallocatedRelations?.size);
   const { lines, errors } = main;
+  const issuesByError = new Map(main.expenseIssues.map(issue => [issue.errorIndex, issue]));
   const report = buildSettlementReport(calculation);
   const reviewOrders = errors.length ? [] : stages.flatMap(stage =>
     stage.rules.filter(rule => isReviewBurdenMode(rule.mode)).map(rule => ({ stage, rule,
@@ -128,10 +135,19 @@ export function CostReview({ parties, stages, applicationCosts, applicationCaseN
         <div className="rounded-lg border border-amber-200 bg-amber-50 p-4">
           <h3 className="mb-2 text-sm font-bold text-amber-950">입력 확인 필요 ({errors.length}건)</h3>
           <ul className="list-disc space-y-1 pl-5 text-sm text-amber-900">
-            {errors.map((e, i) => (
-              <li key={i}>{e}</li>
-            ))}
+            {errors.map((error, index) => {
+              const expense = issuesByError.get(index);
+              return <li key={index}>
+                {error}
+                {expense && <a className="ml-2 font-semibold underline" href={'#' + expenseInputId(expense.stageId, expense.costId)}
+                  onClick={event => {
+                    event.preventDefault();
+                    onGoToExpense(expense.stageId, expense.costId);
+                  }}>① 해당 비용 확인</a>}
+              </li>;
+            })}
           </ul>
+          <a href="#cost-orders" className="mt-2 inline-block text-xs font-semibold text-amber-900 underline">② 부담주문 확인</a>
         </div>
       )}
 
@@ -143,6 +159,7 @@ export function CostReview({ parties, stages, applicationCosts, applicationCaseN
               <li key={i}>{e}</li>
             ))}
           </ul>
+          <a href="#cost-application" className="mt-2 inline-block text-xs font-semibold text-amber-900 underline">① 신청비용 확인</a>
         </div>
       )}
 
@@ -170,6 +187,10 @@ export function CostReview({ parties, stages, applicationCosts, applicationCaseN
           })}
         </ol>
       </div>}
+
+      <CostAllocationSection stages={stages} parties={parties} applicationCosts={applicationCosts} label={label}
+        onUpdateCost={onUpdateCost} onGoToExpense={onGoToExpense} expenseIssues={main.expenseIssues}
+        applicationNeedsReview={!!application.errors.length || applicationUnallocated} />
 
       {reviewOrders.map(({ stage, rule, lines }) => <details key={stage.id + ':' + rule.id} className="space-y-2 rounded-lg border border-slate-200 p-3 text-xs">
         <summary className="cursor-pointer text-sm font-semibold text-blue-800">{reviewTerms(stage).action}로 인한 비용 부담 계산 상세</summary>

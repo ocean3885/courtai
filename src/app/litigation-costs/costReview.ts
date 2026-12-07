@@ -16,7 +16,7 @@ import {
 } from './caseInput';
 import { appealClaimValue, appealPortionValue, appealValueIssues, isReviewBurdenMode, isUnchallengedCassationClaim, reviewBurdenBasis, reviewScopeValues, reviewTerms } from './appealValues';
 import { ordinaryFeeLimit } from './ordinaryFee';
-import { claimRelationAmounts, relationAmounts } from './relationValues';
+import { claimOwnerAmounts, claimRelationAmounts, relationAmounts } from './relationValues';
 import { isTotalStamp, stampCostLabel, stampScopeIssue, stampScopes, stampScopeValue } from './stampCosts';
 import { calculationSupportIssues } from './calculationSupport';
 import { claimExpansionIncreaseTotal, expansionClaimKey, expansionFeeClaims, expansionIncrease, expansionParties, isExpansionStampOrder } from './claimExpansions';
@@ -232,6 +232,20 @@ export type ReviewedExpense = {
   feeBasis: bigint | null;
   feeLimit: bigint | null;
 };
+
+export function recognizedExpenseAmount(cost: Cost, net: bigint, feeLimit: bigint | null): bigint {
+  if (cost.recognized) {
+    const reviewed = integer(cost.recognized, '검토 인정액');
+    if (reviewed > net) throw Error(cost.kind === '변호사보수' ? '검토 인정액이 입력한 변호사보수액을 초과합니다.' : '검토 인정액이 실지출액을 초과합니다.');
+    if (feeLimit !== null && reviewed > feeLimit)
+      throw Error('보수 인정액이 일반 본안 한도를 초과합니다.');
+    return reviewed;
+  }
+  if (cost.kind !== '변호사보수') return net;
+  if (feeLimit === null) throw Error('해당 심급 소가 또는 보수의 증빙 검토 인정액을 입력하세요.');
+  return feeLimit < net ? feeLimit : net;
+}
+
 function reviewExpense(cost: Cost, s: Stage, parties: Party[]): ReviewedExpense {
   const net = expenseNet(cost);
   const feeBasis = cost.kind === '변호사보수' ? resolveFeeBasisValue(cost, s) : null;
@@ -240,17 +254,7 @@ function reviewExpense(cost: Cost, s: Stage, parties: Party[]): ReviewedExpense 
     throw Error('변호사보수 산정에 적용할 항소심 소가와 청구확장 금액, 보수 대리 범위를 확인하세요.');
   if (cost.kind === '변호사보수' && s.counter && (s.counterFeeMode || cost.claim) && feeBasis === null)
     throw Error('보수 대리 범위에 해당하는 본소·반소 소가와 합산·흡수 기준을 확인하세요.');
-  let recognized = net;
-  if (cost.recognized) {
-    const reviewed = integer(cost.recognized, '검토 인정액');
-    if (reviewed > net) throw Error(cost.kind === '변호사보수' ? '검토 인정액이 입력한 변호사보수액을 초과합니다.' : '검토 인정액이 실지출액을 초과합니다.');
-    if (feeLimit !== null && reviewed > feeLimit)
-      throw Error('보수 인정액이 일반 본안 한도를 초과합니다.');
-    recognized = reviewed;
-  } else if (cost.kind === '변호사보수') {
-    if (feeLimit === null) throw Error('해당 심급 소가 또는 보수의 증빙 검토 인정액을 입력하세요.');
-    recognized = feeLimit < net ? feeLimit : net;
-  }
+  const recognized = recognizedExpenseAmount(cost, net, feeLimit);
   return { cost, displayName: cost.kind === '인지대'
     ? stampCostLabel(cost, s, inferredCostClaim(cost, s, parties), inferredCostAppealPart(cost, s)) : undefined,
     owners: costOwnerIds(cost),
@@ -273,9 +277,19 @@ function weights(ids: string[], method: string, s: Stage, parties: Party[], clai
   return values.map((n) => fraction(n, sum));
 }
 
+export function claimFeeOwnerAllocation(stage: Stage, parties: Party[], ids: string[]) {
+  const values = claimOwnerAmounts(stage, parties, ids);
+  const total = values.reduce((sum, value) => sum + value, zero);
+  if (!total) throw Error('선택한 귀속자의 소가 합계가 0원입니다. 소가를 확인하거나 균분 또는 직접 비율을 선택하세요.');
+  return { total, rows: ids.map((id, i) => ({ id, value: values[i], share: fraction(values[i], total) })) };
+}
+
 function costOwnerWeights(cost: Cost, ids: string[], stage: Stage, parties: Party[], claim?: '본소' | '반소') {
-  if (ids.length > 1 && usesClaimRelations(stage) && cost.method !== '균분' && cost.method !== '직접 비율')
+  if (ids.length > 1 && usesClaimRelations(stage) && cost.method !== '균분' && cost.method !== '직접 비율') {
+    if (cost.kind === '변호사보수' && (cost.method === '안분' || cost.method === '소가 비율'))
+      return claimFeeOwnerAllocation(stage, parties, ids).rows.map(row => row.share);
     throw Error('공동 지출의 귀속 기준을 선택하세요. 균분하거나 당사자별 비율을 직접 입력할 수 있습니다.');
+  }
   if (ids.length < 2 || cost.method !== '직접 비율')
     return weights(ids, cost.method, stage, parties, claim);
   if (ids.some(id => !stage.members[id])) throw Error('해당 심급의 비용 귀속자를 확인하세요.');
@@ -646,8 +660,9 @@ type Line = {
 export function reviewCosts(stages: Stage[], parties: Party[]) {
   const lines: Line[] = [],
     errors: string[] = [];
+  const expenseIssues: { errorIndex: number; stageId: string; costId: string }[] = [];
   const unsupported = calculationSupportIssues(stages);
-  if (unsupported.length) return { lines, errors: unsupported, ownerTotals: new Map<string, Amount>(),
+  if (unsupported.length) return { lines, errors: unsupported, expenseIssues, ownerTotals: new Map<string, Amount>(),
     expenses: [] as (ReviewedExpense & { stageId: string })[] };
   const reviewBases = new Map<Rule, ReturnType<typeof reviewBurdenBasis>>();
   stages.forEach((stage, index) => {
@@ -750,6 +765,7 @@ export function reviewCosts(stages: Stage[], parties: Party[]) {
         pendingTotals.forEach((amount, owner) => ownerTotals.set(owner, add(ownerTotals.get(owner) ?? nothing, amount)));
         expenses.push({ ...expense, stageId: s.id });
       } catch (e) {
+        expenseIssues.push({ errorIndex: errors.length, stageId: s.id, costId: c.id });
         errors.push(
           stageLevel(s, index) +
             ' · ' +
@@ -765,5 +781,5 @@ export function reviewCosts(stages: Stage[], parties: Party[]) {
       }
     });
   });
-  return { lines: errors.length ? [] : lines, errors, ownerTotals, expenses };
+  return { lines: errors.length ? [] : lines, errors, expenseIssues, ownerTotals, expenses };
 }

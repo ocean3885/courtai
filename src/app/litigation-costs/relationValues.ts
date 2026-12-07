@@ -60,3 +60,31 @@ export function claimRelationAmounts(stage: Stage, parties: Party[], owner: stri
     return value;
   });
 }
+
+export function claimOwnerAmounts(stage: Stage, parties: Party[], ids: string[]): bigint[] {
+  const ownerIds = new Set(ids);
+  const rows = (stage.claimRelations ?? []).filter(row =>
+    ownerIds.has(row.plaintiffId) || row.defendantIds.some(id => ownerIds.has(id)));
+  const issue = claimRelationIssue({ ...stage, claimRelations: rows }, parties);
+  if (issue) throw Error(issue);
+  const owners = parties.filter(p => ownerIds.has(p.id) && stage.members[p.id]);
+  const isApplicantSide = owners.length > 0 && isApplicantSideParty(owners[0]);
+  if (owners.length !== ids.length || owners.some(p => isApplicantSideParty(p) !== isApplicantSide))
+    throw Error('같은 측의 비용 귀속 당사자를 확인하세요.');
+
+  const isPlaintiffSide = (stage.mainValueTarget === '신청인측') === isApplicantSide;
+  const values = new Map<string, bigint>();
+  for (const row of rows) {
+    const selected = (isPlaintiffSide ? [row.plaintiffId] : row.defendantIds).filter(id => ownerIds.has(id));
+    const amount = BigInt(row.amount);
+    if (!isPlaintiffSide && row.defendantIds.length > 1 && amount > 0n)
+      throw Error('공통 청구의 피고별 소가를 확정할 수 없습니다. 피고별 소가를 확인하거나 균분 또는 직접 비율을 선택하세요.');
+    for (const id of selected) values.set(id, (values.get(id) ?? 0n) + amount);
+  }
+
+  return ids.map(id => {
+    const value = values.get(id);
+    if (value === undefined) throw Error('선택한 귀속자의 본소 청구 관계별 소가를 입력하세요. 해당 금액이 없으면 0원을 입력하세요.');
+    return value;
+  });
+}

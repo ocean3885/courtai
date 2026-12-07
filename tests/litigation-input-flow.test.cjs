@@ -10,6 +10,7 @@ const { restoreLitigationCase } = load('src/app/litigation-costs/caseMigration.t
 const { validateLitigationCostCaseData } = load('src/lib/litigation-cost-validation.ts');
 const { saveLitigationCase, loadLitigationCase } = load('src/app/litigation-costs/caseRepository.ts');
 const { calculateLitigationCosts } = load('src/app/litigation-costs/litigationCalculation.ts');
+const { fraction } = load('src/app/litigation-costs/costReview.ts');
 const { percentageFraction, patchOrder, suggestedOrder } = load('src/app/litigation-costs/burdenOrders.ts');
 const { orderReferenceLinks } = load('src/app/litigation-costs/orderReferences.ts');
 const { BurdenOrderSection } = uiLoad('src/app/litigation-costs/BurdenOrderSection.tsx');
@@ -131,6 +132,82 @@ test('청구확장 후 변호사보수 한도는 별도 소가 입력 없이 기
   assert.match(text(render()), /적용 소가 60,000,000원.*한도 계산식:/, '직접 입력한 항소심 소가에 확장액을 중복 가산하지 않음');
   s.claimExpansions[0].after = '';
   assert.doesNotMatch(text(render()), /한도 계산식:/, '미완료 확장 금액으로는 계산하지 않음');
+});
+
+test('1심 공동 변호사보수의 소가 안분은 선택한 귀속자 기준으로 미리보기와 실제 계산에 적용된다', () => {
+  const original = fixture(), first = original.stages[0];
+  original.parties.push({ id: 'd', name: 'd', group: '피신청인' });
+  first.members.d = {};
+  first.mainValueTarget = '신청인측';
+  first.value = '414120026';
+  first.claimRelations = [
+    { id: 'ab', plaintiffId: 'a', defendantIds: ['b'], amount: '207060013' },
+    { id: 'ac', plaintiffId: 'a', defendantIds: ['c'], amount: '207060013' },
+    { id: 'ad', plaintiffId: 'a', defendantIds: ['d'], amount: '186800000' },
+  ];
+  Object.assign(first.rules[0], { right: ['b', 'c', 'd'], mode: '1측 전부 부담' });
+  first.costs = [{ ...first.costs[0], kind: '변호사보수', side: '피신청인측', payer: 'b',
+    ids: ['b', 'c', 'd'], shared: true, method: '직접 비율', ownerWeights: { b: '3', c: '2', d: '1' }, paid: '20000000' }];
+  const data = restoreLitigationCase(JSON.parse(JSON.stringify(original)));
+  const s = data.stages[0], c = s.costs[0];
+  const render = () => expand(CostEditor({ section: 'expense', cost: c, stage: s, parties: data.parties, stages: [s],
+    label: p => p.id, update: patch => Object.assign(c, patch) }));
+  const calculate = () => calculateLitigationCosts(data.parties, [s], []).main;
+  const click = title => {
+    const button = nodes(render(), n => n.type === 'button' && text(n) === title)[0];
+    assert(button, title);
+    button.props.onClick();
+  };
+  const previewRows = () => {
+    const table = nodes(render(), n => n.type === 'table' && n.props['aria-label'] === '공동 변호사보수 귀속 내역')[0];
+    return nodes(table, n => n.type === 'tbody').flatMap(body => nodes(body, n => n.type === 'tr')
+      .map(row => nodes(row, n => n.type === 'th' || n.type === 'td').map(text)));
+  };
+
+  assert.match(text(render()), /공동 지출 귀속 비율/);
+  assert.deepEqual(calculate().ownerTotals.get('b'), fraction(6270600n));
+  click('소가 비율 안분');
+  assert.equal(c.method, '안분');
+  assert.match(text(render()), /안분 기준 소가 합계 600,920,026원/);
+  assert.match(text(render()), /적용 소가 414,120,026원.*소송비용 산입액 12,541,200원/);
+  assert.deepEqual(previewRows(), [
+    ['b', '207,060,013원', '34.4572%', '약 4,321,342.15원'],
+    ['c', '207,060,013원', '34.4572%', '약 4,321,342.15원'],
+    ['d', '186,800,000원', '31.0857%', '약 3,898,515.71원'],
+  ]);
+  let result = calculate();
+  assert.deepEqual(result.errors, []);
+  assert.equal(result.expenses[0].feeBasis, 414120026n);
+  for (const [id, weight] of [['b', 207060013n], ['c', 207060013n], ['d', 186800000n]]) {
+    assert.deepEqual(result.ownerTotals.get(id), fraction(12541200n * weight, 600920026n));
+  }
+  assert.equal(restoreLitigationCase(JSON.parse(JSON.stringify(data))).stages[0].costs[0].method, '안분');
+
+  click('✓ d');
+  s.claimRelations[2].amount = '';
+  assert.match(text(render()), /안분 기준 소가 합계 414,120,026원/);
+  assert.deepEqual(previewRows(), [
+    ['b', '207,060,013원', '50%', '6,270,600원'], ['c', '207,060,013원', '50%', '6,270,600원'],
+  ]);
+  result = calculate();
+  assert.deepEqual(result.errors, []);
+  assert.equal(result.expenses[0].feeBasis, 414120026n);
+  assert.deepEqual([...result.ownerTotals.values()], [fraction(6270600n), fraction(6270600n)]);
+
+  c.recognized = '8000000';
+  assert.match(text(render()), /소송비용 산입액 8,000,000원/);
+  assert.equal(previewRows()[0][3], '4,000,000원');
+  assert.deepEqual(calculate().ownerTotals.get('b'), fraction(4000000n));
+
+  s.claimRelations[1].defendantIds.push('d');
+  assert.deepEqual(previewRows(), []);
+  assert.match(text(render()), /공통 청구의 피고별 소가를 확정할 수 없습니다/);
+  assert.match(calculate().errors[0], /공통 청구의 피고별 소가를 확정할 수 없습니다/);
+  click('균분(1/n)');
+  assert.deepEqual(calculate().errors, []);
+  click('직접 비율');
+  assert.deepEqual(c.ownerWeights, { b: '3', c: '2' });
+  assert.deepEqual(calculate().ownerTotals.get('b'), fraction(4800000n));
 });
 
 test('항소심 양측 송달료는 범위 선택을 기본 접고 금액과 귀속자 입력은 유지한다', () => {

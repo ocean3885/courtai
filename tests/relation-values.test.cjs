@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const load = require('./load-ts.cjs')();
-const { reviewCosts, money, resolveFeeBasisValue } = load('src/app/litigation-costs/costReview.ts');
+const { reviewCosts, money, resolveFeeBasisValue, claimFeeOwnerAllocation, fraction } = load('src/app/litigation-costs/costReview.ts');
 const { relationAmounts, relationValueIssue, relationOpponents } = load('src/app/litigation-costs/relationValues.ts');
 const { reviewAutomaticApplicationCosts } = load('src/app/litigation-costs/applicationCosts.ts');
 const parties = ['a', 'a2', 'b', 'c'].map((id, i) => ({ id, name: id, group: i < 2 ? '신청인' : '피신청인' }));
@@ -140,4 +140,23 @@ test('공동 지출의 직접 귀속 비율과 상대방 안분을 별도로 적
   assert.equal(money(result.ownerTotals.get('a2')), '10,000원');
   assert.deepEqual(amounts(result), [['a', 'b', '15,000원'], ['a', 'c', '15,000원'],
     ['a2', 'b', '5,000원'], ['a2', 'c', '5,000원']]);
+});
+
+test('공동 변호사보수 원고별 소가는 공통 청구를 한 번 합산하고 미입력과 0원을 구별한다', () => {
+  const s = fixture();
+  s.mainValueTarget = '피신청인측';
+  s.claimRelations = [
+    { plaintiffId: 'b', defendantIds: ['a', 'a2'], amount: '3000' },
+    { plaintiffId: 'b', defendantIds: ['a'], amount: '1000' },
+    { plaintiffId: 'c', defendantIds: ['a2'], amount: '0' },
+  ];
+  const owners = ['c', 'b'];
+  assert.deepEqual(claimFeeOwnerAllocation(s, parties, owners), { total: 4000n, rows: [
+    { id: 'c', value: 0n, share: fraction(0n) }, { id: 'b', value: 4000n, share: fraction(1n) },
+  ] });
+  s.claimRelations.pop();
+  assert.throws(() => claimFeeOwnerAllocation(s, parties, owners), /선택한 귀속자의 본소 청구 관계별 소가를 입력/);
+  s.claimRelations.push({ plaintiffId: 'c', defendantIds: ['a2'], amount: '0' });
+  s.claimRelations.forEach(row => { row.amount = '0'; });
+  assert.throws(() => claimFeeOwnerAllocation(s, parties, owners), /소가 합계가 0원/);
 });

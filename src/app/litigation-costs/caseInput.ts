@@ -156,8 +156,20 @@ export function stageLevel(s: { level?: string }, index: number): Level {
   return levels[index] || '1심';
 }
 
+export function expenseInputId(stageId: string | undefined, costId: string): string {
+  return `cost-expense-${stageId ?? 'application'}:${costId}`;
+}
+
 export function usesClaimRelations(stage: Stage): boolean {
   return stage.level === '1심' && !stage.counter && stage.claimRelations !== undefined;
+}
+
+export function inferFirstStagePlaintiffSide(s: Stage, parties: Party[]): PartySide | undefined {
+  const applicant = parties.find(party => party.group === '신청인' && s.members[party.id]?.role);
+  const opponent = parties.find(party => party.group === '피신청인' && s.members[party.id]?.role);
+  if (applicant) return s.members[applicant.id].role === '원고' ? '신청인측' : '피신청인측';
+  if (opponent) return s.members[opponent.id].role === '원고' ? '피신청인측' : '신청인측';
+  return undefined;
 }
 
 export function isApplicantSideParty(p: Party): boolean {

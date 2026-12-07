@@ -11,6 +11,8 @@ import { expansionClaimKey, expansionParties } from './claimExpansions';
 
 import {
   costOwnerIds,
+  expenseInputId,
+  inferFirstStagePlaintiffSide,
   levels,
   stageLevel,
   usesClaimRelations,
@@ -34,7 +36,6 @@ import { CostReview } from './CostReview';
 import { RelationValueInput } from './RelationValueInput';
 import { ClaimRelationInput } from './ClaimRelationInput';
 import { BurdenOrderSection } from './BurdenOrderSection';
-import { CostAllocationSection } from './CostAllocationSection';
 import { orderReferenceLinks } from './orderReferences';
 import {
   combinePartyValues,
@@ -76,13 +77,6 @@ const partyNumber = (party: Party, list: Party[]): string => {
     (party.group !== '신청외' || isApplicantSideParty(candidate) === isApplicantSideParty(party))
   );
   return String(sameSideParties.findIndex((candidate) => candidate.id === party.id) + 1);
-};
-const inferFirstStagePlaintiffSide = (s: Stage, list: Party[]): PartySide | undefined => {
-  const applicantRole = list.find((party) => party.group === '신청인' && s.members[party.id]?.role)?.id;
-  const opponentRole = list.find((party) => party.group === '피신청인' && s.members[party.id]?.role)?.id;
-  if (applicantRole) return s.members[applicantRole].role === '원고' ? '신청인측' : '피신청인측';
-  if (opponentRole) return s.members[opponentRole].role === '원고' ? '피신청인측' : '신청인측';
-  return undefined;
 };
 const appealRole = (party: Party, selection: AppellantSelection): string =>
   selection === '양측'
@@ -917,6 +911,27 @@ export default function PartyForm() {
         })}
       </div>
     );
+  }
+
+  function updateCostAllocation(stageId: string | undefined, costId: string, patch: Partial<Cost>) {
+    if (stageId) {
+      const stage = stages.find(s => s.id === stageId);
+      if (stage) patchStage(stageId, { costs: stage.costs.map(cost => cost.id === costId ? { ...cost, ...patch } : cost) });
+    } else {
+      setApplicationCosts(costs => costs.map(cost => cost.id === costId ? { ...cost, ...patch } : cost));
+    }
+  }
+
+  function goToExpense(stageId: string | undefined, costId: string) {
+    const index = stages.findIndex(stage => stage.id === stageId);
+    if (index >= 0) setActiveStageLevel(stageLevel(stages[index], index));
+    requestAnimationFrame(() => {
+      const section = document.getElementById(stageId ? 'cost-stage-' + stageId : 'cost-application');
+      if (section instanceof HTMLDetailsElement) section.open = true;
+      const target = document.getElementById(expenseInputId(stageId, costId)) || section;
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
   }
 
   function costEditor(c: Cost, update: (patch: Partial<Cost>) => void, remove: () => void, s?: Stage) {
@@ -2002,7 +2017,7 @@ export default function PartyForm() {
       {/* 3. 소송비용액확정신청 */}
       <div className="space-y-3.5">
         <Section id="cost-application" title="소송비용액확정신청" open>
-          <p className="rounded-lg border border-blue-200 bg-blue-50/40 p-3 text-sm text-slate-700">소송비용액확정신청에 지출한 비용을 입력하세요. 부담률과 별도 배분 기준은 ② 소송비용부담 주문에서 설정합니다.</p>
+          <p className="rounded-lg border border-blue-200 bg-blue-50/40 p-3 text-sm text-slate-700">소송비용액확정신청에 지출한 비용을 입력하세요.</p>
           <div className="flex flex-wrap gap-1.5">
             {['인지대', '송달료', '서기료', '서류 발급비', '기타 비용'].map(
               (kind) => (
@@ -2048,27 +2063,6 @@ export default function PartyForm() {
             rules, orderInput: orderInput || (rules.length ? 'entered' : 'pending'),
             ...(omittedRules !== undefined ? { omittedRules } : {}),
           })} />
-        <CostAllocationSection stages={stages} parties={parties} applicationCosts={applicationCosts} label={label}
-          onUpdateCost={(stageId, costId, patch) => {
-            if (stageId) {
-              const stage = stages.find(stage => stage.id === stageId);
-              if (stage) patchStage(stageId, { costs: stage.costs.map(cost => cost.id === costId ? { ...cost, ...patch } : cost) });
-            } else setApplicationCosts(costs => costs.map(cost => cost.id === costId ? { ...cost, ...patch } : cost));
-          }}
-          onGoToExpense={stageId => {
-            const index = stages.findIndex(stage => stage.id === stageId);
-            if (index >= 0) setActiveStageLevel(stageLevel(stages[index], index));
-            requestAnimationFrame(() => {
-              const target = document.getElementById(stageId ? 'cost-stage-' + stageId : 'cost-application');
-              if (target instanceof HTMLDetailsElement) target.open = true;
-              target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-            });
-          }} />
-        <details className="rounded-xl border border-slate-200 bg-white p-4">
-          <summary className="cursor-pointer text-sm font-semibold text-slate-800">입력한 주문의 최종 적용 확인</summary>
-          <div className="mt-3"><BurdenOrderSection summaryOnly stages={stages} parties={parties} label={label}
-            onUpdateStageRules={() => {}} /></div>
-        </details>
         <div className="flex flex-wrap justify-between gap-2">
           <a href="#cost-inputs" className={button}>← ① 사건·비용 입력</a>
           <a href="#cost-results" className={button} onClick={() => setReviewRequested(true)}>③ 계산 결과 확인 →</a>
@@ -2081,9 +2075,19 @@ export default function PartyForm() {
             <p className="mt-1 text-sm text-slate-600">입력한 당사자·지출비용·부담주문을 토대로 계산합니다.</p></div>
           {!reviewRequested && <button type="button" className={button} onClick={() => setReviewRequested(true)}>입력한 내용으로 계산 결과 확인</button>}
         </div>
-        {reviewRequested && <CostReview parties={parties} stages={stages} applicationCosts={applicationCosts}
-          applicationCaseNumber={caseNumber} label={label} />}
-        <a href="#cost-orders" className="inline-block text-sm font-semibold text-blue-700 underline">← ② 부담주문 수정</a>
+        {reviewRequested && <>
+          <CostReview parties={parties} stages={stages} applicationCosts={applicationCosts}
+            applicationCaseNumber={caseNumber} label={label} onUpdateCost={updateCostAllocation} onGoToExpense={goToExpense} />
+          {stages.some(stage => stage.rules.length > 0) && <details className="rounded-xl border border-slate-200 bg-white p-4">
+            <summary className="cursor-pointer text-sm font-semibold text-slate-800">당사자 관계별 최종 적용 주문</summary>
+            <div className="mt-3"><BurdenOrderSection summaryOnly stages={stages} parties={parties} label={label}
+              onUpdateStageRules={() => {}} /></div>
+          </details>}
+        </>}
+        <div className="flex flex-wrap gap-x-4 gap-y-2 text-xs font-semibold text-blue-700 underline">
+          <a href="#cost-inputs">← ① 사건·비용 수정</a>
+          <a href="#cost-orders">← ② 부담주문 수정</a>
+        </div>
       </section>
       {notice && (
         <div
