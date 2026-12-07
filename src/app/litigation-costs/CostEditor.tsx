@@ -4,7 +4,6 @@ import { ordinaryFeeFormula, ordinaryFeeLimit } from './ordinaryFee';
 import { costOwnerIds, expenseInputId, isApplicantCost, isApplicantSideParty, stageLevel, usesClaimRelations, type Cost, type CostClaim, type ClaimSplit, type Party, type Stage } from './caseInput';
 import { Field, Pick, input, button, box, small } from './formControls';
 import { reviewScopeValues } from './appealValues';
-import { ApplicationCostAllocation } from './ApplicationCostAllocation';
 import { allocationMemberValue, claimFeeOwnerAllocation, fraction, inferredCostClaim, inferredCostAppealPart, needsClaimAllocation,
   needsAppealPartAllocation, opponentAllocationGroups, product, recognizedExpenseAmount, resolveFeeBasisValue, type Amount } from './costReview';
 import { isTotalStamp, stampCostLabel, stampScopeIssue, stampScopes } from './stampCosts';
@@ -571,17 +570,9 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
           <p className="text-xs text-slate-600">자기 측 비용 귀속 후 상대방 부담비율을 적용하고, 선택한 기준으로 전체 상대방에게 배분합니다. 중간 절사 없이 계산하며 최종 지급액에서만 1원 미만을 버립니다. 상소에 참여하지 않은 상대방의 몫도 원래 심급의 분모에 유지합니다.</p>
         </div>
       )}
-      {showAllocation && !s && <div className="space-y-2 rounded-md border border-blue-200 bg-blue-50/40 p-3">
-        <label className="inline-flex items-center gap-2 text-sm font-semibold text-blue-950">
-          <input type="checkbox" checked={Boolean(c.application?.useManualAllocation)}
-            onChange={e => update({ application: { opponentIds: c.application?.opponentIds || parties.filter(p => p.group === '피신청인').map(p => p.id),
-              ...c.application, useManualAllocation: e.currentTarget.checked } })} />
-          신청비용 부담률 직접 입력
-        </label>
-        {c.application?.useManualAllocation && <ApplicationCostAllocation manualOnly
-          cost={{ ...c, payer: owners[0] || '', ids: owners, shared: owners.length > 1 }}
-          parties={parties} label={label} update={update} />}
-        {!c.application?.useManualAllocation && <p className="text-xs text-slate-600">판결 주문에서 부담률을 자동 적용합니다. 본소·반소 불복 부분별 주문이 서로 다르면 직접 입력을 선택하세요.</p>}
+      {showAllocation && !s && c.application?.useManualAllocation && <div className="space-y-1 rounded-md border border-blue-200 bg-blue-50/40 p-3">
+        <Field numeric label="검토 인정액 (원)" value={c.recognized || ''} change={recognized => update({ recognized })} />
+        <p className="text-xs text-slate-600">미입력 시 납부액에서 환급액을 뺀 금액을 사용합니다.</p>
       </div>}
     </div>
   );

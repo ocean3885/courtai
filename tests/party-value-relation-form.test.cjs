@@ -170,18 +170,32 @@ test('부담주문 입력 뒤 결과 단계에서 필요한 비용 배분을 수
   const step = id => nodes(f.render(), n => n.type === 'section' && n.props.id === id)[0];
 
   assert.doesNotMatch(text(step('cost-inputs')), /상대방 전체 비용 배분 기준/);
+  assert.equal(step('cost-orders').props.hidden, true);
+  assert.equal(step('cost-results'), undefined);
+  clickText(step('cost-inputs'), '다음 · ② 부담주문 입력 →');
+  assert.equal(step('cost-inputs').props.hidden, true);
+  assert.equal(step('cost-orders').props.hidden, false);
   assert.doesNotMatch(text(step('cost-orders')), /적용 주문·배분 수정|당사자 관계별 최종 적용 주문/);
-  assert.doesNotMatch(text(step('cost-results')), /적용 주문·배분 수정/);
-  nodes(step('cost-orders'), n => n.type === 'a' && n.props.href === '#cost-results')[0].props.onClick();
+  clickText(step('cost-orders'), '③ 계산 결과 확인 →');
 
   const results = () => step('cost-results');
+  assert.equal(step('cost-inputs').props.hidden, true);
+  assert.equal(step('cost-orders').props.hidden, true);
   const correction = nodes(results(), n => n.type === 'details' && text(n).includes('적용 주문·배분 수정'))[0];
   assert.equal(correction.props.open, true);
   const issueLink = nodes(results(), n => n.type === 'a' && text(n) === '① 해당 비용 확인')[0];
   assert.equal(issueLink.props.href, '#cost-expense-first:a');
-  assert(nodes(step('cost-inputs'), n => n.props.id === issueLink.props.href.slice(1)).length);
   assert.match(text(results()), /당사자 관계별 최종 적용 주문/);
-  const select = nodes(correction, n => n.type === 'select' && n.props['aria-label'] === '상대방 전체 비용 배분 기준')[0];
+  issueLink.props.onClick({ preventDefault() {} });
+  assert.equal(step('cost-inputs').props.hidden, false);
+  assert.equal(results(), undefined);
+  assert(nodes(step('cost-inputs'), n => n.props.id === issueLink.props.href.slice(1)).length);
+  clickText(f.render(), '③ 계산 결과');
+  clickText(results(), '② 부담주문 확인');
+  assert.equal(step('cost-orders').props.hidden, false);
+  clickText(step('cost-orders'), '③ 계산 결과 확인 →');
+
+  const select = nodes(results(), n => n.type === 'select' && n.props['aria-label'] === '상대방 전체 비용 배분 기준')[0];
   select.props.onChange({ target: { value: '균분' } });
   assert.equal(f.current().costs[0].opponentMethod, '균분');
   assert.doesNotMatch(text(results()), /입력 확인 필요|계산 미완료/);
@@ -194,9 +208,61 @@ test('자동으로 배분할 수 있는 비용에는 계산 결과에 별도 배
   delete f.current().members.b2;
   Object.assign(f.current().rules[0], { left: ['a'], right: ['b'] });
   const results = () => nodes(f.render(), n => n.type === 'section' && n.props.id === 'cost-results')[0];
-  nodes(results(), n => n.type === 'button' && text(n) === '입력한 내용으로 계산 결과 확인')[0].props.onClick();
+  clickText(f.render(), '③ 계산 결과');
   assert.match(text(results()), /최종 상환액 및 계산 내역/);
   assert.doesNotMatch(text(results()), /적용 주문·배분 수정/);
+});
+
+test('②에서 신청비용 전체에 공통 기준을 적용하고 새 비용도 같은 기준을 사용한다', () => {
+  const f = setup();
+  delete f.current().members.a2;
+  delete f.current().members.b2;
+  Object.assign(f.current().rules[0], { left: ['a'], right: ['b'], mode: '비율로 분담', n: '2', d: '5' });
+  states[3] = f.parties.filter(party => ['a', 'b'].includes(party.id));
+  states[7] = [
+    { id: 'fee', kind: '인지대', paid: '4000', refund: '1000', recognized: '3000', ids: [], method: '' },
+    { id: 'fee-supplement', kind: '인지대', paid: '2000', refund: '0', ids: [], method: '' },
+    { id: 'delivery', kind: '송달료', paid: '20000', refund: '0', ids: [], method: '' },
+  ];
+  clickText(f.render(), '② 부담주문 입력');
+  const field = caption => nodes(f.render(), n => n.type === 'select' && n.props['aria-label']?.endsWith(caption))[0];
+  const toggleSeparate = checked => nodes(f.render(), n => n.type === 'input' && n.props['aria-controls'] === 'application-separate-basis')[0]
+    .props.onChange({ currentTarget: { checked } });
+  const section = () => nodes(f.render(), n => n.props.id === 'application-burden')[0];
+  assert.match(text(section()), /소송비용확정신청비용 부담 기준/);
+  assert.equal(field('소송비용확정신청비용 부담 기준'), undefined);
+  assert.match(text(section()), /인지대 5,000원, 송달료 20,000원, 합계 25,000원/);
+  assert.match(text(section()), /1심 주문 1.*판결 주문 자동 적용.*60%.*25,000원 × 3\/5 = 15,000원/);
+  toggleSeparate(true);
+  assert.equal(field('소송비용확정신청비용 부담 기준').props.value, 'automatic');
+  assert.equal(nodes(section(), n => n.type === 'select').length, 1, '항목 선택 없이 공통 기준만 표시');
+  const references = { a: { b: { stageId: 'first', ruleId: 'r' } } };
+  states[7][0].application = { opponentIds: [], orderReferences: references };
+  assert.equal(field('소송비용확정신청비용 부담 기준').props.value, 'mixed');
+  assert.match(text(section()), /인지대 2,000원, 송달료 20,000원, 합계 22,000원.*기존 항목별 기준 유지 중/);
+  assert.equal(states[7][1].application, undefined, '공통 기준을 선택하기 전에는 기존 값을 바꾸지 않음');
+  field('소송비용확정신청비용 부담 기준').props.onChange({ currentTarget: { value: 'order' } });
+  assert.match(text(f.render()), /연결할 판결 주문을 선택하세요/);
+  field('연결 주문').props.onChange({ currentTarget: { value: JSON.stringify(['first', 'r']) } });
+  for (const cost of states[7]) assert.deepEqual(cost.application.orderReferences, references);
+  assert.equal(states[7][0].recognized, '3000');
+  toggleSeparate(false);
+  assert.equal(field('소송비용확정신청비용 부담 기준'), undefined);
+  assert.match(text(section()), /공통 판결 주문 설정됨/);
+  clickText(f.render(), '③ 계산 결과');
+  assert.match(text(f.render()), /확정신청비용 적용 근거.*1심 주문 1.*판결 주문 지정.*60%/);
+
+  clickText(f.render(), '① 사건·비용 입력');
+  clickText(f.render(), '+ 서기료');
+  assert.deepEqual(states[7].at(-1).application.orderReferences, references);
+  clickText(f.render(), '② 부담주문 입력');
+  toggleSeparate(true);
+  field('소송비용확정신청비용 부담 기준').props.onChange({ currentTarget: { value: 'manual' } });
+  for (const cost of states[7]) {
+    assert.equal(cost.application.useManualAllocation, true);
+    assert.deepEqual(cost.application.opponentIds, ['b']);
+  }
+  assert.equal(states[7][0].recognized, '3000');
 });
 
 test('반소 없는 1심은 소가 대상 선택 없이 개별소가를 입력하고 반소 때만 대상을 선택', () => {
@@ -534,12 +600,20 @@ test('본안·신청비용·송달료 금액은 오른쪽 정렬·콤마 표시�
   feeInput.props.onChange({ currentTarget: element });
   assert.equal(f.current().costs[0].paid, '1234567');
   assert.equal(nodes(f.render(), n => n.type === 'input' && n.props['aria-label'] === '변호사보수액 (원)')[0].props.value, '1,234,567');
-  clickText(f.render(), '입력한 내용으로 계산 결과 확인');
-  const results = nodes(f.render(), n => n.type === 'section' && n.props.id === 'cost-results')[0];
-  const manual = nodes(results, n => n.type === 'label' && text(n).includes('신청비용 부담률 직접 입력'))[0];
-  assert(manual);
-  nodes(manual, n => n.type === 'input')[0].props.onChange({ currentTarget: { checked: true } });
+  clickText(f.render(), '③ 계산 결과');
+  const results = () => nodes(f.render(), n => n.type === 'section' && n.props.id === 'cost-results')[0];
+  clickText(results(), '② 신청비용 부담 기준 확인');
+  const toggleSeparate = checked => nodes(f.render(), n => n.type === 'input' && n.props['aria-controls'] === 'application-separate-basis')[0]
+    .props.onChange({ currentTarget: { checked } });
+  toggleSeparate(true);
+  nodes(f.render(), n => n.type === 'select' && n.props['aria-label'] === '소송비용확정신청비용 부담 기준')[0]
+    .props.onChange({ currentTarget: { value: 'manual' } });
   assert.equal(states[7][0].application.useManualAllocation, true);
+  toggleSeparate(false);
+  clickText(f.render(), '③ 계산 결과');
+  const applicationCost = nodes(results(), n => n.type === 'details' && text(n).includes('신청비용 인정액 수정'))[0];
+  enterAmount(applicationCost, '검토 인정액 (원)', '1,000');
+  assert.equal(states[7][0].recognized, '1000');
 });
 
 test('저장된 기본 부담 주문만 연결된 당사자는 삭제할 수 있고 편집 주문은 보호', () => {

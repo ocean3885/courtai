@@ -22,10 +22,8 @@ type Props = {
 
 const modes = [
   ['2측 전부 부담', '상대방 전부 부담 (100%)'],
-  ['1측 전부 부담', '신청인 전부 부담 (100%)'],
   ['비율로 분담', '비율로 분담'],
   ['각자 부담', '각자 부담'],
-  ['원문만 기록', '원문으로 기록'],
 ] as const;
 const button = 'rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50';
 const input = 'h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900';
@@ -47,12 +45,6 @@ function OrderEditor({ stage, stages, index, rule, parties, label, change }: {
   const fullSelectionConflicts = conflictingOrderPairs(stage, { ...rule, left: suggested.left, right: suggested.right }).length > 0;
   return (
     <div className="space-y-3">
-      <label className="block space-y-1 text-xs font-semibold text-slate-700">
-        <span>판결문 부담주문 원문·메모</span>
-        <textarea className={`${input} h-24 py-2`} maxLength={20000} value={rule.text || ''}
-          placeholder="판결문에 적힌 소송비용 부담주문을 기록하세요."
-          onChange={e => change({ text: e.target.value })} />
-      </label>
       <div className="grid gap-3 sm:grid-cols-2">
         {(['left', 'right'] as const).map(side => (
           <fieldset key={side} className="rounded-lg border border-slate-200 bg-white p-3">
@@ -149,6 +141,9 @@ function OrderEditor({ stage, stages, index, rule, parties, label, change }: {
       {rule.scope === '소송총비용' && <p className="rounded bg-blue-50 p-2 text-xs text-blue-900">
         선택한 당사자 관계의 종전 심급 비용까지 이 주문 비율로 덮어씁니다 (미선택 당사자는 종전 주문 유지).
       </p>}
+      {rule.mode === '원문만 기록' && <p className="rounded bg-amber-50 p-3 text-xs text-amber-900">
+        자동 계산과 PDF 인쇄를 하려면 판결문에 맞는 부담 방식을 선택하세요.
+      </p>}
       <div className="grid gap-2 sm:grid-cols-3">
         {availableModes.map(([value, title]) => <button key={value} type="button" aria-pressed={rule.mode === value}
           disabled={value === mode && conflictingOrderPairs(stage, { ...rule, claim: stage.counter ? '본소와 반소' : '', appealPart: undefined }).length > 0}
@@ -212,9 +207,17 @@ function OrderEditor({ stage, stages, index, rule, parties, label, change }: {
           </>}
         </fieldset>;
       })}
-      {(rule.scope === '선택 비용' && !isExpansionStampOrder(stage, rule) || rule.leftLiability || rule.rightLiability || rule.mode === '원문만 기록') &&
-        <p className="rounded bg-amber-50 p-3 text-xs text-amber-900">이 주문은 입력·저장할 수 있습니다. 지정 범위·공동소송인 분담·원문 주문의 자동 계산은 아직 지원하지 않습니다.</p>}
+      {(rule.scope === '선택 비용' && !isExpansionStampOrder(stage, rule) || rule.leftLiability || rule.rightLiability) &&
+        <p className="rounded bg-amber-50 p-3 text-xs text-amber-900">이 주문은 입력·저장할 수 있습니다. 지정 범위·공동소송인 분담의 자동 계산은 아직 지원하지 않습니다.</p>}
       {issues.map(issue => <p key={issue} role="alert" className="text-xs text-red-700">{issue}</p>)}
+      <details open={rule.mode === '원문만 기록' ? true : undefined} className="rounded-lg border border-slate-200 bg-white px-3 py-2">
+        <summary className="cursor-pointer text-xs font-semibold text-slate-700">
+          판결문 부담주문 원문·메모 ({rule.text?.trim() ? '기록 있음' : '선택'})
+        </summary>
+        <textarea aria-label="판결문 부담주문 원문·메모" className={`${input} mt-2 h-24 py-2`} maxLength={20000} value={rule.text || ''}
+          placeholder="판결문 문구나 참고 사항을 기록하세요. 원문·메모는 자동 계산에 반영되지 않습니다."
+          onChange={e => change({ text: e.target.value })} />
+      </details>
     </div>
   );
 }
@@ -242,6 +245,11 @@ export function BurdenOrderSection({ stages, parties, label, onUpdateStageRules,
   const partyName = (id: string) => {
     const party = parties.find(p => p.id === id);
     return party ? label(party) : '삭제된 당사자';
+  };
+  const orderSideLabel = (stage: Stage, ids: string[], group: '신청인' | '피신청인') => {
+    if (!ids.length || ids.some(id => !parties.some(p => p.id === id && p.group === group))) return `${group} 측`;
+    const roles = ids.map(id => stage.members[id]?.role?.trim());
+    return roles.every(Boolean) ? `${group}(${[...new Set(roles)].join('·')})` : group;
   };
   return (
     <section id={stageId ? `cost-burden-orders-${stageId}` : 'cost-burden-orders'} className="space-y-4 rounded-xl border border-slate-300 bg-white p-3 sm:p-5" aria-label={summaryOnly ? '당사자 관계별 최종 적용 주문' : '판결의 소송비용부담 주문'}>
@@ -282,9 +290,21 @@ export function BurdenOrderSection({ stages, parties, label, onUpdateStageRules,
             {!!stage.omittedRules?.length && ` 기존 주문 ${stage.omittedRules.length}건은 보관되며, 생략을 해제하면 복원됩니다.`}
           </p>}
           {!omitted && orders.map((rule, orderIndex) => <div key={rule.id} className="space-y-3 border-t border-slate-200 pt-3">
-            <div className="flex items-center justify-between gap-2">
-              <h4 className="text-xs font-bold text-slate-700">주문 {orderIndex + 1}</h4>
-              {stage.rules.length > 0 && <button type="button" className={button}
+            <div className={`flex items-start justify-between gap-3 ${stage.rules.length ? 'rounded-lg border border-blue-200 bg-blue-50 px-3 py-2.5' : ''}`}>
+              <div className="min-w-0 space-y-1">
+                <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                  <h4 className="text-xs font-bold text-slate-700">주문 {orderIndex + 1}</h4>
+                  {stage.rules.length > 0 && <strong className="break-words text-sm text-blue-950">{orderDescription(rule, {
+                    left: orderSideLabel(stage, rule.left, '신청인'),
+                    right: orderSideLabel(stage, rule.right, '피신청인'),
+                  })}</strong>}
+                </div>
+                {stage.rules.length > 0 && <p className="break-words text-xs leading-relaxed text-slate-700">
+                  {[rule.scope, rule.claim, rule.appealPart && `${rule.appealPart} 불복분`].filter(Boolean).join(' · ')}
+                  {' · '}{rule.left.map(partyName).join(', ') || '신청인 측 미선택'} ↔ {rule.right.map(partyName).join(', ') || '피신청인 측 미선택'}
+                </p>}
+              </div>
+              {stage.rules.length > 0 && <button type="button" className={`${button} shrink-0`}
                 onClick={() => {
                   const rules = stage.rules.filter(r => r.id !== rule.id);
                   onUpdateStageRules(stage.id, rules, rules.length ? 'entered' : 'pending');

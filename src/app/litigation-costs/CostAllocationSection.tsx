@@ -19,19 +19,19 @@ export function CostAllocationSection({ stages, parties, applicationCosts, label
   expenseIssues, applicationNeedsReview }: Props) {
   const groups = [
     ...stages.map((stage, i) => ({ stage, title: stageLevel(stage, i), costs: stage.costs })),
-    { stage: undefined, title: '소송비용액확정신청', costs: applicationCosts },
+    { stage: undefined, title: '소송비용액확정신청', costs: applicationCosts.filter(cost => cost.application?.useManualAllocation) },
   ];
   return groups.flatMap(({ stage, title, costs }) => costs.map(cost => {
     const stageId = stage?.id;
     const costLabel = stage && cost.kind === '인지대' ? stampCostLabel(cost, stage) : cost.title || cost.kind;
     const needsReview = stageId
       ? expenseIssues.some(issue => issue.stageId === stageId && issue.costId === cost.id)
-      : applicationNeedsReview && (applicationCosts.length === 1 || cost.application?.useManualAllocation);
+      : applicationNeedsReview;
     return <CostEditor key={expenseInputId(stageId, cost.id)} section="allocation" cost={cost} stage={stage}
       parties={parties} stages={stages} label={label} update={patch => onUpdateCost(stageId, cost.id, patch)}
       renderAllocation={editor => <details open={needsReview ? true : undefined} className="rounded-lg border border-slate-200 bg-white p-3">
         <summary className="cursor-pointer text-sm font-medium text-slate-800">
-          {title} · {costLabel} · {stage ? '적용 주문·배분 수정' : '신청비용 부담률 수정'}
+          {title} · {costLabel} · {stage ? '적용 주문·배분 수정' : '신청비용 인정액 수정'}
         </summary>
         <div className="mt-3 space-y-2">
           {editor}

@@ -18,6 +18,9 @@ type Props = {
   label: (p: Party) => string;
   onUpdateCost: (stageId: string | undefined, costId: string, patch: Partial<Cost>) => void;
   onGoToExpense: (stageId: string | undefined, costId: string) => void;
+  onGoToOrders: () => void;
+  onGoToApplication: () => void;
+  onGoToApplicationBasis: () => void;
 };
 
 const heading = 'mb-2.5 text-sm font-bold text-slate-900';
@@ -50,7 +53,8 @@ function SettlementDetails({ rows, formula, label }: { rows: Settlement[]; formu
   </details>;
 }
 
-export function CostReview({ parties, stages, applicationCosts, applicationCaseNumber, label, onUpdateCost, onGoToExpense }: Props) {
+export function CostReview({ parties, stages, applicationCosts, applicationCaseNumber, label, onUpdateCost, onGoToExpense,
+  onGoToOrders, onGoToApplication, onGoToApplicationBasis }: Props) {
   const [showStatementModal, setShowStatementModal] = useState(false);
   const calculation = useMemo(() => calculateLitigationCosts(parties, stages, applicationCosts), [parties, stages, applicationCosts]);
   if (!calculation.supported) {
@@ -147,7 +151,7 @@ export function CostReview({ parties, stages, applicationCosts, applicationCaseN
               </li>;
             })}
           </ul>
-          <a href="#cost-orders" className="mt-2 inline-block text-xs font-semibold text-amber-900 underline">② 부담주문 확인</a>
+          <button type="button" onClick={onGoToOrders} className="mt-2 text-xs font-semibold text-amber-900 underline">② 부담주문 확인</button>
         </div>
       )}
 
@@ -159,7 +163,10 @@ export function CostReview({ parties, stages, applicationCosts, applicationCaseN
               <li key={i}>{e}</li>
             ))}
           </ul>
-          <a href="#cost-application" className="mt-2 inline-block text-xs font-semibold text-amber-900 underline">① 신청비용 확인</a>
+          <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs font-semibold text-amber-900 underline">
+            <button type="button" onClick={onGoToApplication}>① 신청비용 확인</button>
+            <button type="button" onClick={onGoToApplicationBasis}>② 신청비용 부담 기준 확인</button>
+          </div>
         </div>
       )}
 
@@ -191,6 +198,18 @@ export function CostReview({ parties, stages, applicationCosts, applicationCaseN
       <CostAllocationSection stages={stages} parties={parties} applicationCosts={applicationCosts} label={label}
         onUpdateCost={onUpdateCost} onGoToExpense={onGoToExpense} expenseIssues={main.expenseIssues}
         applicationNeedsReview={!!application.errors.length || applicationUnallocated} />
+
+      {application.lines.length > 0 && <details className="space-y-2 rounded-lg border border-slate-200 p-3 text-xs">
+        <summary className="cursor-pointer text-sm font-semibold text-blue-800">확정신청비용 적용 근거</summary>
+        <ul className="space-y-1">
+          {application.lines.map((line, index) => <li key={index}>
+            {line.kind} · {partyName(line.debtor)} → {partyName(line.owner)}: <strong>{money(line.amount)}</strong>
+            <span className="ml-2 text-slate-600">{line.basis}</span>
+          </li>)}
+        </ul>
+      </details>}
+      {applicationCosts.length > 0 && !application.errors.length && <button type="button" onClick={onGoToApplicationBasis}
+        className="text-xs font-semibold text-blue-800 underline">② 신청비용 부담 기준 확인</button>}
 
       {reviewOrders.map(({ stage, rule, lines }) => <details key={stage.id + ':' + rule.id} className="space-y-2 rounded-lg border border-slate-200 p-3 text-xs">
         <summary className="cursor-pointer text-sm font-semibold text-blue-800">{reviewTerms(stage).action}로 인한 비용 부담 계산 상세</summary>

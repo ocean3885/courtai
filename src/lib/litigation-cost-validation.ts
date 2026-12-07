@@ -41,6 +41,8 @@ function validApplication(v: unknown): boolean {
   return record(v) && optional(v.opponentIds, ids) &&
     ['useManualAllocation', 'useCommon'].every(key => optional(v[key], v => typeof v === 'boolean')) &&
     optional(v.opponentMethod, oneOf('균분', '직접 비율')) &&
+    // Preserve unresolved draft references so the user can reselect a deleted order after loading.
+    optional(v.orderReferences, v => dictionary(v, v => dictionary(v, ref => record(ref) && id(ref.stageId) && id(ref.ruleId)))) &&
     ['ownerWeights', 'opponentWeights'].every(key => optional(v[key], v => dictionary(v, amount))) &&
     optional(v.rates, v => dictionary(v, v => dictionary(v, v => record(v) && amount(v.n) && amount(v.d))));
 }

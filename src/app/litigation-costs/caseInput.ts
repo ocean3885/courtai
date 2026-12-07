@@ -38,9 +38,12 @@ export type DeliveryDetail = {
   decision?: string;
   mobile?: string;
 };
+export type ApplicationOrderReference = { stageId: string; ruleId: string };
+export type ApplicationOrderReferences = Record<string, Record<string, ApplicationOrderReference>>;
 export type Cost = {
   application?: {
     useManualAllocation?: boolean;
+    orderReferences?: ApplicationOrderReferences;
     useCommon?: boolean;
     ownerWeights?: Record<string, string>;
     opponentIds: string[];

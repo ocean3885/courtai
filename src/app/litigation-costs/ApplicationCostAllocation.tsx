@@ -3,9 +3,9 @@ import { applicationOwners } from './applicationCosts';
 import { formatAmountInput, changeAmountInput } from './amountInput';
 
 const control = 'mt-1 w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm';
-type Props = { cost: Cost; parties: Party[]; label: (p: Party) => string; update: (patch: Partial<Cost>) => void; policyEditor?: boolean; manualOnly?: boolean; showRates?: boolean };
+type Props = { cost: Cost; parties: Party[]; label: (p: Party) => string; update: (patch: Partial<Cost>) => void; policyEditor?: boolean; manualOnly?: boolean; showRates?: boolean; hideRecognized?: boolean };
 
-export function ApplicationCostAllocation({ cost: c, parties, label, update, policyEditor = false, manualOnly = false, showRates = true }: Props) {
+export function ApplicationCostAllocation({ cost: c, parties, label, update, policyEditor = false, manualOnly = false, showRates = true, hideRecognized = false }: Props) {
   const a = c.application || { opponentIds: [] };
   const owners = applicationOwners(c);
   const opponents = parties.filter(p => p.group === '피신청인');
@@ -17,9 +17,9 @@ export function ApplicationCostAllocation({ cost: c, parties, label, update, pol
       <input type="checkbox" checked={a.useCommon !== false} onChange={e => patch({ useCommon: e.target.checked })} />신청비용 공통 부담기준 사용
     </label>
     {!individual && <p className="text-xs text-slate-600">위 공통 기준을 따릅니다. 부담비율 변경은 연결된 모든 비용에 바로 반영됩니다.</p>}</>}
-    <label className="block text-sm">검토 인정액 (원) · 미입력 시 납부액 − 환급액
+    {!hideRecognized && <label className="block text-sm">검토 인정액 (원) · 미입력 시 납부액 − 환급액
       <input className={control + ' text-right tabular-nums'} inputMode="numeric" value={formatAmountInput(c.recognized || '')} onChange={e => changeAmountInput(e.currentTarget, recognized => update({ recognized }))} />
-    </label></>}
+    </label>}</>}
     {!policyEditor && owners.length > 1 && <>
       <label className="block text-sm">신청인 사이 귀속 기준
         <select className={control} value={c.method || '균분'} onChange={e => update({ method: e.target.value })}>

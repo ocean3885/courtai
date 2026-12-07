@@ -62,15 +62,15 @@ export function canSelectOrderParty(stage: Stage, rule: Rule, side: 'left' | 'ri
   return !conflictingOrderPairs(stage, { ...rule, [side]: [...rule[side], id] }).length;
 }
 
-export function orderDescription(rule: Rule): string {
+export function orderDescription(rule: Rule, { left = '신청인 측', right = '상대방 측' } = {}): string {
   switch (rule.mode) {
-    case '1측 전부 부담': return '신청인 측 전부 부담';
-    case '2측 전부 부담': return '상대방 측 전부 부담';
+    case '1측 전부 부담': return `${left} 전부 부담`;
+    case '2측 전부 부담': return `${right} 전부 부담`;
     case '비율로 분담': {
       if (!/^\d+$/.test(rule.n) || !/^\d+$/.test(rule.d)) return '부담 비율 입력 확인 필요';
       const n = BigInt(rule.n), d = BigInt(rule.d);
       if (d === BigInt(0) || n > d) return '부담 비율 입력 확인 필요';
-      return `신청인 측 ${n}/${d} · 상대방 측 ${d - n}/${d}`;
+      return `${left} ${n}/${d} · ${right} ${d - n}/${d}`;
     }
     default: return rule.mode;
   }

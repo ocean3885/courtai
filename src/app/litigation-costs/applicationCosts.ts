@@ -1,4 +1,4 @@
-import { costOwnerIds, stageLevel, type ApplicationPolicy, type Cost, type Party, type Stage } from './caseInput';
+import { costOwnerIds, stageLevel, type ApplicationOrderReference, type ApplicationOrderReferences, type ApplicationPolicy, type Cost, type Party, type Rule, type Stage } from './caseInput';
 import { add, burden, calculateSteps, expenseNet, fraction, nothing, product, resolveRuleRoutes, type Amount, type CalculationStep, type ReviewedExpense } from './costReview';
 import { orderIssues } from './burdenOrders';
 import { calculationSupportIssues } from './calculationSupport';
@@ -31,83 +31,199 @@ export type ApplicationLine = {
 type ApplicationReview = { lines: ApplicationLine[]; errors: string[]; ownerTotals: Map<string, Amount>; expenses: ReviewedExpense[];
   unallocatedRelations?: Set<string> };
 
+export type ApplicationBasisPatch = Partial<Pick<Cost, 'application' | 'method'>>;
+
+function costApplicationBasis(cost: Cost): ApplicationBasisPatch {
+  const a = cost.application;
+  if (a?.useManualAllocation) return {
+    method: cost.method || '균분',
+    application: {
+      useManualAllocation: true, opponentIds: a.opponentIds, opponentMethod: a.opponentMethod,
+      opponentWeights: a.opponentWeights, ownerWeights: a.ownerWeights, rates: a.rates,
+    },
+  };
+  if (a?.orderReferences) return { application: { opponentIds: [], orderReferences: a.orderReferences } };
+  return {};
+}
+
+export function commonApplicationBasis(costs: Cost[]): ApplicationBasisPatch | undefined {
+  if (!costs.length) return {};
+  const key = (basis: ApplicationBasisPatch) => JSON.stringify(basis, (_, value) =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b))) : value);
+  const first = costApplicationBasis(costs[0]);
+  const firstKey = key(first);
+  return costs.every(cost => key(costApplicationBasis(cost)) === firstKey) ? first : undefined;
+}
+
+function matchesApplicationOrder(stage: Stage, rule: Rule, owner: string, debtor: string) {
+  return !isExpansionStampOrder(stage, rule) && (
+    (rule.left.includes(owner) && rule.right.includes(debtor)) ||
+    (rule.right.includes(owner) && rule.left.includes(debtor)));
+}
+
+function findAutomaticApplicationOrders(stages: Stage[], owner: string, debtor: string) {
+  // Application expenses are separate from merits costs. The current default
+  // uses the highest stage covering this pair, even for an appeal-cost-only order.
+  for (let index = stages.length - 1; index >= 0; index--) {
+    const stage = stages[index];
+    const rules = stage.rules.filter(rule => matchesApplicationOrder(stage, rule, owner, debtor));
+    if (rules.length) return { stage, index, rules };
+  }
+}
+
+type ApplicationOrderSelection = NonNullable<ReturnType<typeof findAutomaticApplicationOrders>>;
+type ApplicationOrderRate = { kind: 'rate'; rate: Amount } | { kind: 'review-order' };
+
+function resolveApplicationOrderRate({ stage, index, rules }: ApplicationOrderSelection, owner: string, parties: Party[]): ApplicationOrderRate {
+  for (const rule of rules) {
+    const issues = orderIssues(stage, rule, parties);
+    if (issues.length) throw Error(`${stageLevel(stage, index)} 판결 주문을 확인하세요: ${issues.join(' ')}`);
+    if (stage.counter && !['본소', '반소', '본소와 반소'].includes(rule.claim))
+      throw Error('판결 주문 입력에서 본소·반소의 적용 청구를 확인하세요.');
+  }
+  if (rules.length === 1 && isReviewBurdenMode(rules[0].mode)) return { kind: 'review-order' };
+
+  const [rate, ...otherRates] = rules.map(rule => burden(rule, rule.left.includes(owner)));
+  const hasAppealParts = rules.some(rule => rule.appealPart);
+  if (!hasAppealParts && rules.length > 1) {
+    const claims = new Set(rules.map(rule => rule.claim));
+    if (rules.length !== 2 || !claims.has('본소') || !claims.has('반소'))
+      throw Error('같은 당사자 관계의 판결 주문이 중복되어 있습니다. 판결 주문 입력에서 적용 대상을 정리하세요.');
+  }
+  if (otherRates.some(other => other.n * rate.d !== rate.n * other.d)) {
+    throw Error(hasAppealParts
+      ? '반소 불복 부분별 부담 주문이 달라 신청비용을 자동 계산할 수 없습니다. 신청비용 항목에서 부담률을 직접 입력하세요.'
+      : '본소·반소의 부담비율이 달라 신청비용을 자동 계산할 수 없습니다. 판결 주문의 부담 내용을 확인하세요.');
+  }
+  return { kind: 'rate', rate };
+}
+
+function formatApplicationRate({ n, d }: Amount) {
+  return n * 100n % d === 0n ? `${n * 100n / d}%` : `${n}/${d}`;
+}
+
+function describeApplicationOrders({ stage, index, rules }: ApplicationOrderSelection) {
+  const numbers = rules.map(rule => stage.rules.indexOf(rule) + 1).join('·');
+  const scopes = [...new Set(rules.flatMap(rule => [rule.scope, rule.claim, rule.appealPart && `${rule.appealPart} 불복분`]).filter(Boolean))];
+  return [`${stageLevel(stage, index)} 주문 ${numbers}`, ...scopes].join(' · ');
+}
+
+export function applicationOrderReference(references: ApplicationOrderReferences | undefined, owner: string, debtor: string) {
+  const ownerOrders = references && Object.hasOwn(references, owner) ? references[owner] : undefined;
+  return ownerOrders && Object.hasOwn(ownerOrders, debtor) ? ownerOrders[debtor] : undefined;
+}
+
+export function applicationOrderOptions(stages: Stage[], parties: Party[], owner: string, debtor: string) {
+  return stages.flatMap((stage, index) => stage.rules.flatMap(rule => {
+    if (!matchesApplicationOrder(stage, rule, owner, debtor)) return [];
+    const selection = { stage, index, rules: [rule] };
+    try {
+      const decision = resolveApplicationOrderRate(selection, owner, parties);
+      if (decision.kind !== 'rate') return [];
+      return [{ stageId: stage.id, ruleId: rule.id,
+        label: `${describeApplicationOrders(selection)} · 피신청인 ${formatApplicationRate(decision.rate)}` }];
+    } catch {
+      return []; // Invalid or non-calculable orders cannot be linked.
+    }
+  }));
+}
+
+// undefined means automatic; null means the user chose order linking but has not selected this pair yet.
+export function applicationOrderBasis(stages: Stage[], parties: Party[], owner: string, debtor: string,
+  reference?: ApplicationOrderReference | null) {
+  if (reference === null) throw Error('연결할 판결 주문을 선택하세요.');
+  let selection: ApplicationOrderSelection | undefined;
+  if (reference) {
+    const index = stages.findIndex(stage => stage.id === reference.stageId);
+    const stage = stages[index];
+    const rule = stage?.rules.find(rule => rule.id === reference.ruleId);
+    if (!rule || !matchesApplicationOrder(stage, rule, owner, debtor))
+      throw Error('연결한 주문이 삭제되었거나 적용 대상이 달라졌습니다. 판결 주문을 다시 선택하세요.');
+    selection = { stage, index, rules: [rule] };
+  } else {
+    selection = findAutomaticApplicationOrders(stages, owner, debtor);
+    if (!selection) throw Error('당사자 사이의 부담 내용이 없습니다. 판결 주문 입력에서 보완하세요.');
+  }
+  const decision = resolveApplicationOrderRate(selection, owner, parties);
+  const order = describeApplicationOrders(selection);
+  if (decision.kind === 'review-order') {
+    if (reference) throw Error('연결한 주문에서 단일 부담률을 산정할 수 없습니다. 다른 주문을 선택하거나 별도 부담률을 입력하세요.');
+    return { ...decision, basis: `${order} · 단일 부담률 없음 (상환액 미반영)` };
+  }
+  return { ...decision, basis: `${order} · ${reference ? '판결 주문 지정' : '판결 주문 자동 적용'} · 피신청인 ${formatApplicationRate(decision.rate)}` };
+}
+
 export function reviewAutomaticApplicationCosts(costs: Cost[], parties: Party[], stages: Stage[]): ApplicationReview {
   const unsupported = calculationSupportIssues(stages);
   if (unsupported.length) return { lines: [], errors: unsupported, ownerTotals: new Map(), expenses: [] };
-  if (!costs.length) return { lines: [] as ApplicationLine[], errors: [] as string[], ownerTotals: new Map<string, Amount>(), expenses: [] as ReviewedExpense[] };
-  const manualCosts = costs.filter(cost => cost.application?.useManualAllocation);
+  const automaticCosts: Cost[] = [], linkedCosts: Cost[] = [], manualCosts: Cost[] = [];
+  for (const cost of costs) {
+    if (cost.application?.useManualAllocation) manualCosts.push(cost);
+    else if (cost.application?.orderReferences) linkedCosts.push(cost);
+    else automaticCosts.push(cost);
+  }
+  const result = reviewApplicationCostsByOrder(automaticCosts, parties, stages);
+  const additional = linkedCosts.map(cost => reviewApplicationCostsByOrder([cost], parties, stages, cost.application!.orderReferences));
   if (manualCosts.length) {
     const applicantIds = parties.filter(p => p.group === '신청인').map(p => p.id);
-    const manual = reviewApplicationCosts(manualCosts.map(cost => ({ ...cost, payer: applicantIds[0] || '',
-      ids: applicantIds, shared: applicantIds.length > 1, method: cost.method || '균분' })), parties);
-    const automatic = reviewAutomaticApplicationCosts(costs.filter(cost => !cost.application?.useManualAllocation), parties, stages);
-    const ownerTotals = new Map(automatic.ownerTotals);
-    manual.ownerTotals.forEach((amount, id) => ownerTotals.set(id, add(ownerTotals.get(id) ?? nothing, amount)));
-    return { lines: [...automatic.lines, ...manual.lines], errors: [...automatic.errors, ...manual.errors],
-      ownerTotals, expenses: [...automatic.expenses, ...manual.expenses], unallocatedRelations: automatic.unallocatedRelations };
+    additional.push(reviewApplicationCosts(manualCosts.map(cost => ({ ...cost, payer: applicantIds[0] || '',
+      ids: applicantIds, shared: applicantIds.length > 1, method: cost.method || '균분' })), parties));
   }
-  const owners = parties.filter(p => p.group === '신청인').map(p => p.id);
-  const opponents = parties.filter(p => p.group === '피신청인').map(p => p.id);
-  const rates: NonNullable<Cost['application']>['rates'] = {};
+  for (const review of additional) {
+    result.lines.push(...review.lines);
+    result.errors.push(...review.errors);
+    result.expenses.push(...review.expenses);
+    review.ownerTotals.forEach((amount, id) => result.ownerTotals.set(id, add(result.ownerTotals.get(id) ?? nothing, amount)));
+    if (review.unallocatedRelations?.size) {
+      result.unallocatedRelations ??= new Set();
+      for (const key of review.unallocatedRelations) result.unallocatedRelations.add(key);
+    }
+  }
+  return result;
+}
+
+function reviewApplicationCostsByOrder(costs: Cost[], parties: Party[], stages: Stage[], references?: ApplicationOrderReferences): ApplicationReview {
+  if (!costs.length) return { lines: [], errors: [], ownerTotals: new Map(), expenses: [] };
+  const applicants = parties.filter(p => p.group === '신청인');
+  const respondents = parties.filter(p => p.group === '피신청인');
+  const rates: NonNullable<NonNullable<Cost['application']>['rates']> = Object.create(null);
   const bases = new Map<string, string>();
   const reviewOrderRelations = new Set<string>();
   try {
-    if (!owners.length || !opponents.length) throw Error('사건·당사자에서 신청인과 피신청인을 입력하세요.');
-    for (const owner of owners) {
-      rates[owner] = {};
-      for (const debtor of opponents) {
-        let found = false;
-        // The application is a new common expense. Reuse the latest entered
-        // order for each relationship, including orders limited to appeal costs.
-        for (let index = stages.length - 1; index >= 0; index--) {
-          const stage = stages[index];
-          const rules = stage.rules.filter(r => !isExpansionStampOrder(stage, r) && (
-            (r.left.includes(owner) && r.right.includes(debtor)) ||
-            (r.right.includes(owner) && r.left.includes(debtor))));
-          if (!rules.length) continue;
-          for (const rule of rules) {
-            const issues = orderIssues(stage, rule, parties);
-            if (issues.length) throw Error(`${stageLevel(stage, index)} 판결 주문을 확인하세요: ${issues.join(' ')}`);
-            if (stage.counter && !['본소', '반소', '본소와 반소'].includes(rule.claim))
-              throw Error('판결 주문 입력에서 본소·반소의 적용 청구를 확인하세요.');
-          }
-          if (rules.length === 1 && isReviewBurdenMode(rules[0].mode)) {
-            reviewOrderRelations.add(relationKey(owner, debtor));
-            found = true;
-            break;
-          }
-          const amounts = rules.map(r => burden(r, r.left.includes(owner)));
-          if (rules.some(rule => rule.appealPart)) {
-            if (amounts.some(rate => rate.n * amounts[0].d !== amounts[0].n * rate.d))
-              throw Error('반소 불복 부분별 부담 주문이 달라 신청비용을 자동 계산할 수 없습니다. 신청비용 항목에서 부담률을 직접 입력하세요.');
-          } else if (rules.length > 1) {
-            const claims = new Set(rules.map(r => r.claim));
-            if (rules.length !== 2 || !claims.has('본소') || !claims.has('반소'))
-              throw Error('같은 당사자 관계의 판결 주문이 중복되어 있습니다. 판결 주문 입력에서 적용 대상을 정리하세요.');
-            if (amounts.some(rate => rate.n * amounts[0].d !== amounts[0].n * rate.d))
-              throw Error('본소·반소의 부담비율이 달라 신청비용을 자동 계산할 수 없습니다. 판결 주문의 부담 내용을 확인하세요.');
-          }
-          rates[owner][debtor] = { n: String(amounts[0].n), d: String(amounts[0].d) };
-          bases.set(owner + ':' + debtor, `${stageLevel(stage, index)} · ${rules[0].scope} · 판결 주문 자동 적용`);
-          found = true;
-          break;
+    if (!applicants.length || !respondents.length) throw Error('사건·당사자에서 신청인과 피신청인을 입력하세요.');
+    for (const [i, applicant] of applicants.entries()) {
+      const owner = applicant.id;
+      rates[owner] = Object.create(null);
+      for (const [j, respondent] of respondents.entries()) {
+        const debtor = respondent.id;
+        let decision: ReturnType<typeof applicationOrderBasis>;
+        try {
+          const reference = references ? applicationOrderReference(references, owner, debtor) ?? null : undefined;
+          decision = applicationOrderBasis(stages, parties, owner, debtor, reference);
+        } catch (error) {
+          const relation = `신청인 ${i + 1}${applicant.name ? ` ${applicant.name}` : ''}–피신청인 ${j + 1}${respondent.name ? ` ${respondent.name}` : ''}`;
+          throw Error(`${relation} · ${(error as Error).message}`);
         }
-        if (!found) {
-          const applicant = parties.find(p => p.id === owner)!;
-          const respondent = parties.find(p => p.id === debtor)!;
-          const applicantIndex = owners.indexOf(owner) + 1;
-          const respondentIndex = opponents.indexOf(debtor) + 1;
-          throw Error(`신청인 ${applicantIndex}${applicant.name ? ` ${applicant.name}` : ''}–피신청인 ${respondentIndex}${respondent.name ? ` ${respondent.name}` : ''} 사이의 부담 내용이 없습니다. 판결 주문 입력에서 보완하세요.`);
+        const key = relationKey(owner, debtor);
+        if (decision.kind === 'review-order') {
+          reviewOrderRelations.add(key);
+          continue;
         }
+        const { rate } = decision;
+        rates[owner][debtor] = { n: String(rate.n), d: String(rate.d) };
+        bases.set(key, decision.basis);
       }
     }
   } catch (error) {
-    return { lines: [] as ApplicationLine[], errors: [(error as Error).message], ownerTotals: new Map<string, Amount>(), expenses: [] as ReviewedExpense[] };
+    const prefix = references ? `${costs[0].title || costs[0].kind} — ` : '';
+    return { lines: [], errors: [prefix + (error as Error).message], ownerTotals: new Map(), expenses: [] };
   }
+  const owners = applicants.map(p => p.id), opponents = respondents.map(p => p.id);
   const normalized = costs.map(c => ({ ...c, payer: owners[0], ids: owners, shared: owners.length > 1, method: '균분',
     application: { opponentIds: opponents, opponentMethod: '균분' as const, rates } }));
   const result = reviewApplicationCosts(normalized, parties, [], undefined, reviewOrderRelations);
-  return { ...result, lines: result.lines.map(line => ({ ...line, basis: bases.get(line.owner + ':' + line.debtor)! })) };
+  return { ...result, lines: result.lines.map(line => ({ ...line, basis: bases.get(relationKey(line.owner, line.debtor))! })) };
 }
 
 export function reviewApplicationCosts(costs: Cost[], parties: Party[], stages: Stage[] = [], policy?: ApplicationPolicy,
@@ -161,7 +277,9 @@ export function reviewApplicationCosts(costs: Cost[], parties: Party[], stages: 
             { label: '부담률 적용', factor: fraction(n, d) },
             { label: '상대방별 배분', factor: opponentShares[j] },
           ]);
-          const basis = route ? stageLevel(stages[route.source], route.source) + ' · ' + route.rule.scope : common ? '신청비용 공통 · 별도 기준' : '이 비용 개별 기준';
+          const basis = route ? stageLevel(stages[route.source], route.source) + ' · ' + route.rule.scope
+            : c.application?.useManualAllocation ? `별도 부담률 입력 · 피신청인 ${formatApplicationRate({ n, d })}`
+            : common ? '신청비용 공통 · 별도 기준' : '이 비용 개별 기준';
           pending.push({ costId: c.id, kind: c.title || c.kind, owner, debtor, basis,
             ...calculation,
           });

@@ -36,6 +36,8 @@ import { CostReview } from './CostReview';
 import { RelationValueInput } from './RelationValueInput';
 import { ClaimRelationInput } from './ClaimRelationInput';
 import { BurdenOrderSection } from './BurdenOrderSection';
+import { ApplicationBurdenSection } from './ApplicationBurdenSection';
+import { commonApplicationBasis } from './applicationCosts';
 import { orderReferenceLinks } from './orderReferences';
 import {
   combinePartyValues,
@@ -60,6 +62,12 @@ const valueTargetLabels: Record<PartySide, string> = {
   신청인측: '신청인 측',
   피신청인측: '피신청인 측',
 };
+const workflowSteps = [
+  ['cost-inputs', '① 사건·비용 입력'],
+  ['cost-orders', '② 부담주문 입력'],
+  ['cost-results', '③ 계산 결과'],
+] as const;
+type WorkflowStep = typeof workflowSteps[number][0];
 const initialParties: Party[] = [
   { id: 'a', name: '', group: '신청인' },
   { id: 'b', name: '', group: '피신청인' },
@@ -157,7 +165,8 @@ function Section({
     <details
       id={id}
       open={open}
-      className="group/section scroll-mt-20 rounded-xl border border-slate-200 bg-white p-4 shadow-xs sm:p-5"
+      tabIndex={-1}
+      className="group/section scroll-mt-40 rounded-xl border border-slate-200 bg-white p-4 shadow-xs sm:p-5"
     >
       <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-lg font-bold text-slate-900 marker:hidden [&::-webkit-details-marker]:hidden">
         <span>{title}</span>
@@ -277,7 +286,7 @@ export default function PartyForm() {
   const [caseRevision, setCaseRevision] = useState(0);
   const omittedOrdersRef = useRef<Record<string, Rule[]>>({});
   const [mainSideChange, setMainSideChange] = useState<{ id: string; target: string } | null>(null);
-  const [reviewRequested, setReviewRequested] = useState(false);
+  const [navigation, setNavigation] = useState<{ step: WorkflowStep; target?: string; fallback?: string }>({ step: 'cost-inputs' });
   const caseOperationPending = isSaving || isLoadingSaved || deletingId !== null;
 
   function setNotice(message: string, autoDismiss = false) {
@@ -289,6 +298,23 @@ export default function PartyForm() {
     const timer = setTimeout(() => setNotification({ message: '', autoDismiss: false }), 3000);
     return () => clearTimeout(timer);
   }, [notification]);
+
+  useEffect(() => {
+    if (!navigation.target) return;
+    const target = document.getElementById(navigation.target) ||
+      (navigation.fallback ? document.getElementById(navigation.fallback) : null) ||
+      document.getElementById(navigation.step);
+    if (!target) return;
+    for (let details = target.closest('details'); details; details = details.parentElement?.closest('details') ?? null) {
+      details.open = true;
+    }
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: 'start' });
+  }, [navigation]);
+
+  function goToStep(step: WorkflowStep, target: string = step, fallback?: string) {
+    setNavigation({ step, target, fallback });
+  }
 
   useEffect(() => {
     let active = true;
@@ -324,7 +350,7 @@ export default function PartyForm() {
       setShowAllStages(false);
       setActiveStageLevel(level);
       setMainSideChange(null);
-      setReviewRequested(false);
+      goToStep('cost-inputs');
       omittedOrdersRef.current = {};
       setCaseRevision((revision) => revision + 1);
       setNotice('저장 자료를 불러왔습니다.');
@@ -393,7 +419,7 @@ export default function PartyForm() {
     setApplicationCosts([]);
     setRecordId(null);
     setConfirmDeleteId(null);
-    setReviewRequested(false);
+    goToStep('cost-inputs');
     omittedOrdersRef.current = {};
     setCaseRevision((revision) => revision + 1);
   }
@@ -925,13 +951,7 @@ export default function PartyForm() {
   function goToExpense(stageId: string | undefined, costId: string) {
     const index = stages.findIndex(stage => stage.id === stageId);
     if (index >= 0) setActiveStageLevel(stageLevel(stages[index], index));
-    requestAnimationFrame(() => {
-      const section = document.getElementById(stageId ? 'cost-stage-' + stageId : 'cost-application');
-      if (section instanceof HTMLDetailsElement) section.open = true;
-      const target = document.getElementById(expenseInputId(stageId, costId)) || section;
-      target?.focus({ preventScroll: true });
-      target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    });
+    goToStep('cost-inputs', expenseInputId(stageId, costId), stageId ? 'cost-stage-' + stageId : 'cost-application');
   }
 
   function costEditor(c: Cost, update: (patch: Partial<Cost>) => void, remove: () => void, s?: Stage) {
@@ -1123,12 +1143,11 @@ export default function PartyForm() {
       {/* 상단 고정 네비게이션 바 */}
       <div className="sticky top-16 z-10 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white/95 px-3.5 py-2.5 shadow-xs backdrop-blur">
         <nav aria-label="소송비용 입력 흐름" className="flex flex-wrap gap-2">
-          {[
-            ['cost-inputs', '① 사건·비용 입력'],
-            ['cost-orders', '② 부담주문 입력'],
-            ['cost-results', '③ 계산 결과'],
-          ].map(([id, title]) => <a key={id} href={'#' + id}
-            className="rounded-md border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-blue-300 hover:bg-blue-50">{title}</a>)}
+          {workflowSteps.map(([id, title]) => <button key={id} type="button" onClick={() => goToStep(id)}
+            aria-current={navigation.step === id ? 'step' : undefined}
+            className={`rounded-md border px-3 py-1.5 text-sm font-semibold ${navigation.step === id
+              ? 'border-blue-500 bg-blue-50 text-blue-950'
+              : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-blue-300 hover:bg-blue-50'}`}>{title}</button>)}
         </nav>
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -1374,7 +1393,7 @@ export default function PartyForm() {
         </div>
       )}
 
-      <section id="cost-inputs" aria-labelledby="cost-inputs-title" className="scroll-mt-40 space-y-4">
+      <section id="cost-inputs" hidden={navigation.step !== 'cost-inputs'} tabIndex={-1} aria-labelledby="cost-inputs-title" className="scroll-mt-40 space-y-4">
         <div className="rounded-xl border border-blue-200 bg-blue-50/40 p-4">
           <h2 id="cost-inputs-title" className="text-xl font-bold text-slate-900">① 사건·당사자·지출비용</h2>
           <p className="mt-1 text-sm text-slate-600">참여 당사자와 심급별 지출 내역을 입력하세요. 판결의 부담 기준은 ②에서 따로 정합니다. 작성 중에도 저장할 수 있습니다.</p>
@@ -2025,7 +2044,8 @@ export default function PartyForm() {
                   key={kind}
                   className={button}
                   onClick={() => {
-                    setApplicationCosts([...applicationCosts, createApplicationCost(kind)]);
+                    const cost = createApplicationCost(kind);
+                    setApplicationCosts(current => [...current, { ...cost, ...commonApplicationBasis(current) }]);
                   }}
                 >
                   + {kind}
@@ -2049,10 +2069,10 @@ export default function PartyForm() {
 
       </div>
 
-        <div className="flex justify-end"><a href="#cost-orders" className={button}>다음 · ② 부담주문 입력 →</a></div>
+        <div className="flex justify-end"><button type="button" className={button} onClick={() => goToStep('cost-orders')}>다음 · ② 부담주문 입력 →</button></div>
       </section>
 
-      <section id="cost-orders" aria-labelledby="cost-orders-title" className="scroll-mt-40 space-y-4">
+      <section id="cost-orders" hidden={navigation.step !== 'cost-orders'} tabIndex={-1} aria-labelledby="cost-orders-title" className="scroll-mt-40 space-y-4">
         <div className="rounded-xl border border-blue-200 bg-blue-50/40 p-4">
           <h2 id="cost-orders-title" className="text-xl font-bold text-slate-900">② 소송비용부담 주문</h2>
           <p className="mt-1 text-sm text-slate-600">각 판결의 주문을 입력하고 적용 당사자·청구·비용 범위를 지정하세요. 지출액을 다시 입력할 필요는 없습니다.</p>
@@ -2063,32 +2083,32 @@ export default function PartyForm() {
             rules, orderInput: orderInput || (rules.length ? 'entered' : 'pending'),
             ...(omittedRules !== undefined ? { omittedRules } : {}),
           })} />
+        {navigation.step === 'cost-orders' && <ApplicationBurdenSection costs={applicationCosts} stages={stages} parties={parties} label={label}
+          onUpdateBasis={patch => setApplicationCosts(costs => costs.map(cost => ({ ...cost, ...patch })))} />}
         <div className="flex flex-wrap justify-between gap-2">
-          <a href="#cost-inputs" className={button}>← ① 사건·비용 입력</a>
-          <a href="#cost-results" className={button} onClick={() => setReviewRequested(true)}>③ 계산 결과 확인 →</a>
+          <button type="button" className={button} onClick={() => goToStep('cost-inputs')}>← ① 사건·비용 입력</button>
+          <button type="button" className={button} onClick={() => goToStep('cost-results')}>③ 계산 결과 확인 →</button>
         </div>
       </section>
 
-      <section id="cost-results" aria-labelledby="cost-results-title" className="scroll-mt-40 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50/40 p-4">
-          <div><h2 id="cost-results-title" className="text-xl font-bold text-slate-900">③ 계산 결과</h2>
-            <p className="mt-1 text-sm text-slate-600">입력한 당사자·지출비용·부담주문을 토대로 계산합니다.</p></div>
-          {!reviewRequested && <button type="button" className={button} onClick={() => setReviewRequested(true)}>입력한 내용으로 계산 결과 확인</button>}
+      {navigation.step === 'cost-results' && <section id="cost-results" tabIndex={-1} aria-labelledby="cost-results-title" className="scroll-mt-40 space-y-4">
+        <div className="rounded-xl border border-blue-200 bg-blue-50/40 p-4">
+          <h2 id="cost-results-title" className="text-xl font-bold text-slate-900">③ 계산 결과</h2>
         </div>
-        {reviewRequested && <>
-          <CostReview parties={parties} stages={stages} applicationCosts={applicationCosts}
-            applicationCaseNumber={caseNumber} label={label} onUpdateCost={updateCostAllocation} onGoToExpense={goToExpense} />
-          {stages.some(stage => stage.rules.length > 0) && <details className="rounded-xl border border-slate-200 bg-white p-4">
-            <summary className="cursor-pointer text-sm font-semibold text-slate-800">당사자 관계별 최종 적용 주문</summary>
-            <div className="mt-3"><BurdenOrderSection summaryOnly stages={stages} parties={parties} label={label}
-              onUpdateStageRules={() => {}} /></div>
-          </details>}
-        </>}
+        <CostReview parties={parties} stages={stages} applicationCosts={applicationCosts}
+          applicationCaseNumber={caseNumber} label={label} onUpdateCost={updateCostAllocation} onGoToExpense={goToExpense}
+          onGoToOrders={() => goToStep('cost-orders')} onGoToApplication={() => goToStep('cost-inputs', 'cost-application')}
+          onGoToApplicationBasis={() => goToStep('cost-orders', 'application-burden')} />
+        {stages.some(stage => stage.rules.length > 0) && <details className="rounded-xl border border-slate-200 bg-white p-4">
+          <summary className="cursor-pointer text-sm font-semibold text-slate-800">당사자 관계별 최종 적용 주문</summary>
+          <div className="mt-3"><BurdenOrderSection summaryOnly stages={stages} parties={parties} label={label}
+            onUpdateStageRules={() => {}} /></div>
+        </details>}
         <div className="flex flex-wrap gap-x-4 gap-y-2 text-xs font-semibold text-blue-700 underline">
-          <a href="#cost-inputs">← ① 사건·비용 수정</a>
-          <a href="#cost-orders">← ② 부담주문 수정</a>
+          <button type="button" onClick={() => goToStep('cost-inputs')}>← ① 사건·비용 수정</button>
+          <button type="button" onClick={() => goToStep('cost-orders')}>← ② 부담주문 수정</button>
         </div>
-      </section>
+      </section>}
       {notice && (
         <div
           role="status"

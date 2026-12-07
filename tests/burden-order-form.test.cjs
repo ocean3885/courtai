@@ -65,8 +65,35 @@ test('심급 내 주문 편집은 전체 심급의 순서·생략 가능 여부�
   assert.equal(nodes(summary, n => n.type === 'section')[0].props.id, 'cost-burden-orders');
 });
 
+test('1심 주문 반영 후 삭제 버튼 옆에 요약이 표시되며 원문·메모는 선택 입력이다', () => {
+  const { stages, render } = setup();
+  stages[0].rules = [];
+  stages[0].members = { a: { role: '원고' }, b: { role: '피고' }, c: { role: '피고' }, d: { role: '피고' } };
+  const confirm = nodes(render(), n => n.type === 'button' && text(n) === '이 주문 확인·반영')[0];
+  assert.equal(nodes(render(), n => n.type === 'button' && text(n) === '주문 1 삭제').length, 0);
+  confirm.props.onClick();
+
+  const header = () => nodes(render(), n => n.type === 'div' && Array.isArray(n.props.children) &&
+    n.props.children.some(child => child?.type === 'button' && text(child) === '주문 1 삭제'))[0];
+  assert.match(text(header()), /피신청인\(피고\) 전부 부담.*1심 비용 · a ↔ b, c, d.*주문 1 삭제/);
+  for (const id of ['b', 'c', 'd']) stages[0].members[id].role = '원고';
+  stages[0].members.a.role = '피고';
+  assert.match(text(header()), /피신청인\(원고\) 전부 부담/);
+  stages[0].members.b.role = '';
+  assert.match(text(header()), /피신청인 전부 부담/);
+  const memo = () => nodes(render(), n => n.type === 'details' && text(n).includes('판결문 부담주문 원문·메모'))[0];
+  assert(!memo().props.open);
+  assert.match(text(memo()), /원문·메모 \(선택\)/);
+  const note = '판결문 원문 참고';
+  nodes(memo(), n => n.type === 'textarea')[0].props.onChange({ target: { value: note } });
+  assert.equal(stages[0].rules[0].text, note);
+  assert.match(text(memo()), /원문·메모 \(기록 있음\)/);
+  assert.doesNotMatch(text(header()), /판결문 원문 참고/);
+});
+
 test('화면에서 항소심 주문 확인 → 총비용 선택 → 비율 변경 시 관계별 최종 적용과 1심 참여자 보존', () => {
   const { stages, render, appealSection } = setup();
+  stages[1].members = { a: { role: '피항소인' }, c: { role: '항소인' }, d: { role: '항소인' } };
   const click = title => {
     const button = nodes(appealSection(), n => n.type === 'button' && text(n) === title)[0];
     assert(button, title); button.props.onClick();
@@ -80,6 +107,7 @@ test('화면에서 항소심 주문 확인 → 총비용 선택 → 비율 변�
   fractionInputs[0].props.onChange({ target: { value: '2' } });
   // Re-render between controlled input changes, just as React does.
   nodes(appealSection(), n => n.type === 'input' && n.props.inputMode === 'numeric')[1].props.onChange({ target: { value: '5' } });
+  assert.match(text(appealSection()), /신청인\(피항소인\) 2\/5 · 피신청인\(항소인\) 3\/5/);
   const rows = nodes(render(), n => n.type === 'tbody')[0].props.children;
   assert.deepEqual(rows.slice(0, 3).map(row => nodes(row, n => n.type === 'strong').map(text)),
     [['0', '전부'], ['2/5', '3/5'], ['2/5', '3/5']]);
@@ -91,16 +119,45 @@ test('화면에서 항소심 주문 확인 → 총비용 선택 → 비율 변�
 
 test('주문 대상 체크박스는 참여자 목록과 독립적이며 부담 방식 변경 때 선택 유지', () => {
   const { stages, appealSection } = setup();
-  nodes(appealSection(), n => n.type === 'button' && text(n) === '이 주문 확인·반영')[0].props.onClick();
+  const buttons = title => nodes(appealSection(), n => n.type === 'button' && text(n) === title);
+  assert.equal(buttons('신청인 전부 부담 (100%)').length, 0);
+  assert.equal(buttons('원문으로 기록').length, 0);
+  buttons('이 주문 확인·반영')[0].props.onClick();
+  Object.assign(stages[1].rules[0], { n: '50', d: '100' });
   const labels = nodes(appealSection(), n => n.type === 'label' && text(n) === 'd');
   nodes(labels[0], n => n.type === 'input')[0].props.onChange({ target: { checked: false } });
-  nodes(appealSection(), n => n.type === 'button' && text(n) === '신청인 전부 부담 (100%)')[0].props.onClick();
-  assert.equal(stages[1].rules[0].mode, '1측 전부 부담');
+  buttons('비율로 분담')[0].props.onClick();
+  nodes(appealSection(), n => n.type === 'input' && n.props.type === 'number')[0].props.onChange({ target: { value: '100' } });
+  assert.equal(stages[1].rules[0].mode, '비율로 분담');
+  assert.equal(stages[1].rules[0].n, '100');
+  assert.equal(stages[1].rules[0].d, '100');
+  assert.match(text(appealSection()), /신청인 측 100\/100 · 상대방 측 0\/100/);
   assert.deepEqual(stages[1].rules[0].right, ['c']);
-  nodes(appealSection(), n => n.type === 'button' && text(n) === '각자 부담')[0].props.onClick();
+  buttons('각자 부담')[0].props.onClick();
   assert.deepEqual(stages[1].rules[0].right, ['c']);
   assert.deepEqual(Object.keys(stages[1].members), ['a', 'c', 'd']);
   assert.match(text(appealSection()), /이 주문에 포함되지 않은 참여자: d/);
+});
+
+test('저장된 신청인 전부 부담과 원문 기록은 상태를 표시하고 원문을 보존한 채 부담 방식을 바꿀 수 있다', () => {
+  const { stages, render, appealSection } = setup();
+  stages[0].rules[0].mode = '1측 전부 부담';
+  const appeal = stages[1];
+  const originalText = '항소비용은 피고가 부담한다.';
+  appeal.rules = [{ ...suggestedOrder(appeal, parties, 1, 'appeal'), mode: '원문만 기록', text: originalText }];
+  assert.match(text(render()), /신청인 전부 부담.*1심 비용/);
+  assert.match(text(appealSection()), /주문 1원문만 기록/);
+  const memo = nodes(appealSection(), n => n.type === 'details' && text(n).includes('판결문 부담주문 원문·메모'))[0];
+  assert.equal(memo.props.open, true);
+  assert.equal(nodes(appealSection(), n => n.type === 'textarea')[0].props.value, originalText);
+  assert.equal(appeal.rules[0].mode, '원문만 기록');
+
+  nodes(appealSection(), n => n.type === 'button' && text(n) === '상대방 전부 부담 (100%)')[0].props.onClick();
+  assert.equal(appeal.rules[0].mode, '2측 전부 부담');
+  assert.equal(appeal.rules[0].text, originalText);
+  assert.doesNotMatch(text(appealSection()), /주문 1원문만 기록/);
+  const firstRow = nodes(render(), n => n.type === 'tbody')[0].props.children[0];
+  assert.deepEqual(nodes(firstRow, n => n.type === 'strong').map(text), ['전부', '0']);
 });
 
 test('상고로 인한 비용 부담 유형은 상고심에만 표시되고 종전 심급에 적용되지 않는다', () => {

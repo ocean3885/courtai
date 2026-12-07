@@ -1,7 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const load = require('./load-ts.cjs')();
-const { reviewAutomaticApplicationCosts } = load('src/app/litigation-costs/applicationCosts.ts');
+const { applicationOrderOptions, reviewAutomaticApplicationCosts } = load('src/app/litigation-costs/applicationCosts.ts');
+const { restoreLitigationCase } = load('src/app/litigation-costs/caseMigration.ts');
 const { money } = load('src/app/litigation-costs/costReview.ts');
 const parties = ['a', 'a2', 'b', 'c', 'd'].map((id, i) => ({ id, name: id, group: i < 2 ? '신청인' : '피신청인' }));
 const cost = (paid = '1200') => ({ id: 'application', kind: '인지대', paid, refund: '0', payer: '', ids: [], shared: false, method: '' });
@@ -20,8 +21,58 @@ test('별도 귀속·대상 선택 없이 신청인과 피신청인 균분 후 �
   assert.deepEqual(result.errors, []);
   assert.deepEqual(amounts(result), [['a', 'b', '200원'], ['a', 'c', '120원'], ['a', 'd', '120원'], ['a2', 'b', '200원'], ['a2', 'c', '120원'], ['a2', 'd', '120원']]);
   assert.match(result.lines[0].basis, /1심/);
-  assert.match(result.lines[1].basis, /항소심/);
+  assert.match(result.lines[1].basis, /항소심 주문 1.*피신청인 60%/);
   assert.deepEqual(costs, before);
+});
+
+test('신청비용별·당사자 관계별 주문 지정을 저장하고 자동·별도 부담률과 독립적으로 계산한다', () => {
+  const stages = fixture();
+  const first = { stageId: 'first', ruleId: 'r1' };
+  const appeal = { stageId: 'appeal', ruleId: 'r2' };
+  const references = { a: { b: first, c: first, d: appeal }, a2: { b: first, c: appeal, d: appeal } };
+  const linked = { ...cost(), id: 'linked', application: { opponentIds: [], orderReferences: references } };
+  const manual = { ...cost(), id: 'manual', application: { useManualAllocation: true, opponentIds: ['c'],
+    rates: { a: { c: { n: '1', d: '2' } }, a2: { c: { n: '1', d: '2' } } } } };
+  const data = { court: '', caseNumber: '', applicationDate: '', parties, stages, applicationCosts: [cost(), linked, manual] };
+  const restored = restoreLitigationCase(JSON.parse(JSON.stringify(data)));
+  assert(restored);
+  assert.deepEqual(restored.applicationCosts[1].application.orderReferences, references);
+
+  const result = reviewAutomaticApplicationCosts(restored.applicationCosts, restored.parties, restored.stages);
+  assert.deepEqual(result.errors, []);
+  const lines = result.lines.filter(line => line.owner === 'a' && line.debtor === 'c');
+  assert.deepEqual(lines.map(line => [line.costId, money(line.amount)]), [['application', '120원'], ['linked', '200원'], ['manual', '300원']]);
+  assert.match(lines[1].basis, /1심 주문 1.*판결 주문 지정.*100%/);
+  assert.match(lines[2].basis, /별도 부담률 입력.*50%/);
+  assert.deepEqual(applicationOrderOptions(stages, parties, 'a', 'b').map(option => option.ruleId), ['r1']);
+  assert.deepEqual(applicationOrderOptions(stages, parties, 'a', 'c').map(option => option.ruleId), ['r1', 'r2']);
+
+  const { createElement } = require('react');
+  const { renderToStaticMarkup } = require('react-dom/server');
+  const { CostStatementModal } = load('src/app/litigation-costs/CostStatementModal.tsx');
+  const statement = renderToStaticMarkup(createElement(CostStatementModal, { ...restored, label: p => p.id }));
+  const table = statement.match(/<table[^>]+aria-label="인정 비용 총액"[\s\S]*?<\/table>/)[0];
+  assert.match(table, /a ↔ c: 1심 주문 1 · 1심 비용 · 판결 주문 지정 · 피신청인 100%/);
+});
+
+test('미선택·삭제·적용 대상 변경이 있는 지정 주문은 자동으로 대체하지 않는다', () => {
+  const stages = fixture();
+  const first = { stageId: 'first', ruleId: 'r1' };
+  const appeal = { stageId: 'appeal', ruleId: 'r2' };
+  const references = { a: { b: first, c: appeal, d: appeal }, a2: { b: first, c: appeal, d: appeal } };
+  const linked = { ...cost(), application: { opponentIds: [], orderReferences: references } };
+  const check = pattern => {
+    const result = reviewAutomaticApplicationCosts([linked], parties, stages);
+    assert.deepEqual(result.lines, []);
+    assert.match(result.errors[0], pattern);
+  };
+  delete references.a.c;
+  check(/연결할 판결 주문을 선택/);
+  references.a.c = appeal;
+  stages[1].rules[0].right = ['d'];
+  check(/판결 주문을 다시 선택/);
+  stages[1].rules = [];
+  check(/판결 주문을 다시 선택/);
 });
 
 test('항소심 비용만 정한 경우에도 새 신청비용에는 해당 관계의 마지막 입력 주문을 사용', () => {
@@ -76,6 +127,8 @@ test('중복 주문 및 본소·반소의 다른 부담비율은 자동 추정�
   stages[1].rules[1].claim = '반소';
   stages[1].rules[1].n = '1';
   assert.match(reviewAutomaticApplicationCosts([cost()], parties, stages).errors[0], /부담비율이 달라/);
-  stages[1].rules[1].n = '2';
-  assert.deepEqual(reviewAutomaticApplicationCosts([cost()], parties, stages).errors, []);
+  Object.assign(stages[1].rules[1], { n: '4', d: '10' });
+  const result = reviewAutomaticApplicationCosts([cost()], parties, stages);
+  assert.deepEqual(result.errors, []);
+  assert.deepEqual(amounts(result), amounts(reviewAutomaticApplicationCosts([cost()], parties, fixture())));
 });

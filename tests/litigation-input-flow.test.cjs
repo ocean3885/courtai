@@ -42,21 +42,22 @@ function text(node) {
   return typeof node === 'object' ? text(node.props.children) : String(node);
 }
 
-test('실제 화면을 세 흐름으로 나누고 첫 섹션에는 주문 편집이나 계산 오류를 표시하지 않는다', () => {
+test('첫 화면에는 사건·비용 입력만 보이며 결과는 아직 계산하지 않는다', () => {
   const Form = load('src/app/litigation-costs/PartyForm.tsx').default;
   const html = renderToStaticMarkup(React.createElement(Form));
   const start = html.indexOf('id="cost-inputs"');
   const orders = html.indexOf('id="cost-orders"');
-  const results = html.indexOf('id="cost-results"');
-  assert(start >= 0 && orders > start && results > orders);
+  assert(start >= 0 && orders > start);
+  assert.match(html, /<section id="cost-inputs" tabindex="-1"/);
+  assert.match(html, /<section id="cost-orders" hidden=""/);
   const expenseSection = html.slice(start, orders);
   assert(!expenseSection.includes('이 주문 확인·반영'));
   assert(!expenseSection.includes('role="alert"'));
-  assert(html.slice(orders, results).includes('이 주문 확인·반영'));
-  assert(html.slice(results).includes('입력한 내용으로 계산 결과 확인'));
+  assert(!html.includes('id="cost-results"'));
   assert(!html.includes('id="cost-review"'), '계산은 사용자가 결과를 요청한 뒤 표시');
   const nav = html.match(/<nav aria-label="소송비용 입력 흐름"[\s\S]*?<\/nav>/)[0];
-  assert.equal((nav.match(/<a /g) || []).length, 3);
+  assert.equal((nav.match(/<button /g) || []).length, 3);
+  assert.match(nav, /aria-current="step"[^>]*>① 사건·비용 입력/);
   assert(!html.includes('입력한 모든 주문의 부담 방식 한 번에 변경'));
 });
 

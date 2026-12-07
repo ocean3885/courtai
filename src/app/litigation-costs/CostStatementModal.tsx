@@ -52,6 +52,12 @@ export function CostStatementModal({
   const respondents = parties.filter(p => p.group === '피신청인');
   const others = parties.filter(p => p.group === '신청외');
   const name = (id: string) => { const p = parties.find(p => p.id === id); return p ? label(p) : '당사자 확인 필요'; };
+  const applicationBasisByCost = new Map<string, string[]>();
+  for (const line of application.lines) {
+    const entry = `${name(line.owner)} ↔ ${name(line.debtor)}: ${line.basis}`;
+    const entries = applicationBasisByCost.get(line.costId);
+    if (entries) entries.push(entry); else applicationBasisByCost.set(line.costId, [entry]);
+  }
   const invalid = calculation.errors.length > 0;
   const printBlocked = invalid || !settlements.length || settlements.some(row => row.missing);
   const cell = 'border border-black p-1.5';
@@ -299,7 +305,10 @@ export function CostStatementModal({
                     <td className={cell}>{expense.cost.title || expense.cost.kind}</td>
                     <td className={cell + ' text-right'}>{formatWon(expense.recognized)}</td>
                     <td className={cell}>-</td>
-                    <td className={cell}><div>{expense.owners.map(name).join(', ')}</div>{expenseRemark(expense)}</td>
+                    <td className={cell}>
+                      <div>{expense.owners.map(name).join(', ')}</div>{expenseRemark(expense)}
+                      {applicationBasisByCost.get(expense.cost.id)?.map((basis, index) => <div key={index}>{basis}</div>)}
+                    </td>
                   </tr>)}
                   {totalRow('신청비용소계', calculation.applicationTotal, BigInt(0))}
                   {totalRow('합계', calculation.totals.applicant, calculation.totals.respondent, '본안비용 ＋ 신청비용')}
