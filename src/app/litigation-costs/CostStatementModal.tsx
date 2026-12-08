@@ -8,6 +8,7 @@ import {
   stageLevel,
 } from './caseInput';
 import { reviewScopeValues } from './appealValues';
+import { isNewAppealCounter } from './appealCounter';
 import { money } from './costReview';
 import { isApplicantSideParty } from './caseInput';
 import { calculateLitigationCosts, describeOrder, expenseRemark, type LitigationCalculation } from './litigationCalculation';
@@ -231,10 +232,10 @@ export function CostStatementModal({
                   const printedLevel = { '1심': '제1심', '항소심': '제2심', '상고심': '제3심' }[sLevel];
                   return (
                     <span key={s.id} className="mr-3">
-                      {printedLevel} {s.claimExpansions?.length ? '항소 입력 소가' : '소가'} : {combined === null ? '입력 확인 필요' : `${formatWon(combined)}원`}
+                      {printedLevel} {s.claimExpansions?.length && !isNewAppealCounter(s) ? '항소 입력 소가' : '소가'} : {combined === null ? '입력 확인 필요' : `${formatWon(combined)}원`}
                       {s.counter && (
                         <span className="text-xs text-slate-600">
-                          {' '}(본소 {soga === null ? '미입력' : formatWon(soga)} / 반소 {counterSoga === null ? '미입력' : formatWon(counterSoga)}
+                          {' '}(본소 {soga === null ? '미입력' : formatWon(soga)} / {isNewAppealCounter(s) ? '신규 반소' : '반소'} {counterSoga === null ? '미입력' : formatWon(counterSoga)}
                           {s.counterFeeMode && ` · ${s.counterFeeMode === '흡수' ? '흡수' : '합산'}`})
                         </span>
                       )}
@@ -245,6 +246,10 @@ export function CostStatementModal({
                       {scope?.counter && <span className="text-xs text-slate-600">
                         {' '}[반소 원고 불복분 {formatAppealWon(scope.counter.plaintiff.amount, !!scope.counter.plaintiff.partyIds.length)}
                         {' '}+ 반소 피고 불복분 {formatAppealWon(scope.counter.defendant.amount, !!scope.counter.defendant.partyIds.length)}]
+                      </span>}
+                      {isNewAppealCounter(s) && <span className="text-xs text-slate-600">
+                        {' '}[신규 반소 소가 {counterSoga === null ? '미입력' : `${formatWon(counterSoga)}원`}
+                        {s.appealCounterFiling?.number ? ` · ${s.appealCounterFiling.number}` : ''}]
                       </span>}
                       {s.claimExpansions?.map(expansion => <span key={expansion.id} className="text-xs text-slate-600">
                         {' '}[{expansion.claim} 청구확장 {formatAppealWon(expansion.before, true)} → {formatAppealWon(expansion.after, true)}]

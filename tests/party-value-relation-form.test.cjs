@@ -657,6 +657,57 @@ function stampSection(f, side = '신청인측') {
   return nodes(f.render(), n => n.type === 'section' && n.props['aria-label'] === side + ' 인지대')[0];
 }
 
+test('반소를 체크하면 신규 제기와 기존 반소를 분기하고 신규 인지대와 소가를 별도로 저장한다', () => {
+  const f = detailedStampFixture();
+  const s = f.current();
+  s.counter = '';
+  s.counterValue = '';
+  s.rules = [];
+  delete s.appealValues.counter;
+  delete s.members.a2;
+  delete s.members.b2;
+  const chooseType = title => {
+    const label = nodes(f.render(), n => n.type === 'label' && text(n) === title)[0];
+    nodes(label, n => n.type === 'input' && n.props.type === 'radio')[0].props.onChange();
+  };
+  const counter = nodes(f.render(), n => n.type === 'label' && text(n) === '반소')[0];
+  nodes(counter, n => n.type === 'input')[0].props.onChange({ target: { checked: true } });
+  assert.match(text(f.render()), /항소심 반소 유형을 선택하세요/);
+  assert.doesNotMatch(text(f.render()), /반소 항소한 측/);
+
+  chooseType('항소심에서 처음 제기한 반소');
+  const counterSection = () => nodes(f.render(), n => n.type === 'fieldset' && n.props['data-claim'] === '반소')[0];
+  enterAmount(counterSection(), '소가 (원)', '50000000');
+  enterAmount(f.render(), '본소 원고 불복금액 (원)', '100000000');
+  assert.equal(f.current().members.b.role, '피항소인');
+  assert.deepEqual(f.current().appealCounterFiling, { plaintiffIds: ['b'], defendantIds: ['a'], value: '50000000', number: '' });
+  assert.doesNotMatch(text(counterSection()), /불복금액|청구확장 추가/);
+  assert.match(text(appealValueTotal(f)), /150,000,000원/);
+
+  chooseType('1심에서 제기한 반소');
+  assert.match(text(counterSection()), /반소 항소한 측/);
+  chooseClaimSide(f, '반소', '항소 없음');
+  assert.equal(f.current().counterValue, '0');
+  chooseType('항소심에서 처음 제기한 반소');
+  assert.equal(f.current().appealCounterFiling.value, '50000000');
+  setAppealMode(f, false);
+  assert.equal(f.current().appealCounterFiling.value, '50000000');
+  setAppealMode(f, true);
+  assert.match(text(appealValueTotal(f)), /150,000,000원/);
+
+  const stamp = () => stampSection(f, '피신청인측');
+  assert.deepEqual(nodes(stamp(), n => n.type === 'strong').map(text), ['인지대']);
+  assert.match(text(stamp()), /신규 반소 제기 인지대/);
+  assert.doesNotMatch(text(stamp()), /소가 기준 인지액/);
+  enterAmount(stamp(), '납부액 (원)', '250000');
+  enterAmount(stamp(), '환급액 (원)', '20000');
+  assert.deepEqual(f.current().costs.map(c => [c.stampEntry, c.payer, c.paid, c.refund]), [['counter-filing', 'b', '250000', '20000']]);
+  chooseType('1심에서 제기한 반소');
+  assert.equal(f.current().appealCounterMode, 'new');
+  assert.match(text(f.render()), /연결된 반소 비용·부담 주문/);
+  assert.equal(f.current().costs[0].paid, '250000');
+});
+
 test('반소 없는 1심의 소가 기준 인지액은 원고 측에만 표시한다', () => {
   const f = setup();
   f.current().claimRelations = [];
@@ -694,7 +745,8 @@ function enterAmount(root, label, value) {
   field.props.onChange({ currentTarget: { value, selectionStart: value.length, setSelectionRange() {} } });
 }
 function setAppealMode(f, detailed) {
-  const mode = nodes(f.render(), n => n.type === 'label' && text(n) === (detailed ? '불복금액으로 계산' : '소가 직접 입력'))[0];
+  const labels = detailed ? ['불복금액으로 계산', '항소범위 상세 입력'] : ['소가 직접 입력'];
+  const mode = nodes(f.render(), n => n.type === 'label' && labels.includes(text(n)))[0];
   assert(mode);
   nodes(mode, n => n.type === 'input')[0].props.onChange();
 }

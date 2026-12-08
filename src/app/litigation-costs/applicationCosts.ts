@@ -5,6 +5,7 @@ import { calculationSupportIssues } from './calculationSupport';
 import { isExpansionStampOrder } from './claimExpansions';
 import { isReviewBurdenMode } from './appealValues';
 import { relationKey } from './relationIndex';
+import { appealCounterFilingIds, isNewAppealCounter } from './appealCounter';
 
 export const unallocatedApplicationNotice = '확정신청비용은 지출 내역에 표시됩니다. 항소·상고로 인한 부분을 각자 부담하는 주문에서 단일 부담률을 산정할 수 없는 신청비용은 상환액에 반영하지 않았습니다.';
 
@@ -57,6 +58,10 @@ export function commonApplicationBasis(costs: Cost[]): ApplicationBasisPatch | u
 }
 
 function matchesApplicationOrder(stage: Stage, rule: Rule, owner: string, debtor: string) {
+  if (rule.claim === '반소' && isNewAppealCounter(stage)) {
+    const participants = appealCounterFilingIds(stage.appealCounterFiling);
+    if (!participants.includes(owner) || !participants.includes(debtor)) return false;
+  }
   return !isExpansionStampOrder(stage, rule) && (
     (rule.left.includes(owner) && rule.right.includes(debtor)) ||
     (rule.right.includes(owner) && rule.left.includes(debtor)));
@@ -83,6 +88,8 @@ function resolveApplicationOrderRate({ stage, index, rules }: ApplicationOrderSe
       throw Error('판결 주문 입력에서 본소·반소의 적용 청구를 확인하세요.');
   }
   if (rules.length === 1 && isReviewBurdenMode(rules[0].mode)) return { kind: 'review-order' };
+  if (isNewAppealCounter(stage) && rules.some(rule => isReviewBurdenMode(rule.mode)))
+    throw Error('본소 항소와 신규 반소의 부담 방식이 다릅니다. 판결 주문을 지정하거나 부담률을 직접 입력하세요.');
 
   const [rate, ...otherRates] = rules.map(rule => burden(rule, rule.left.includes(owner)));
   const hasAppealParts = rules.some(rule => rule.appealPart);

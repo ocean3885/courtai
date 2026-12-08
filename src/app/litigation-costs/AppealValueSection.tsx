@@ -5,6 +5,7 @@ import { AppealClaimSection, appealClaimFieldGrid } from './AppealClaimSection';
 import { appealValueIssues, reviewScopeValues, reviewTerms } from './appealValues';
 import { costOwnerIds, isApplicantSideParty, type AppealValues, type ClaimExpansion, type Party, type Stage } from './caseInput';
 import { ClaimExpansionInput } from './ClaimExpansionInput';
+import { appealCounterFilingCandidates, appealCounterFilingIds, appealCounterFilingIssue, hasCounterAppeal, isNewAppealCounter } from './appealCounter';
 import { combinePartyValues, counterEffectiveValue, stageClaimValueWithExpansion, stageEffectiveValue, stageMemberValue } from './costReview';
 import { Field } from './formControls';
 
@@ -58,6 +59,7 @@ type Props = {
   label: (party: Party) => string;
   patchStage: (patch: Partial<Stage>) => void;
   changeMode: (detailed: boolean) => void;
+  changeCounterMode: (mode: 'prior' | 'new') => void;
   changeAppealValues: (values: AppealValues) => void;
   changeExpansions: (claim: Claim, expansions: ClaimExpansion[]) => void;
   renderPartyValues: (people: Party[], isApplicantSide: boolean, claim: Claim) => ReactNode;
@@ -66,12 +68,16 @@ type Props = {
 };
 
 export function AppealValueSection({ stage: s, parties, caseRevision, label, patchStage, changeMode, changeAppealValues,
-  changeExpansions, renderPartyValues, counterSettings, counterFeeSettings }: Props) {
+  changeCounterMode, changeExpansions, renderPartyValues, counterSettings, counterFeeSettings }: Props) {
   const values = reviewScopeValues(s);
   const { action, level } = reviewTerms(s);
+  const newCounter = isNewAppealCounter(s);
+  const filing = s.appealCounterFiling;
+  const counterPending = level === '항소심' && s.appealCounterMode === 'pending';
   function renderAppealAllocation(claim: Claim) {
     const counter = claim === '반소';
-    const people = parties.filter(p => s.members[p.id]);
+    const filingIds = new Set(appealCounterFilingIds(filing));
+    const people = parties.filter(p => s.members[p.id] && (!counter || !newCounter || filingIds.has(p.id)));
     const enabled = counter ? s.useCounterIndividualValues === true : s.useIndividualValues !== false;
     const hasSaved = Boolean((counter ? s.counterValues : s.mainValues)?.length || people.some(p => {
       const m = s.members[p.id];
@@ -95,7 +101,8 @@ export function AppealValueSection({ stage: s, parties, caseRevision, label, pat
         </span>
       </summary>
       <div className="mt-3 space-y-3">
-        <p className="text-xs text-slate-600">당사자별 소가는 여러 당사자 사이의 비용 안분에 사용합니다. 청구별 불복금액과 {level} 소가에는 더하지 않습니다.</p>
+        <p className="text-xs text-slate-600">{counter && newCounter ? '당사자별 소가는 신규 반소 비용의 배분에 사용합니다.' :
+          `당사자별 소가는 여러 당사자 사이의 비용 안분에 사용합니다. 청구별 불복금액과 ${level} 소가에는 더하지 않습니다.`}</p>
         <label className="inline-flex min-h-10 cursor-pointer items-center gap-2 text-sm font-medium text-slate-800">
           <input type="checkbox" className="accent-blue-700" checked={enabled}
             onChange={e => patchStage({ allocationByClaim: true, [counter ? 'useCounterIndividualValues' : 'useIndividualValues']: e.currentTarget.checked })} />
@@ -123,7 +130,7 @@ export function AppealValueSection({ stage: s, parties, caseRevision, label, pat
               <input type="radio" name={`appeal-mode-${s.id}`} className="accent-blue-700"
                 aria-describedby={`appeal-mode-help-${s.id}-${detailed}`} checked={Boolean(values) === detailed}
                 onChange={() => changeMode(detailed)} />
-              {detailed ? '불복금액으로 계산' : '소가 직접 입력'}
+              {detailed ? newCounter ? '항소범위 상세 입력' : '불복금액으로 계산' : '소가 직접 입력'}
             </label>
             <p id={`appeal-mode-help-${s.id}-${detailed}`} className="text-xs leading-relaxed text-slate-600">
               {detailed ? `${action}로 다투는 부분을 금액으로 입력하면, 그 금액으로 ${level} 소가를 계산합니다.`
@@ -134,7 +141,17 @@ export function AppealValueSection({ stage: s, parties, caseRevision, label, pat
       </div>
     </fieldset>
     {values && !s.mainValueTarget && <p role="alert" className="text-sm text-red-700">본소 원고 측을 먼저 선택하세요.</p>}
-    {(['본소', ...(s.counter ? ['반소'] : [])] as ('본소' | '반소')[]).map(claimName => {
+    {level === '항소심' && s.counter && <fieldset className="space-y-2">
+      <legend className="text-sm font-semibold text-slate-800">반소 유형</legend>
+      <div className="flex flex-wrap gap-2">
+        {([['prior', '1심에서 제기한 반소'], ['new', '항소심에서 처음 제기한 반소']] as const).map(([mode, title]) =>
+          <label key={mode} className="inline-flex min-h-10 items-center gap-2 rounded-md border border-slate-300 bg-white px-3 text-sm">
+            <input type="radio" name={`appeal-counter-mode-${s.id}`} checked={(s.appealCounterMode || 'prior') === mode}
+              onChange={() => changeCounterMode(mode)} />{title}
+          </label>)}
+      </div>
+    </fieldset>}
+    {(['본소', ...(hasCounterAppeal(s) ? ['반소'] : [])] as ('본소' | '반소')[]).map(claimName => {
       const key = claimName === '본소' ? 'main' : 'counter';
       const allocation = renderAppealAllocation(claimName);
       const expansionInput = level === '항소심' && <ClaimExpansionInput stage={s} claim={claimName} parties={parties} label={label}
@@ -156,9 +173,31 @@ export function AppealValueSection({ stage: s, parties, caseRevision, label, pat
             {allocation}
           </fieldset>;
     })}
-    {counterSettings}
-    {counterFeeSettings}
-    {values && (s.costs.length > 0 || s.rules.some(rule => rule.appealPart)) && appealValueIssues(s, parties).map(issue => <p key={issue} role="alert" className="text-xs text-red-700">{issue}</p>)}
-    {renderAppealValueTotal(s)}
+    {newCounter && filing && <fieldset data-claim="반소" className="space-y-4 rounded-xl border border-slate-200 bg-white p-3.5">
+      <legend className="px-1 text-base font-bold text-slate-900">반소</legend>
+      {!s.mainValueTarget && <p className="text-xs text-slate-600">본소 원고 측을 먼저 선택하세요.</p>}
+      <div className="grid gap-3 sm:grid-cols-2">
+        {([['plaintiff', 'plaintiffIds', '반소 제기자'], ['defendant', 'defendantIds', '반소 상대방']] as const).map(([role, key, title]) =>
+          <fieldset key={role}>
+            <legend className="text-sm font-semibold text-slate-800">{title}</legend>
+            <div className="mt-1 flex flex-wrap gap-2">
+              {appealCounterFilingCandidates(s, parties, role).map(p => <label key={p.id}
+                className="inline-flex min-h-9 items-center gap-2 rounded border border-slate-200 px-2 text-sm">
+                <input type="checkbox" checked={filing[key].includes(p.id)} onChange={e => patchStage({
+                  appealCounterFiling: { ...filing, [key]: e.target.checked ? [...filing[key], p.id] : filing[key].filter(id => id !== p.id) },
+                })} />{label(p)}
+              </label>)}
+            </div>
+          </fieldset>)}
+        <Field claimValue label="소가 (원)" value={filing.value} change={value => patchStage({ appealCounterFiling: { ...filing, value } })} />
+        <Field label="반소 사건번호" value={filing.number} change={number => patchStage({ appealCounterFiling: { ...filing, number } })} />
+      </div>
+      {renderAppealAllocation('반소')}
+    </fieldset>}
+    {hasCounterAppeal(s) && counterSettings}
+    {!counterPending && counterFeeSettings}
+    {(values && (s.costs.length > 0 || s.rules.some(rule => rule.appealPart)) ? appealValueIssues(s, parties) :
+      [appealCounterFilingIssue(s, parties)].filter(Boolean)).map(issue => <p key={issue} role="alert" className="text-xs text-red-700">{issue}</p>)}
+    {!counterPending && renderAppealValueTotal(s)}
   </section>;
 }

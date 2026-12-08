@@ -8,6 +8,7 @@ import { allocationMemberValue, claimFeeOwnerAllocation, fraction, inferredCostC
   needsAppealPartAllocation, opponentAllocationGroups, product, recognizedExpenseAmount, resolveFeeBasisValue, type Amount } from './costReview';
 import { isTotalStamp, stampCostLabel, stampScopeIssue, stampScopes } from './stampCosts';
 import { expansionClaimKey, expansionFeeClaims, isExpansionStampOrder } from './claimExpansions';
+import { availableFeeParties, isNewAppealCounter } from './appealCounter';
 const splitOptions = ['균분', '안분'] as const;
 const natural = (v: string) => (/^\d{1,16}$/.test(v) ? BigInt(v) : null);
 const won = (v: bigint) => v.toLocaleString('ko-KR') + '원';
@@ -68,6 +69,7 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
   const net = paid !== null && refund !== null && paid >= refund ? paid - refund : null;
   const costIsApplicant = isApplicantCost(c, parties);
   const totalStamp = isTotalStamp(c);
+  const filingStamp = c.stampEntry === 'counter-filing';
   const expansionStamp = c.stampEntry === 'expansion';
   const rawOwners = costOwnerIds(c);
   const boundScope = s && c.stampEntry ? stampScopes(s, parties, costIsApplicant ? '신청인측' : '피신청인측')
@@ -76,7 +78,8 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
   const eligible = s
     ? parties.filter(
         (p) => s.members[p.id] && (costIsApplicant ? isApplicantSideParty(p) : !isApplicantSideParty(p)) &&
-          (!c.stampEntry || totalStamp || boundScope?.ownerIds.includes(p.id) || rawOwners.includes(p.id))
+          (filingStamp ? s.appealCounterFiling?.plaintiffIds.includes(p.id) :
+            !c.stampEntry || totalStamp || boundScope?.ownerIds.includes(p.id) || rawOwners.includes(p.id))
       )
     : parties.filter(p => p.group === '신청인');
   const owners = s ? costOwnerIds(c) : eligible.map(p => p.id);
@@ -166,13 +169,7 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
     (c.kind.endsWith('송달료') || c.kind === '인지대' || c.kind === '기타 비용' || c.refund !== '0');
   const hasDeliveryDetail = !s && (c.kind.includes('송달료') || Boolean(c.deliveryDetail));
 
-  const otherFeeTakenIds = new Set(
-    s && c.kind === '변호사보수'
-      ? s.costs
-          .filter((other) => other.id !== c.id && other.kind === '변호사보수')
-          .flatMap((other) => (other.shared ? other.ids : [other.payer]).filter(Boolean))
-      : []
-  );
+  const availableFeeIds = s && c.kind === '변호사보수' ? new Set(availableFeeParties(s, eligible, c.claim, c.id).map(p => p.id)) : undefined;
 
   const targetCounts = (['신청인', '피신청인', '신청외'] as const).map(group => {
     const count = eligible.filter(p => p.group === group && owners.includes(p.id)).length;
@@ -180,7 +177,7 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
   }).filter(Boolean).join(' + ');
 
   function setCostOwners(nextIds: string[]) {
-    const ids = nextIds.filter(id => !otherFeeTakenIds.has(id));
+    const ids = nextIds.filter(id => !availableFeeIds || availableFeeIds.has(id) || owners.includes(id));
     update({
       payer: ids[0] || '', shared: ids.length > 1, ids,
       ...(c.ownerWeights && { ownerWeights: Object.fromEntries(Object.entries(c.ownerWeights).filter(([id]) => ids.includes(id))) }),
@@ -188,12 +185,11 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
   }
 
   function toggleOwnerParty(partyId: string) {
-    if (otherFeeTakenIds.has(partyId)) return;
     if (owners.includes(partyId)) {
       if (eligible.length === 1) return;
       setCostOwners(owners.filter((id) => id !== partyId));
     } else {
-      setCostOwners([...owners, partyId]);
+      if (!availableFeeIds || availableFeeIds.has(partyId)) setCostOwners([...owners, partyId]);
     }
   }
 
@@ -202,7 +198,8 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
       className={`scroll-mt-40 ${s ? box : 'min-w-0 space-y-2 rounded-lg border border-slate-200 bg-white p-3 shadow-2xs'}`}>
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
         <div className="flex flex-wrap items-center gap-2">
-          <strong className="text-sm font-bold text-slate-900">{s && c.kind === '인지대' ? stampCostLabel(c, s, costClaim, costAppealPart) : c.kind}</strong>
+          <strong className="text-sm font-bold text-slate-900">{s && c.kind === '인지대' && !filingStamp && !(totalStamp && isNewAppealCounter(s))
+            ? stampCostLabel(c, s, costClaim, costAppealPart) : c.kind}</strong>
           {!totalStamp && eligible.length === 1 && owners.length === 1 && (
             <span className="rounded bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">
               비용 귀속자 · {label(eligible[0])}
@@ -225,7 +222,11 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
         </button>}
       </div>
 
-      {stampIssue && <p role="alert" className="rounded-md bg-amber-50 p-3 text-sm text-amber-900">{stampIssue} 금액은 보존되어 있습니다.</p>}
+      {s && (filingStamp || totalStamp && isNewAppealCounter(s)) &&
+        <p className="text-xs text-slate-600">{stampCostLabel(c, s, costClaim, costAppealPart)}</p>}
+
+      {stampIssue && (!filingStamp || c.paid || c.refund !== '0' || owners.length > 0) &&
+        <p role="alert" className="rounded-md bg-amber-50 p-3 text-sm text-amber-900">{stampIssue} 금액은 보존되어 있습니다.</p>}
       {!showExpense && <p className="text-xs text-slate-600">비용 귀속자: {owners.map(id => {
         const party = parties.find(p => p.id === id);
         return party ? label(party) : '당사자 확인 필요';
@@ -239,14 +240,14 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
               <span className="mr-1 text-xs font-semibold text-slate-600">비용 귀속자</span>
               {eligible.map((p) => {
                 const selected = owners.includes(p.id);
-                const disabled = otherFeeTakenIds.has(p.id);
+                const disabled = !selected && availableFeeIds !== undefined && !availableFeeIds.has(p.id);
                 return (
                   <button
                     key={p.id}
                     type="button"
                     disabled={disabled}
                     aria-pressed={selected}
-                    title={disabled ? '같은 심급의 다른 변호사보수 항목에 이미 선택된 당사자입니다.' : undefined}
+                    title={disabled ? '대리 범위의 참여 당사자와 다른 변호사보수 항목의 귀속자를 확인하세요.' : undefined}
                     onClick={() => toggleOwnerParty(p.id)}
                     className={`rounded-md border px-2.5 py-1 text-sm transition-colors ${
                       selected

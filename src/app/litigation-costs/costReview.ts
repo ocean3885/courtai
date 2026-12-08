@@ -19,6 +19,7 @@ import { ordinaryFeeLimit } from './ordinaryFee';
 import { claimOwnerAmounts, claimRelationAmounts, relationAmounts } from './relationValues';
 import { isTotalStamp, stampCostLabel, stampScopeIssue, stampScopes, stampScopeValue } from './stampCosts';
 import { calculationSupportIssues } from './calculationSupport';
+import { appealCounterFilingIds, appealCounterFilingValue, feeOwnerKeys, isNewAppealCounter } from './appealCounter';
 import { claimExpansionIncreaseTotal, expansionClaimKey, expansionFeeClaims, expansionIncrease, expansionParties, isExpansionStampOrder } from './claimExpansions';
 
 export type Amount = { n: bigint; d: bigint };
@@ -94,7 +95,7 @@ export function stageMemberValue(s: Stage, id: string, counter = false): bigint 
 }
 
 export function allocationMemberValue(s: Stage, p: Party, claim?: '본소' | '반소'): bigint | null {
-  if (s.allocationByClaim && claim) return stageMemberValue(s, p.id, claim === '반소');
+  if ((s.allocationByClaim || isNewAppealCounter(s)) && claim) return stageMemberValue(s, p.id, claim === '반소');
   if (!s.counter || !s.mainValueTarget || (s.mainValueTarget === '신청인측') === isApplicantSideParty(p)) {
     return stageMemberValue(s, p.id);
   }
@@ -180,6 +181,8 @@ export function stageEffectiveValue(s: Stage): bigint | null {
 }
 
 export function counterEffectiveValue(s: Stage): bigint | null {
+  if (isNewAppealCounter(s)) return appealCounterFilingValue(s);
+  if (s.appealCounterMode === 'pending') return null;
   const values = reviewScopeValues(s);
   return s.counter ? values ? appealClaimValue(values.counter) : parseNatural(s.counterValue) : null;
 }
@@ -336,9 +339,17 @@ function expenseBurden(expense: ReviewedExpense, rule: Rule, owner: string, basi
 }
 const includesOwner = (r: Rule, id: string) => r.left.includes(id) || r.right.includes(id);
 type SpecificClaim = '본소' | '반소';
+function counterOrderLimit(stages: Stage[], index: number): number {
+  const newCounter = stages.findIndex((stage, i) => i > index && isNewAppealCounter(stage));
+  return newCounter < 0 ? stages.length : newCounter;
+}
+
 export function needsClaimAllocation(stages: Stage[], index: number, ownerIds?: string[]): boolean {
+  if (stages[index] && isNewAppealCounter(stages[index])) return true;
+  const counterLimit = counterOrderLimit(stages, index);
   return stages.some((s, i) => i >= index && s.rules.some(r =>
     (i === index || r.scope === '소송총비용') && !isExpansionStampOrder(s, r) && (r.claim === '본소' || r.claim === '반소') &&
+    (r.claim !== '반소' || i < counterLimit) &&
     (!ownerIds?.length || ownerIds.some(id => includesOwner(r, id)))
   ));
 }
@@ -389,7 +400,8 @@ export function inferredCostAppealPart(c: Cost, s: Stage): Cost['appealPart'] {
 type ClaimPortion = { claim?: SpecificClaim; appealPart?: AppealRole; weight: Amount; ownerWeight?: Amount; label: string };
 
 export function needsAppealPartAllocation(stages: Stage[], index: number, ownerIds: string[]): boolean {
-  return stages.some((stage, i) => i >= index && stage.rules.some(rule =>
+  const counterLimit = counterOrderLimit(stages, index);
+  return stages.some((stage, i) => i >= index && i < counterLimit && stage.rules.some(rule =>
     (i === index || rule.scope === '소송총비용') && rule.claim === '반소' && rule.appealPart &&
     ownerIds.some(id => includesOwner(rule, id))));
 }
@@ -443,7 +455,7 @@ function claimPortions(c: Cost, stages: Stage[], index: number, parties: Party[]
     if (!c.counterRuleId && !c.ruleId) throw Error('확장된 반소 전체에 적용할 변호사보수 부담 관계를 선택하세요.');
     return portions;
   }
-  const source = stages.slice(index).find((stage, offset) => reviewScopeValues(stage)?.counter &&
+  const source = stages.slice(index, counterOrderLimit(stages, index)).find((stage, offset) => reviewScopeValues(stage)?.counter &&
     stage.rules.some(rule => (offset === 0 || rule.scope === '소송총비용') && rule.claim === '반소' && rule.appealPart));
   const counterValues = source && reviewScopeValues(source)?.counter;
   if (!counterValues) throw Error('반소 불복 부분별 주문을 적용하려면 해당 심급의 반소 불복분을 입력하세요.');
@@ -482,6 +494,9 @@ function oppositeIds(rule: Rule, owner: string): string[] {
 
 export function resolveRuleRoutes(stages: Stage[], index: number, id: string, selected?: string, claim?: SpecificClaim, appealPart?: AppealRole, expansionCostId?: string): RuleRoute[] {
   const stage = stages[index];
+  const filingIds = claim === '반소' && isNewAppealCounter(stage) ? appealCounterFilingIds(stage.appealCounterFiling) : undefined;
+  if (filingIds && !filingIds.includes(id)) throw Error('신규 반소 비용의 귀속 당사자와 대리 범위를 확인하세요.');
+  const limit = claim === '반소' ? counterOrderLimit(stages, index) : stages.length;
   const dedicated = expansionCostId ? stage.rules.filter(r => isExpansionStampOrder(stage, r) && r.targetCostIds?.includes(expansionCostId)) : [];
   const matches = (r: Rule, s: Stage) => includesOwner(r, id) &&
     (!isExpansionStampOrder(s, r) || dedicated.includes(r)) &&
@@ -493,18 +508,19 @@ export function resolveRuleRoutes(stages: Stage[], index: number, id: string, se
     baseRules = baseRules.filter((r) => r.id === selected);
     if (!baseRules.length) throw Error('선택한 부담 관계에 비용 귀속자가 포함되는지 확인하세요.');
   }
-  const originalMembers = Object.keys(stages[index].members);
+  const originalMembers = Object.keys(stage.members);
+  const claimMembers = filingIds || originalMembers;
   let baseSource = index;
   // Without an earlier order, the first total-cost order must explain the full
   // original relationship. A partial later order cannot invent the missing part.
   if (!baseRules.length) {
     if (stages[index].orderInput === 'pending')
       throw Error('부담주문이 미입력 상태입니다. ②에서 주문을 입력하거나 상급심 주문 적용을 선택하세요.');
-    for (let i = index + 1; i < stages.length; i++) {
+    for (let i = index + 1; i < limit; i++) {
       const later = stages[i].rules.filter(r => r.scope === '소송총비용' && matches(r, stages[i]));
       if (!later.length) continue;
-      const covered = new Set(later.flatMap(r => [...r.left, ...r.right]));
-      if (covered.size !== originalMembers.length || originalMembers.some(id => !covered.has(id)))
+      const covered = new Set(later.flatMap(r => [...r.left, ...r.right]).filter(id => !filingIds || filingIds.includes(id)));
+      if (covered.size !== claimMembers.length || claimMembers.some(id => !covered.has(id)))
         throw Error('종전 심급의 비용 범위와 소송총비용 주문의 대상 당사자를 확인하세요.');
       baseRules = later;
       baseSource = i;
@@ -519,7 +535,9 @@ export function resolveRuleRoutes(stages: Stage[], index: number, id: string, se
       throw Error('부담 관계에 해당 비용 발생 심급의 참여자가 아닌 당사자가 포함되어 있습니다.');
     if ([...r.left, ...r.right].some(id => !stages[source].members[id]))
       throw Error('부담 관계의 해당 심급 참여자를 확인하세요.');
-    return oppositeIds(r, id);
+    if (filingIds && source === index && r.claim === '반소' && [...r.left, ...r.right].some(id => !filingIds.includes(id)))
+      throw Error('신규 반소의 부담 주문에는 반소 당사자를 지정하세요.');
+    return oppositeIds(r, id).filter(debtor => !filingIds || filingIds.includes(debtor));
   };
   const routes = new Map<string, RuleRoute>();
   for (const rule of baseRules) {
@@ -528,7 +546,8 @@ export function resolveRuleRoutes(stages: Stage[], index: number, id: string, se
       routes.set(debtor, { debtor, rule, source: baseSource, baseRule: rule });
     }
   }
-  for (let i = baseSource + 1; i < stages.length; i++) {
+  if (filingIds && !routes.size) throw Error('신규 반소 당사자 사이에 적용할 부담 주문을 입력하세요.');
+  for (let i = baseSource + 1; i < limit; i++) {
     const later = stages[i].rules.filter(r => r.scope === '소송총비용' && matches(r, stages[i]));
     const seen = new Set<string>();
     for (const rule of later) {
@@ -700,15 +719,17 @@ export function reviewCosts(stages: Stage[], parties: Party[]) {
         const owners = costOwnerIds(c);
         if (!owners.length) throw Error('이 비용에 해당하는 당사자를 선택하세요.');
         if (c.kind === '변호사보수') {
-          if (owners.some((id) => feeOwners.has(id))) {
+          const keys = owners.flatMap(id => feeOwnerKeys(s, c.claim, id));
+          if (keys.some(key => feeOwners.has(key))) {
             throw Error('같은 심급에서 동일 당사자의 변호사보수가 중복 입력되었습니다.');
           }
-          owners.forEach((id) => feeOwners.add(id));
+          keys.forEach(key => feeOwners.add(key));
         }
         const expense = reviewExpense(c, s, parties);
         const value = fraction(expense.recognized);
         if (c.shared && owners.length < 2) throw Error('공동 지출의 귀속 당사자를 두 명 이상 선택하세요.');
-        const shares = isTotalStamp(c) || s.allocationByClaim
+        const allocationByClaim = s.allocationByClaim || isNewAppealCounter(s);
+        const shares = isTotalStamp(c) || allocationByClaim
           ? owners.map(() => fraction(one)) : costOwnerWeights(c, owners, s, parties);
         const contexts = resolveCostContext(c, stages, index, parties);
         const pending: Line[] = [];
@@ -716,7 +737,7 @@ export function reviewCosts(stages: Stage[], parties: Party[]) {
         for (const [j, { owner, portions }] of contexts.entries()) {
           let owned = nothing;
           for (const { portion, routes, method } of portions) {
-            const ownerShare = portion.ownerWeight || (s.allocationByClaim
+            const ownerShare = portion.ownerWeight || (allocationByClaim
               ? costOwnerWeights(c, owners, s, parties, portion.claim)[j] : shares[j]);
             owned = add(owned, product(value, product(portion.weight, ownerShare)));
             const rates = routes.map(({ rule }) => expenseBurden(expense, rule, owner, reviewBases.get(rule)));

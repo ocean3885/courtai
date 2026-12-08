@@ -13,6 +13,8 @@ export type AppealPortion = { partyIds: string[]; amount: string };
 export type AppealAppellantSide = AppealRole | '양측' | '없음' | '미선택';
 export type AppealClaimValues = { plaintiff: AppealPortion; defendant: AppealPortion; appellantSide?: AppealAppellantSide };
 export type AppealValues = { main: AppealClaimValues; counter?: AppealClaimValues };
+export type AppealCounterMode = 'pending' | 'prior' | 'new';
+export type AppealCounterFiling = { plaintiffIds: string[]; defendantIds: string[]; value: string; number: string };
 export type ClaimExpansion = {
   id: string;
   claim: Exclude<CostClaim, '공통'>;
@@ -60,7 +62,7 @@ export type Cost = {
   recognized?: string;
   ruleId?: string;
   claim?: CostClaim;
-  stampEntry?: 'claim' | 'appeal' | 'appeal-total' | 'cassation' | 'cassation-total' | 'expansion';
+  stampEntry?: 'claim' | 'appeal' | 'appeal-total' | 'cassation' | 'cassation-total' | 'expansion' | 'counter-filing';
   expansionId?: string;
   expansionFeeValues?: { main?: string; counter?: string }; // Legacy per-fee overrides.
   expansionAllocationValues?: { main?: string; counter?: string };
@@ -130,6 +132,8 @@ export type Stage = {
   mainValueTarget?: PartySide;
   appellantSelection?: AppellantSelection;
   appealValues?: AppealValues;
+  appealCounterMode?: AppealCounterMode;
+  appealCounterFiling?: AppealCounterFiling;
   claimExpansions?: ClaimExpansion[];
   // Preserve detailed entry while the user edits manual stage values.
   appealValuesDraft?: AppealValues;

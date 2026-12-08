@@ -1,7 +1,8 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { isReviewBurdenMode, reviewBurdenBasis, reviewBurdenDescription, reviewBurdenMode, reviewScopeValues } from './appealValues';
+import { isReviewBurdenMode, reviewBurdenBasis, reviewBurdenClaim, reviewBurdenDescription, reviewBurdenMode, reviewScopeValues } from './appealValues';
+import { appealCounterFilingIds, isNewAppealCounter } from './appealCounter';
 import { isApplicantSideParty, type Party, type Rule, type Stage, stageLevel } from './caseInput';
 import { burden } from './costReview';
 import { canSelectOrderParty, conflictingOrderPairs, orderDescription, orderIssues, orderScopeIssues, patchOrder, percentageFraction, suggestedOrder, summarizeOrders } from './burdenOrders';
@@ -36,13 +37,17 @@ function OrderEditor({ stage, stages, index, rule, parties, label, change }: {
   const [format, setFormat] = useState<'percent' | 'fraction'>(rule.d === '100' ? 'percent' : 'fraction');
   const level = stageLevel(stage, index);
   const reviewMode = isReviewBurdenMode(rule.mode);
+  const filingIds = isNewAppealCounter(stage) ? appealCounterFilingIds(stage.appealCounterFiling) : undefined;
+  const counterOnly = Boolean(filingIds && rule.claim === '반소');
+  const orderParties = (ids: string[]) => counterOnly ? ids.filter(id => filingIds?.includes(id)) : ids;
   const issues = [...orderIssues(stage, rule, parties), ...orderScopeIssues(rule, stages)];
   const mode = reviewBurdenMode(level);
   const availableModes = mode ? [...modes, [mode, mode] as const] : modes;
   const selectedIds = [...rule.left, ...rule.right];
-  const unused = parties.filter(p => stage.members[p.id] && !selectedIds.includes(p.id));
+  const unused = parties.filter(p => stage.members[p.id] && !selectedIds.includes(p.id) && (!counterOnly || filingIds?.includes(p.id)));
   const suggested = suggestedOrder(stage, parties, index, rule.id);
-  const fullSelectionConflicts = conflictingOrderPairs(stage, { ...rule, left: suggested.left, right: suggested.right }).length > 0;
+  const fullSelection = { left: orderParties(suggested.left), right: orderParties(suggested.right) };
+  const fullSelectionConflicts = conflictingOrderPairs(stage, { ...rule, ...fullSelection }).length > 0;
   return (
     <div className="space-y-3">
       <div className="grid gap-3 sm:grid-cols-2">
@@ -53,7 +58,7 @@ function OrderEditor({ stage, stages, index, rule, parties, label, change }: {
             </legend>
             <div className="flex flex-wrap gap-2">
               {parties.filter(p => (side === 'left' ? isApplicantSideParty(p) : !isApplicantSideParty(p)) &&
-                (stage.members[p.id] || rule[side].includes(p.id))).map(p => {
+                (rule[side].includes(p.id) || stage.members[p.id] && (!counterOnly || filingIds?.includes(p.id)))).map(p => {
                 const blocked = !canSelectOrderParty(stage, rule, side, p.id);
                 return <label key={p.id} title={blocked ? '다른 주문에 이미 지정된 신청인–상대방 관계입니다.' : undefined}
                   className={`inline-flex items-center gap-1.5 rounded border border-slate-200 px-2 py-1.5 text-sm ${blocked ? 'cursor-not-allowed bg-slate-100 text-slate-400' : ''}`}>
@@ -78,8 +83,8 @@ function OrderEditor({ stage, stages, index, rule, parties, label, change }: {
       <button type="button" disabled={fullSelectionConflicts}
         title={fullSelectionConflicts ? '전체를 선택하면 다른 주문의 적용 대상과 중복됩니다.' : undefined}
         className={`${button} disabled:cursor-not-allowed disabled:opacity-40`}
-        onClick={() => { if (!fullSelectionConflicts) change({ left: suggested.left, right: suggested.right }); }}>
-        해당 심급 참여자 전체 선택
+        onClick={() => { if (!fullSelectionConflicts) change(fullSelection); }}>
+        {counterOnly ? '반소 참여자 전체 선택' : '해당 심급 참여자 전체 선택'}
       </button>
       {unused.length > 0 && <p className="text-xs text-slate-600">이 주문에 포함되지 않은 참여자: {unused.map(label).join(', ')} (별도 주문으로 구분 가능)</p>}
       <div className="grid gap-3 sm:grid-cols-2">
@@ -94,7 +99,12 @@ function OrderEditor({ stage, stages, index, rule, parties, label, change }: {
         </label>
         {stage.counter && <label className="space-y-1 text-xs font-semibold text-slate-700">
           <span>적용 청구</span>
-          <select className={input} value={rule.claim} disabled={reviewMode} onChange={e => change({ claim: e.target.value, appealPart: undefined })}>
+          <select className={input} value={rule.claim} disabled={reviewMode} onChange={e => {
+            const claim = e.target.value;
+            change({ claim, appealPart: undefined, ...(claim === '반소' && filingIds ? {
+              left: rule.left.filter(id => filingIds.includes(id)), right: rule.right.filter(id => filingIds.includes(id)),
+            } : {}) });
+          }}>
             <option value="">청구 선택</option>
             {['본소와 반소', '본소', '반소'].map(value => <option key={value}
               disabled={conflictingOrderPairs(stage, { ...rule, claim: value }).length > 0}>{value}</option>)}
@@ -146,8 +156,8 @@ function OrderEditor({ stage, stages, index, rule, parties, label, change }: {
       </p>}
       <div className="grid gap-2 sm:grid-cols-3">
         {availableModes.map(([value, title]) => <button key={value} type="button" aria-pressed={rule.mode === value}
-          disabled={value === mode && conflictingOrderPairs(stage, { ...rule, claim: stage.counter ? '본소와 반소' : '', appealPart: undefined }).length > 0}
-          onClick={() => change(value === mode ? { mode: value, scope: `${level} 비용`, claim: stage.counter ? '본소와 반소' : '',
+          disabled={value === mode && conflictingOrderPairs(stage, { ...rule, claim: reviewBurdenClaim(stage), appealPart: undefined }).length > 0}
+          onClick={() => change(value === mode ? { mode: value, scope: `${level} 비용`, claim: reviewBurdenClaim(stage),
             appealPart: undefined, targetStageIds: undefined, targetCostIds: undefined } : { mode: value })}
           className={`rounded-lg border p-3 text-left text-sm ${rule.mode === value ? 'border-blue-600 bg-blue-50 font-bold text-blue-950 ring-1 ring-blue-600' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'}`}>
           {title}

@@ -2,6 +2,7 @@ import { isApplicantSideParty, stageLevel, type AppealRole, type Party, type Rul
 import { resolveRuleRoutes } from './costReview';
 import { appealPortionValue, isReviewBurdenMode, isUnchallengedCassationClaim, reviewBurdenBasis, reviewScopeValues, reviewTerms } from './appealValues';
 import { isExpansionStampOrder } from './claimExpansions';
+import { appealCounterFilingIds, isNewAppealCounter } from './appealCounter';
 
 export function suggestedOrder(stage: Stage, parties: Party[], index: number, id: string): Rule {
   const people = parties.filter(p => stage.members[p.id]);
@@ -78,6 +79,10 @@ export function orderDescription(rule: Rule, { left = '신청인 측', right = '
 
 export function orderIssues(stage: Stage, rule: Rule, parties: Party[]): string[] {
   const issues: string[] = [];
+  if (isNewAppealCounter(stage) && rule.claim === '반소') {
+    const ids = appealCounterFilingIds(stage.appealCounterFiling);
+    if ([...rule.left, ...rule.right].some(id => !ids.includes(id))) issues.push('신규 반소의 부담 주문에는 반소 당사자를 지정하세요.');
+  }
   if (isReviewBurdenMode(rule.mode)) {
     try { reviewBurdenBasis(stage, rule); }
     catch (error) { issues.push((error as Error).message); }
@@ -143,12 +148,14 @@ export function summarizeOrders(stages: Stage[], parties: Party[]) {
     stage.rules.forEach(rule => orderIssues(stage, rule, parties).forEach(issue =>
       issues.add(`${stageLevel(stage, index)}: ${issue}`)));
     const owners = parties.filter(p => isApplicantSideParty(p) && stage.members[p.id]);
+    const newCounter = isNewAppealCounter(stage);
     const claims: ('본소' | '반소' | undefined)[] = stage.counter ||
       stages.slice(index).some(s => s.rules.some(r => r.claim === '본소' || r.claim === '반소'))
-      ? ['본소', '반소'] : [undefined];
+      ? stage.counter || !stages.slice(index + 1).some(isNewAppealCounter) ? ['본소', '반소'] : ['본소'] : [undefined];
     for (const owner of owners) {
       for (const claim of claims) {
         if (isUnchallengedCassationClaim(stage, claim)) continue;
+        if (claim === '반소' && newCounter && !appealCounterFilingIds(stage.appealCounterFiling).includes(owner.id)) continue;
         const directionStage = claim === '반소' ? stages.slice(index).find((s, offset) => reviewScopeValues(s)?.counter &&
           s.rules.some(r => (offset === 0 || r.scope === '소송총비용') && r.claim === '반소' && r.appealPart)) : undefined;
         const counter = directionStage && reviewScopeValues(directionStage)?.counter;

@@ -8,6 +8,7 @@ import { Field, Pick, button } from './formControls';
 import { isTotalStamp, stampScopeIssue, stampScopes, stampScopeValue, syncTotalStampOwners, totalStampOwnerIds } from './stampCosts';
 import { totalStampPartyValue } from './costReview';
 import { convertTotalStampCosts } from './totalStampConversion';
+import { isNewAppealCounter } from './appealCounter';
 
 type Props = { stage: Stage; stages: Stage[]; parties: Party[]; side: PartySide; label: (party: Party) => string;
   onCostsChange: (costs: Cost[]) => void;
@@ -17,7 +18,9 @@ export function AppealStampSection({ stage: s, stages, parties, side, label, onC
   const { action, level, appellant } = reviewTerms(s);
   const values = reviewScopeValues(s);
   const totals = costs.filter(isTotalStamp);
-  const old = costs.filter(cost => !isTotalStamp(cost) && cost.stampEntry !== 'expansion');
+  const old = costs.filter(cost => !isTotalStamp(cost) && cost.stampEntry !== 'expansion' && cost.stampEntry !== 'counter-filing');
+  const filingPayers = isNewAppealCounter(s) ? parties.filter(p => isApplicantSideParty(p) === (side === '신청인측') &&
+    s.appealCounterFiling?.plaintiffIds.includes(p.id) && s.members[p.id]) : [];
   const expansions = (s.claimExpansions || []).flatMap(expansion => {
     const payer = parties.find(p => p.id === expansion.partyId);
     return payer && isApplicantSideParty(payer) === (side === '신청인측') ? [{ expansion, payer }] : [];
@@ -34,6 +37,15 @@ export function AppealStampSection({ stage: s, stages, parties, side, label, onC
   const draft: Cost = { id: draftId, side, kind: '인지대', claim: '공통', stampEntry: level === '상고심' ? 'cassation-total' : 'appeal-total',
     payer: ownerIds[0] || '', ids: ownerIds, shared: ownerIds.length > 1, method: '안분', paid: '', refund: '0', title: '', evidence: '' };
   const entries = totals.length ? totals : !old.length && ownerIds.length ? [draft] : [];
+  const filingEntries = costs.filter(cost => cost.stampEntry === 'counter-filing');
+  if (!filingEntries.length && filingPayers.length) {
+    const payer = filingPayers.length === 1 ? filingPayers[0].id : '';
+    const filingBaseId = `stamp:${s.id.slice(0, 36)}:${side}:filing`;
+    let filingId = filingBaseId, filingSuffix = 0;
+    while (s.costs.some(cost => cost.id === filingId)) filingId = `${filingBaseId}:${++filingSuffix}`;
+    filingEntries.push({ ...draft, id: filingId, claim: '반소', stampEntry: 'counter-filing', payer,
+      ids: payer ? [payer] : [], shared: false, method: '균분' });
+  }
   const conversion = old.length && !totals.length ? convertTotalStampCosts(old, s, stages, parties, side) : undefined;
   const showFeeReference = Boolean(values) || !s.appellantSelection || s.appellantSelection === '양측' || s.appellantSelection === side;
   return <section aria-label={side + ' 인지대'} className="space-y-3 border-t border-slate-200 pt-3">
@@ -91,7 +103,10 @@ export function AppealStampSection({ stage: s, stages, parties, side, label, onC
         </details>}
       </div>;
     })}
-    {!entries.length && !old.length && !expansions.length && <p className="text-xs text-slate-600">{action}장 인지대를 입력하려면 본소·반소 {action}범위에서 해당 측 {appellant}을 먼저 선택하세요.</p>}
+    {filingEntries.map(cost => <CostEditor key={cost.id} section={section} cost={cost} stage={s} stages={stages}
+      parties={parties} label={label} update={patch => replace(cost, patch)}
+      remove={s.costs.some(saved => saved.id === cost.id) ? () => onCostsChange(s.costs.filter(saved => saved.id !== cost.id)) : undefined} />)}
+    {!entries.length && !old.length && !expansions.length && !filingEntries.length && <p className="text-xs text-slate-600">{action}장 인지대를 입력하려면 {isNewAppealCounter(s) ? '본소' : '본소·반소'} {action}범위에서 해당 측 {appellant}을 먼저 선택하세요.</p>}
     {expansions.map(({ expansion, payer }) => {
       const saved = costs.find(cost => cost.expansionId === expansion.id);
       const draft: Cost = { id: expansion.id, kind: '인지대', stampEntry: 'expansion', expansionId: expansion.id,

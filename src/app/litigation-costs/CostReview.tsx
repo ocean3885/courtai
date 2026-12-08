@@ -4,7 +4,8 @@ import { useMemo, useState } from 'react';
 import { expenseInputId, isApplicantSideParty, type Cost, type Party, type Stage } from './caseInput';
 import { money, type Amount, type ReviewedExpense } from './costReview';
 import { calculateLitigationCosts, describeOrder, expenseRemark, type LitigationCalculation } from './litigationCalculation';
-import { isReviewBurdenMode, reviewTerms } from './appealValues';
+import { isReviewBurdenMode, reviewScopeValues, reviewTerms } from './appealValues';
+import { isNewAppealCounter } from './appealCounter';
 import { unallocatedApplicationNotice } from './applicationCosts';
 import { CostStatementModal } from './CostStatementModal';
 import { buildSettlementReport } from './settlementReport';
@@ -171,6 +172,14 @@ export function CostReview({ parties, stages, applicationCosts, applicationCaseN
       )}
 
       {applicationUnallocated && <p role="status" className="rounded-lg bg-blue-50 p-3 text-sm text-slate-700">{unallocatedApplicationNotice}</p>}
+
+      {calculation.stageResults.filter(({ stage }) => isNewAppealCounter(stage)).map(({ stage, mainValue, counterValue, value }) => (
+        <p key={stage.id} className="rounded-lg bg-slate-50 p-3 text-sm text-slate-700">
+          {reviewScopeValues(stage) ? '본소 항소 불복금액' : '본소 항소심 소가'} {mainValue === null ? '확인 필요' : won(mainValue)}
+          {' · '}신규 반소 소가 {counterValue === null ? '확인 필요' : won(counterValue)}
+          {' · '}전체 항소심 소가 {value === null ? '확인 필요' : won(value)}
+        </p>
+      ))}
 
       {!!settlements.length && <div className="space-y-2" aria-label="최종 상환액 및 계산 내역">
         <h3 className={heading}>{applicationUnallocated ? '상환 산출액 및 계산 내역' : '최종 상환액 및 계산 내역'}</h3>

@@ -88,7 +88,7 @@ export function StampCostSection({ stage: s, stages, parties, side, label, onCos
   if (level === '항소심' || level === '상고심' && (s.cassationValues || costs.some(isTotalStamp)))
     return <AppealStampSection stage={s} stages={stages} parties={parties} side={side}
     label={label} onCostsChange={onCostsChange} costs={costs} section={section}
-    legacy={costs.filter(cost => !isTotalStamp(cost) && cost.stampEntry !== 'expansion').map(legacyEditor)} />;
+    legacy={costs.filter(cost => !isTotalStamp(cost) && cost.stampEntry !== 'expansion' && cost.stampEntry !== 'counter-filing').map(legacyEditor)} />;
   const firstInstancePlaintiffSide = level === '1심' && !s.counter
     ? s.mainValueTarget ?? inferFirstStagePlaintiffSide(s, parties) : undefined;
   const showFeeReference = !firstInstancePlaintiffSide || firstInstancePlaintiffSide === side;

@@ -1,9 +1,22 @@
-import { isApplicantSideParty, stageLevel, type AppealAppellantSide, type AppealClaimValues, type AppealRole, type AppealValues, type Level, type Party, type PartySide, type Rule, type Stage } from './caseInput';
+import { isApplicantSideParty, stageLevel, type AppealAppellantSide, type AppealClaimValues, type AppealRole, type AppealValues, type AppellantSelection, type Level, type Party, type PartySide, type Rule, type Stage } from './caseInput';
+import { appealCounterFilingIssue, hasCounterAppeal, isNewAppealCounter } from './appealCounter';
 
 export const appealBurdenMode = '각자의 항소로 인한 비용 부담';
 export const cassationBurdenMode = '각자의 상고로 인한 비용 부담';
 export const isReviewBurdenMode = (mode: string | undefined) => mode === appealBurdenMode || mode === cassationBurdenMode;
 export const reviewBurdenMode = (level: Level) => level === '항소심' ? appealBurdenMode : level === '상고심' ? cassationBurdenMode : undefined;
+
+export function appealRole(party: Party, selection: AppellantSelection): string {
+  if (selection === '양측') return '항소인 겸 피항소인';
+  return isApplicantSideParty(party) === (selection === '신청인측') ? '항소인' : '피항소인';
+}
+
+export function inferAppellantSelection(stage: Stage, parties: Party[]): AppellantSelection | undefined {
+  const participants = parties.filter(party => stage.members[party.id]?.role);
+  if (!participants.length) return undefined;
+  return (['신청인측', '피신청인측', '양측'] as const).find(selection =>
+    participants.every(party => stage.members[party.id].role === appealRole(party, selection)));
+}
 
 export function reviewScopeKeys(stage: Stage) {
   return stage.level === '상고심'
@@ -12,8 +25,12 @@ export function reviewScopeKeys(stage: Stage) {
 }
 
 export function reviewScopeValues(stage: Stage): AppealValues | undefined {
-  return stage[reviewScopeKeys(stage).values];
+  const values = stage[reviewScopeKeys(stage).values];
+  return values?.counter && stage.counter && !hasCounterAppeal(stage) ? { main: values.main } : values;
 }
+
+export const reviewBurdenClaim = (stage: Stage): Rule['claim'] =>
+  isNewAppealCounter(stage) ? '본소' : stage.counter ? '본소와 반소' : '';
 
 export function reviewTerms(stage: Stage) {
   return stage.level === '상고심'
@@ -64,14 +81,15 @@ export function isUnchallengedCassationClaim(stage: Stage, claim: '본소' | '�
 export function reviewBurdenBasis(stage: Stage, rule: Rule) {
   const { action, level, appellant } = reviewTerms(stage);
   if (stage.level !== level || rule.mode !== reviewBurdenMode(level) || rule.scope !== `${level} 비용` || rule.appealPart ||
-    rule.claim !== (stage.counter ? '본소와 반소' : '') || rule.targetStageIds || rule.targetCostIds) {
+    rule.claim !== reviewBurdenClaim(stage) || rule.targetStageIds || rule.targetCostIds) {
+    if (isNewAppealCounter(stage)) throw Error('항소로 인한 비용 부담은 본소에 지정하고, 신규 반소의 부담은 판결 주문에 따라 별도로 입력하세요.');
     throw Error(`${rule.mode}은 ${rule.mode === cassationBurdenMode ? '상고심' : '항소심'} 비용 전체에만 적용할 수 있습니다.`);
   }
   const values = reviewScopeValues(stage);
   if (!values || !stage.mainValueTarget) throw Error(`${action}범위 상세 입력에서 양측 ${appellant}과 불복금액을 확인하세요.`);
 
   const main = appealClaimValue(values.main);
-  const counter = stage.counter ? appealClaimValue(values.counter) : 0n;
+  const counter = hasCounterAppeal(stage) ? appealClaimValue(values.counter) : 0n;
   if (main === null || counter === null || main + counter === 0n)
     throw Error(`본소·반소 ${action}범위와 불복금액을 확인하세요. 전체 ${level} 소가는 0원보다 커야 합니다.`);
   if (main > 0n && counter > 0n && stage.counterFeeMode !== '합산')
@@ -89,8 +107,8 @@ export function reviewBurdenBasis(stage: Stage, rule: Rule) {
     respondent += appealPortionValue(claim, applicantAsPlaintiff ? '피고' : '원고')!;
   };
   collect(values.main, applicantIsPlaintiff);
-  if (stage.counter && values.counter) collect(values.counter, !applicantIsPlaintiff);
-  const totalLabel = stage.claimExpansions?.length ? `전체 ${level} 불복금액` : `전체 ${level} 소가`;
+  if (hasCounterAppeal(stage) && values.counter) collect(values.counter, !applicantIsPlaintiff);
+  const totalLabel = stage.claimExpansions?.length || isNewAppealCounter(stage) ? `전체 ${level} 불복금액` : `전체 ${level} 소가`;
   return { applicant, respondent, total: applicant + respondent, totalLabel };
 }
 
@@ -101,9 +119,12 @@ export function reviewBurdenDescription({ applicant, respondent, total, totalLab
 export function appealValueIssues(stage: Stage, parties: Party[]): string[] {
   const values = reviewScopeValues(stage);
   const { action, level, appellant } = reviewTerms(stage);
-  if (!values) return stage.rules.some(rule => rule.appealPart)
-    ? [`반소 불복 부분별 부담 주문을 사용하려면 ${level} 반소 불복분을 입력하세요.`] : [];
-  const issues: string[] = [];
+  const filingIssue = appealCounterFilingIssue(stage, parties);
+  const issues = filingIssue ? [filingIssue] : [];
+  if (!values) {
+    if (stage.rules.some(rule => rule.appealPart)) issues.push(`반소 불복 부분별 부담 주문을 사용하려면 ${level} 반소 불복분을 입력하세요.`);
+    return issues;
+  }
   if (stageLevel(stage, 0) !== level) issues.push(`불복분 상세 입력은 ${level}에만 적용하세요.`);
   if (stage.level === '상고심' && stage.appealValues) issues.push('항소심 불복분을 상고심에 적용할 수 없습니다.');
   if (!stage.mainValueTarget) issues.push('본소 원고 측을 선택하세요.');
@@ -111,7 +132,7 @@ export function appealValueIssues(stage: Stage, parties: Party[]): string[] {
     ? stage.mainValueTarget === '신청인측' ? '피신청인측' : '신청인측' : undefined;
   const claims: { name: string; claim?: AppealClaimValues; plaintiffSide?: PartySide }[] = [
     { name: '본소', claim: values.main, plaintiffSide: stage.mainValueTarget },
-    ...(stage.counter ? [{ name: '반소', claim: values.counter, plaintiffSide: counterPlaintiffSide }] : []),
+    ...(hasCounterAppeal(stage) ? [{ name: '반소', claim: values.counter, plaintiffSide: counterPlaintiffSide }] : []),
   ];
   if (!stage.counter && values.counter) issues.push(`반소가 없는 ${level}에 반소 불복분이 남아 있습니다.`);
   for (const rule of stage.rules) {
@@ -148,7 +169,7 @@ export function appealValueIssues(stage: Stage, parties: Party[]): string[] {
     if (appealClaimValue(claim) === null && issues.length === initialIssueCount)
       issues.push(`${name} ${level} 소가를 확인하세요 (최대 16자리).`);
   }
-  if (stage.counter && !values.counter) issues.push('반소 불복분을 입력하세요.');
+  if (hasCounterAppeal(stage) && !values.counter) issues.push('반소 불복분을 입력하세요.');
   if (!claims.some(({ claim }) => claim?.appellantSide === '미선택') &&
     !claims.some(({ claim }) => claim && (claim.plaintiff.partyIds.length || claim.defendant.partyIds.length)))
     issues.push(`본소 또는 반소의 ${appellant}을 선택하세요.`);

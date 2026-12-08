@@ -23,7 +23,6 @@ import {
   type Rule,
   type Group,
   type PartySide,
-  type AppellantSelection,
   type AppealClaimValues,
   type AppealValues,
   type ClaimExpansion,
@@ -46,8 +45,9 @@ import {
   stageEffectiveValue,
   stageMemberValue,
 } from './costReview';
-import { appealValueIssues, reviewScopeKeys, reviewScopeValues, reviewTerms } from './appealValues';
+import { appealRole, appealValueIssues, inferAppellantSelection, reviewScopeKeys, reviewScopeValues, reviewTerms } from './appealValues';
 import { isTotalStamp } from './stampCosts';
+import { appealCounterFilingCandidates, appealCounterFilingIds, availableFeeParties, hasCounterAppeal, isNewAppealCounter } from './appealCounter';
 import { useCaseDraft } from './useCaseDraft';
 import { patchCaseStage, changeAppealValues, createStageCost } from './caseCommands';
 import { listSavedCases, loadLitigationCase, saveLitigationCase, deleteLitigationCase, type SavedLitigationCase } from './caseRepository';
@@ -85,17 +85,6 @@ const partyNumber = (party: Party, list: Party[]): string => {
     (party.group !== '신청외' || isApplicantSideParty(candidate) === isApplicantSideParty(party))
   );
   return String(sameSideParties.findIndex((candidate) => candidate.id === party.id) + 1);
-};
-const appealRole = (party: Party, selection: AppellantSelection): string =>
-  selection === '양측'
-    ? '항소인 겸 피항소인'
-    : isApplicantSideParty(party) === (selection === '신청인측') ? '항소인' : '피항소인';
-const inferAppellantSelection = (s: Stage, list: Party[]): AppellantSelection | undefined => {
-  const participants = list.filter((party) => s.members[party.id]?.role);
-  if (!participants.length) return undefined;
-  return (['신청인측', '피신청인측', '양측'] as const).find((selection) =>
-    participants.every((party) => s.members[party.id].role === appealRole(party, selection))
-  );
 };
 const stage = (id: string, level: Level = '1심'): Stage => ({
   id,
@@ -447,6 +436,13 @@ export default function PartyForm() {
 
   function patchStage(id: string, patch: Partial<Stage>) {
     const current = stages.find(stage => stage.id === id);
+    if (current && patch.appealCounterFiling) {
+      const savedPayers = current.costs.filter(cost => cost.stampEntry === 'counter-filing').flatMap(costOwnerIds);
+      if (savedPayers.some(payer => !patch.appealCounterFiling!.plaintiffIds.includes(payer))) {
+        setNotice('신규 반소 인지대에 연결된 납부 내역을 먼저 정리하세요.');
+        return;
+      }
+    }
     if (current?.claimExpansions?.length) {
       const next = { ...current, ...patch };
       if (next.claimExpansions?.some(expansion => expansion.partyId &&
@@ -604,7 +600,8 @@ export default function PartyForm() {
       ...s.costs.flatMap((c, i) => c.payer === id || c.ids.includes(id) ? [`비용 ${i + 1} (${c.title || c.kind})`] : []),
       ...[...s.rules, ...(s.omittedRules || [])].flatMap((r, i) => r !== removableOrder &&
         [...r.left, ...r.right, ...Object.keys(r.leftWeights || {}), ...Object.keys(r.rightWeights || {})].includes(id) ? [`부담 주문 ${i + 1}`] : []),
-      ...[reviewScopeValues(s), s[reviewScopeKeys(s).draft]].flatMap(values => [values?.main, values?.counter]).flatMap((claim, i) =>
+      ...(appealCounterFilingIds(s.appealCounterFiling).includes(id) ? ['신규 반소 대상'] : []),
+      ...[s[reviewScopeKeys(s).values], s[reviewScopeKeys(s).draft]].flatMap(values => [values?.main, values?.counter]).flatMap((claim, i) =>
         claim && [...claim.plaintiff.partyIds, ...claim.defendant.partyIds].includes(id)
           ? [`${i % 2 ? '반소' : '본소'} ${reviewTerms(s).action} 범위${i > 1 ? ' 보관 입력' : ''}`] : []),
       ...(s.partialCounter?.counterPlaintiffIds.includes(id) || s.partialCounter?.counterDefendantIds.includes(id) ? ['일부반소 대상'] : []),
@@ -963,6 +960,7 @@ export default function PartyForm() {
   }
 
   function renderCounterSettings(s: Stage, sLevel: Level) {
+    if (isNewAppealCounter(s)) return null;
     const people = parties.filter(p => s.members[p.id]);
     const counterTarget = s.mainValueTarget === '신청인측' ? '피신청인측' : '신청인측';
     const useCalculatedCounterValue = s.useCounterIndividualValues === true;
@@ -1114,14 +1112,47 @@ export default function PartyForm() {
     );
   }
 
+  function changeAppealCounterMode(s: Stage, mode: 'prior' | 'new') {
+    if ((s.appealCounterMode || 'prior') === mode) return;
+    const counterAppeal = s.appealValues?.counter || s.appealValuesDraft?.counter;
+    const hasCounterAppellants = Boolean(counterAppeal?.plaintiff.partyIds.length || counterAppeal?.defendant.partyIds.length);
+    const linkedCosts = s.costs.some(cost => cost.claim === '반소' || cost.counterRuleId || cost.appealPart ||
+      !/^0*$/.test(cost.stampAllocation?.amounts?.counter || '') ||
+      isTotalStamp(cost) && (hasCounterAppellants || (!s.appealValues && hasCounterAppeal(s))));
+    if (linkedCosts || [...s.rules, ...(s.omittedRules || [])].some(rule => rule.claim === '반소' || rule.appealPart) ||
+      s.claimExpansions?.some(expansion => expansion.claim === '반소') || (mode === 'new' && s.partialCounter)) {
+      setNotice('기존 유형에 연결된 반소 비용·부담 주문·청구확장 또는 일부반소 설정을 먼저 정리하세요.');
+      return;
+    }
+
+    const singleParty = (role: 'plaintiff' | 'defendant') => {
+      const candidates = appealCounterFilingCandidates(s, parties, role);
+      return candidates.length === 1 ? [candidates[0].id] : [];
+    };
+    const next = { ...s, appealCounterMode: mode,
+      ...(mode === 'new' && !s.appealCounterFiling ? { appealCounterFiling: {
+        plaintiffIds: singleParty('plaintiff'), defendantIds: singleParty('defendant'), value: '', number: '',
+      } } : {}) };
+    const withCounter = (scope: AppealValues) => mode === 'prior' && !scope.counter
+      ? { ...scope, counter: blankAppealClaim() } : scope;
+    setNotice('');
+    patchStage(s.id, { appealCounterMode: mode, appealCounterFiling: next.appealCounterFiling,
+      ...(s.appealValues ? changeAppealValues(next, withCounter(s.appealValues), parties) : {}),
+      ...(!s.appealValues && !s.appellantSelection && s.appealValuesDraft
+        ? { members: changeAppealValues(next, withCounter(s.appealValuesDraft), parties).members } : {}),
+      ...(s.appealValuesDraft ? { appealValuesDraft: withCounter(s.appealValuesDraft) } : {}),
+    });
+  }
+
   function changeAppealMode(s: Stage, detailed: boolean) {
     setNotice('');
     const { values, draft, manual } = reviewScopeKeys(s);
     if (detailed) {
-      const scope = s[draft] || { main: blankAppealClaim(), ...(s.counter ? { counter: blankAppealClaim() } : {}) };
+      const scope = s[draft] || { main: blankAppealClaim() };
+      const nextScope = hasCounterAppeal(s) && !scope.counter ? { ...scope, counter: blankAppealClaim() } : scope;
       const next = { ...s, mainValueTarget: s.mainValueTarget || firstPlaintiffSide };
       const roles = s.level === '상고심' ? Object.fromEntries(Object.entries(s.members).map(([id, value]) => [id, value.role])) : undefined;
-      patchStage(s.id, { ...changeAppealValues(next, scope, parties), mainValueTarget: next.mainValueTarget,
+      patchStage(s.id, { ...changeAppealValues(next, nextScope, parties), mainValueTarget: next.mainValueTarget,
         [draft]: undefined, [manual]: { value: s.value, counterValue: s.counterValue, ...(roles && { roles }) } });
       return;
     }
@@ -1650,15 +1681,11 @@ export default function PartyForm() {
           s.members[p.id].role && (!appellantSelection || s.members[p.id].role !== appealRole(p, appellantSelection))
         );
         const showParticipantChecks = sLevel !== '1심' || stages.length > 1 || parties.length > 2;
-        const assignedFeePartyIds = new Set(
-          s.costs
-            .filter((c) => c.kind === '변호사보수')
-            .flatMap((c) => costOwnerIds(c))
-        );
-        const allApplicantsFeeAssigned =
-          applicantPeople.length > 0 && applicantPeople.every((p) => assignedFeePartyIds.has(p.id));
-        const allOpponentsFeeAssigned =
-          opponentPeople.length > 0 && opponentPeople.every((p) => assignedFeePartyIds.has(p.id));
+        const hasAvailableFeeParty = (people: Party[]) => isNewAppealCounter(s)
+          ? (['본소', '반소'] as const).some(claim => availableFeeParties(s, people, claim).length > 0)
+          : availableFeeParties(s, people).length > 0;
+        const allApplicantsFeeAssigned = !hasAvailableFeeParty(applicantPeople);
+        const allOpponentsFeeAssigned = !hasAvailableFeeParty(opponentPeople);
 
         const changeMainPlaintiffSide = (requestedTarget: string, confirmed = false) => {
           const target = requestedTarget || (sLevel !== '1심' ? firstPlaintiffSide : undefined) || '';
@@ -1666,8 +1693,12 @@ export default function PartyForm() {
             setNotice('원고 측을 변경하려면 입력한 본소 청구 관계를 먼저 정리하세요.');
             return;
           }
+          if (s.mainValueTarget !== target && appealCounterFilingIds(s.appealCounterFiling).length) {
+            setNotice('본소 원고 측을 변경하려면 신규 반소 제기자와 상대방 선택을 먼저 해제하세요.');
+            return;
+          }
           setNotice('');
-          const hasAppealInput = [reviewValues, savedReviewValues].some(values => values &&
+          const hasAppealInput = [s[scopeKeys.values], savedReviewValues].some(values => values &&
             [values.main, values.counter].some(claim => claim &&
               (claim.plaintiff.partyIds.length || claim.defendant.partyIds.length || claim.plaintiff.amount || claim.defendant.amount)));
           if (upperStage && s.mainValueTarget !== target && hasAppealInput && !confirmed) {
@@ -1685,7 +1716,7 @@ export default function PartyForm() {
               partialCounter: s.partialCounter && s.mainValueTarget !== target
                 ? { counterPlaintiffIds: [], counterDefendantIds: [] } : s.partialCounter,
               ...(reviewValues && s.mainValueTarget !== target ? {
-                [scopeKeys.values]: { main: blankAppealClaim(), ...(s.counter ? { counter: blankAppealClaim() } : {}) },
+                [scopeKeys.values]: { main: blankAppealClaim(), ...(hasCounterAppeal(s) ? { counter: blankAppealClaim() } : {}) },
               } : {}),
             });
           } else {
@@ -1695,7 +1726,7 @@ export default function PartyForm() {
               members: Object.fromEntries(Object.entries(s.members).map(([id, value]) =>
                 [id, { ...value, ...(sLevel === '1심' || reviewValues ? { role: '' } : {}), counterRole: '' }])),
               partialCounter: s.partialCounter ? { counterPlaintiffIds: [], counterDefendantIds: [] } : undefined,
-              ...(reviewValues ? { [scopeKeys.values]: { main: blankAppealClaim(), ...(s.counter ? { counter: blankAppealClaim() } : {}) } } : {}),
+              ...(reviewValues ? { [scopeKeys.values]: { main: blankAppealClaim(), ...(hasCounterAppeal(s) ? { counter: blankAppealClaim() } : {}) } } : {}),
             });
           }
         };
@@ -1838,6 +1869,9 @@ export default function PartyForm() {
                       (reviewValues?.counter && (reviewValues.counter.plaintiff.partyIds.length || reviewValues.counter.defendant.partyIds.length || reviewValues.counter.plaintiff.amount || reviewValues.counter.defendant.amount) ||
                         savedReviewValues?.counter && (savedReviewValues.counter.plaintiff.partyIds.length || savedReviewValues.counter.defendant.partyIds.length || savedReviewValues.counter.plaintiff.amount || savedReviewValues.counter.defendant.amount) || s.rules.some((r) => r.claim) ||
                         s.partialCounter ||
+                        (s.appealCounterFiling?.value || s.appealCounterFiling?.number) ||
+                        (s.appealValues?.counter && (s.appealValues.counter.plaintiff.partyIds.length ||
+                          s.appealValues.counter.defendant.partyIds.length || s.appealValues.counter.plaintiff.amount || s.appealValues.counter.defendant.amount)) ||
                         (reviewValues ? s.counterValue && s.counterValue !== '0' : s.counterValue) ||
                         s.counterValues?.length ||
                         s.claimExpansions?.some(expansion => expansion.claim === '반소') ||
@@ -1852,12 +1886,14 @@ export default function PartyForm() {
                     patchStage(s.id, checked
                       ? {
                           counter: '반소', counterFeeMode: '합산', useCounterIndividualValues: false,
+                          ...(sLevel === '항소심' ? { appealCounterMode: 'pending' } : {}),
                           ...(sLevel !== '1심' && !s.mainValueTarget ? { mainValueTarget: firstPlaintiffSide } : {}),
                           ...(reviewValues ? { [scopeKeys.values]: { ...reviewValues, counter: blankAppealClaim() } } : {}),
                           ...(savedReviewValues ? { [scopeKeys.draft]: { ...savedReviewValues, counter: blankAppealClaim() } } : {}),
                         }
                       : {
                           counter: '', partialCounter: undefined, useCounterIndividualValues: false, counterFeeMode: undefined,
+                          appealCounterMode: undefined, appealCounterFiling: undefined,
                           ...(reviewValues ? { [scopeKeys.values]: { main: reviewValues.main } } : {}),
                           ...(savedReviewValues ? { [scopeKeys.draft]: { main: savedReviewValues.main } } : {}),
                           members: Object.fromEntries(Object.entries(s.members).map(([id, value]) => [id, { ...value, counterRole: '' }])),
@@ -1877,6 +1913,7 @@ export default function PartyForm() {
             {upperStage && <AppealValueSection stage={s} parties={parties} caseRevision={caseRevision} label={label}
               patchStage={patch => patchStage(s.id, patch)}
               changeMode={detailed => changeAppealMode(s, detailed)}
+              changeCounterMode={mode => changeAppealCounterMode(s, mode)}
               changeAppealValues={values => updateAppealValues(s, values)}
               changeExpansions={(claim, expansions) => updateClaimExpansions(s, claim, expansions)}
               renderPartyValues={(people, isApplicantSide, claim) => renderSidePartySection(s, sLevel, people, isApplicantSide, claim)}

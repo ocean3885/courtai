@@ -2,6 +2,7 @@ import { type Party, type Stage } from './caseInput';
 import { add, burden, nothing, resolveRuleRoutes, subtract, truncateWon, type Amount, type reviewCosts } from './costReview';
 import { type reviewApplicationCosts } from './applicationCosts';
 import { relationKey } from './relationIndex';
+import { appealCounterFilingIds, isNewAppealCounter } from './appealCounter';
 
 export function absoluteAmount(amount: Amount): Amount {
   return amount.n < BigInt(0) ? subtract(nothing, amount) : amount;
@@ -13,7 +14,8 @@ function cannotRecover(stages: Stage[], owner: string, debtor: string): boolean 
   if (!relevant.length) return false;
   try {
     return relevant.every(({ stage, index }) => {
-      const claims = stage.counter ? ['본소', '반소'] as const : ['본소'] as const;
+      const filingIds = isNewAppealCounter(stage) ? appealCounterFilingIds(stage.appealCounterFiling) : undefined;
+      const claims = stage.counter && (!filingIds || filingIds.includes(owner) && filingIds.includes(debtor)) ? ['본소', '반소'] as const : ['본소'] as const;
       return claims.every(claim => {
         const routes = resolveRuleRoutes(stages, index, owner, undefined, claim).filter(r => r.debtor === debtor);
         return routes.length > 0 && routes.every(r => burden(r.rule, r.rule.left.includes(owner)).n === BigInt(0));

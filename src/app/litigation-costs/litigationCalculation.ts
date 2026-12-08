@@ -1,10 +1,11 @@
 import { isApplicantSideParty, stageLevel, type Cost, type Party, type Rule, type Stage } from './caseInput';
-import { reviewCosts, stageEffectiveValue, counterEffectiveValue, combinePartyValues, burden, type ReviewedExpense } from './costReview';
+import { reviewCosts, stageEffectiveValue, stageClaimValueWithExpansion, counterEffectiveValue, combinePartyValues, burden, type ReviewedExpense } from './costReview';
 import { reviewAutomaticApplicationCosts } from './applicationCosts';
 import { settleCosts } from './settlements';
 import { ordinaryFeeFormula } from './ordinaryFee';
 import { calculationSupportIssues } from './calculationSupport';
 import { isReviewBurdenMode, reviewBurdenBasis, reviewBurdenDescription } from './appealValues';
+import { isNewAppealCounter } from './appealCounter';
 
 const sum = (expenses: ReviewedExpense[]) => expenses.reduce((total, e) => total + e.recognized, BigInt(0));
 
@@ -20,10 +21,11 @@ export function calculateLitigationCosts(parties: Party[], stages: Stage[], cost
   const stageResults = stages.map((stage, index) => {
     const expenses = main.expenses.filter(e => e.stageId === stage.id);
     const mainValue = stageEffectiveValue(stage);
+    const mainBasis = isNewAppealCounter(stage) ? stageClaimValueWithExpansion(stage, '본소') : mainValue;
     const counterValue = stage.counter ? counterEffectiveValue(stage) : null;
     const value = stage.counter
-      ? mainValue !== null && counterValue !== null && stage.counterFeeMode
-        ? combinePartyValues([mainValue, counterValue], stage.counterFeeMode) : null
+      ? mainBasis !== null && counterValue !== null && stage.counterFeeMode
+        ? combinePartyValues([mainBasis, counterValue], stage.counterFeeMode) : null
       : mainValue;
     return { stage, level: stageLevel(stage, index), expenses, totals: sideTotals(expenses), mainValue, counterValue, value };
   });
