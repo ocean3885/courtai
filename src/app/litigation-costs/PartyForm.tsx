@@ -788,7 +788,52 @@ export default function PartyForm() {
         </p>}
         {sidePeople.length === 0 ? (
           <p className={small}>참여 중인 {isAppSide ? '신청인' : '피신청인'}이 없습니다.</p>
-        ) : sLevel === '1심' && !hasClaimValue ? null : (
+        ) : claim && sidePeople.length === 1 ? (() => {
+          const singleParty = sidePeople[0];
+          const singleMember = s.members[singleParty.id];
+          const singleValue = (hasCounterValue ? singleMember?.counterValue : singleMember?.value) || '';
+          const singleRelationKey = hasCounterValue ? 'counterRelationValues' : 'relationValues';
+          const singleHasRelation = Boolean(singleMember?.[singleRelationKey]);
+          const singleBundle = sideBundles.find((row) => row.ids.includes(singleParty.id));
+          const hasLegacySingleValue = Boolean(singleValue || singleHasRelation || singleBundle);
+          const singleParsed = singleValue !== '' ? natural(singleValue) : null;
+          const legacySummaryParts = [
+            singleValue ? (singleParsed !== null ? won(singleParsed) : singleValue) : '',
+            singleBundle ? `공통소가 묶음${singleBundle.amount && natural(singleBundle.amount) !== null ? ` (${won(natural(singleBundle.amount)!)})` : ''}` : '',
+            singleHasRelation ? '관계별 소가' : '',
+          ].filter(Boolean);
+          return (
+            <div className="space-y-2 rounded-lg border border-slate-200 bg-white p-3 text-xs text-slate-600">
+              <p className="text-sm font-bold text-slate-900">{label(singleParty)}</p>
+              <p>단독 당사자(안분 불필요) — 상대방 측 당사자별 소가만 입력하면 자동으로 배분됩니다.</p>
+              {hasLegacySingleValue && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-200 bg-slate-50 px-2.5 py-2">
+                  <span>보관된 입력: {legacySummaryParts.join(' · ')}</span>
+                  <button
+                    type="button"
+                    className={button}
+                    onClick={() =>
+                      patchStage(s.id, {
+                        allocationByClaim: true,
+                        members: {
+                          ...s.members,
+                          [singleParty.id]: {
+                            ...s.members[singleParty.id],
+                            [hasCounterValue ? 'counterValue' : 'value']: '',
+                            [singleRelationKey]: undefined,
+                          },
+                        },
+                        ...(singleBundle ? { [bundleKey]: allBundles.filter((r) => r.id !== singleBundle.id) } : {}),
+                      })
+                    }
+                  >
+                    입력 비우기
+                  </button>
+                </div>
+              )}
+            </div>
+          );
+        })() : sLevel === '1심' && !hasClaimValue ? null : (
           <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white p-2.5 shadow-2xs">
             {/* 컴팩트 1줄 표 헤더 */}
             <div
@@ -866,7 +911,7 @@ export default function PartyForm() {
         )}
 
         {/* 공통소가 묶음 목록 (`+ 공통소가 묶기` 클릭 시 추가됨) */}
-        {sideBundles.map((row, idx) => {
+        {!(claim && sidePeople.length === 1) && sideBundles.map((row, idx) => {
           const otherBundledIds = new Set(
             sideBundles.filter((other) => other.id !== row.id).flatMap((other) => other.ids)
           );

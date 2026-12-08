@@ -1,4 +1,5 @@
 import type { ClaimExpansion, Level, Stage } from './caseInput';
+import { appealCounterFilingValue } from './appealCounter';
 import { expansionStampEstimate, stampFeeEstimate, stampScopeValue, summedStampScopeValues, type StampScope } from './stampCosts';
 
 const won = (value: bigint) => `${value.toLocaleString('ko-KR')}원`;
@@ -44,6 +45,21 @@ export function StampFeeReference({ stage, level, scopes }: { stage: Stage; leve
       </div>;
     })}
     {rows.some(row => row.isCounter) && <p className="text-slate-600">본소와 목적이 같은 반소장의 차액은 반영하지 않습니다.</p>}
+  </div>;
+}
+
+export function CounterFilingStampFeeReference({ stage }: { stage: Stage }) {
+  const value = appealCounterFilingValue(stage);
+  if (value === null || value <= 0n) return null;
+  const estimate = stampFeeEstimate(value, '항소심');
+  return <div className={referenceBox}>
+    <p className="font-semibold text-slate-800">소가 기준 인지액 (참고)</p>
+    <div className={calculationLines}>
+      <p className="font-medium">신규 반소 제기</p>
+      <StampPaperLine value={value} estimate={estimate} />
+      <StampElectronicLine paper={estimate.amount} electronicAmount={estimate.electronicAmount} electronicTruncated={estimate.electronicTruncated} />
+    </div>
+    <p className="text-slate-600">본소와 목적이 같은 반소장의 차액은 반영하지 않습니다.</p>
   </div>;
 }
 

@@ -15,7 +15,10 @@ const won = (v: bigint) => v.toLocaleString('ko-KR') + '원';
 const percent = new Intl.NumberFormat('ko-KR', { style: 'percent', maximumFractionDigits: 4 });
 type Props = { cost: Cost; stage?: Stage; parties: Party[]; stages: Stage[]; label: (party: Party) => string;
   update: (patch: Partial<Cost>) => void; remove?: () => void; section?: 'expense' | 'allocation' | 'all';
-  renderAllocation?: (editor: ReactNode) => ReactNode };
+  renderAllocation?: (editor: ReactNode) => ReactNode;
+  ownershipPanel?: ReactNode;
+  footerContent?: ReactNode;
+  onOpenAllocation?: (claim: '본소' | '반소') => void };
 
 function previewWon({ n, d }: Amount): string {
   if (d === 1n) return won(n);
@@ -61,7 +64,7 @@ function FeeAllocationPreview({ stage, parties, owners, label, recognized }: Pic
   </div>;
 }
 
-export function CostEditor({ cost: c, stage: s, parties, stages, label, update, remove, section = 'all', renderAllocation }: Props) {
+export function CostEditor({ cost: c, stage: s, parties, stages, label, update, remove, section = 'all', renderAllocation, ownershipPanel, footerContent, onOpenAllocation }: Props) {
   const showExpense = section !== 'allocation';
   const showAllocation = section !== 'expense';
   const paid = natural(c.paid),
@@ -200,9 +203,9 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
         <div className="flex flex-wrap items-center gap-2">
           <strong className="text-sm font-bold text-slate-900">{s && c.kind === '인지대' && !filingStamp && !(totalStamp && isNewAppealCounter(s))
             ? stampCostLabel(c, s, costClaim, costAppealPart) : c.kind}</strong>
-          {!totalStamp && eligible.length === 1 && owners.length === 1 && (
+          {((!totalStamp && eligible.length === 1 && owners.length === 1) || (totalStamp && owners.length === 1)) && (
             <span className="rounded bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">
-              비용 귀속자 · {label(eligible[0])}
+              비용 귀속자 · {(() => { const owner = parties.find(p => p.id === owners[0]); return owner ? label(owner) : '당사자 확인 필요'; })()}
             </span>
           )}
           {c.paid !== '' && (
@@ -310,19 +313,27 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
           {s?.allocationByClaim && s.counter && c.claim !== '본소' && c.claim !== '반소' && owners.length > 1 && normalizedMethod === '안분'
             ? <p className="mt-2 text-xs text-slate-600">본소·반소로 비용을 나눈 뒤 각 청구의 당사자별 소가 비율로 안분합니다.</p>
             : s && !claimRelations && owners.length > 1 && normalizedMethod === '안분' && (
-            <p className="mt-2 text-xs text-slate-600">
-              {owners.map((id,i) => {
-                const m = s.members[id];
-                const who = [m?.role, m?.number, label(parties.find(p=>p.id===id)!)].filter(Boolean).join(' ');
-                return who + ' · ' + (weights[i] === null ? '기준 확인 필요' : won(weights[i]!));
-              }).join(' / ')}
-              {weights.some((w) => w === null) &&
-                ' · 안분 대상의 공통소가를 입력하거나 해당 청구의 당사자별 소가(비용 안분용)를 선택하세요.'}
-              {weights.every(w=>w !== null) && !sum && ' · 기준 소가 합계 확인 필요'}
-            </p>
+            <>
+              <p className="mt-2 text-xs text-slate-600">
+                {owners.map((id,i) => {
+                  const m = s.members[id];
+                  const who = [m?.role, m?.number, label(parties.find(p=>p.id===id)!)].filter(Boolean).join(' ');
+                  return who + ' · ' + (weights[i] === null ? '기준 확인 필요' : won(weights[i]!));
+                }).join(' / ')}
+                {weights.some((w) => w === null) &&
+                  ' · 안분 대상의 공통소가를 입력하거나 해당 청구의 당사자별 소가(비용 안분용)를 선택하세요.'}
+                {weights.every(w=>w !== null) && !sum && ' · 기준 소가 합계 확인 필요'}
+              </p>
+              {weights.some((w) => w === null) && onOpenAllocation && (c.claim === '본소' || c.claim === '반소') && (
+                <button type="button" className={`${button} mt-1.5`} onClick={() => onOpenAllocation(c.claim as '본소' | '반소')}>
+                  {c.claim} 비용 안분 기준 설정
+                </button>
+              )}
+            </>
           )}
         </div>
       )}
+      {showExpense && s && totalStamp && ownershipPanel}
 
       {/* 송달료 세부 구성 (기발생 + 결정정본 + 모바일단문) */}
       {showExpense && <div className={hasDeliveryDetail ? 'grid items-end gap-2.5 sm:grid-cols-3' : undefined}>
@@ -527,6 +538,7 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
         </div>
       )}
 
+      {showExpense && footerContent}
       {s && showRuleSelection && (
         <label className="block text-sm font-medium text-slate-800">
           비용의 부담 관계 적용

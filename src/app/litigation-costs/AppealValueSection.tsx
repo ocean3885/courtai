@@ -13,11 +13,11 @@ type Claim = ClaimExpansion['claim'];
 const won = (value: bigint) => value.toLocaleString('ko-KR') + '원';
 const allocationId = (stageId: string, claim: string) => `allocation-${stageId}-${claim}`;
 
-export function openAppealAllocation(s: Stage) {
-  const sections = (['본소', ...(s.counter ? ['반소'] : [])] as string[])
-    .map(claim => document.getElementById(allocationId(s.id, claim)));
+export function openAppealAllocation(s: Stage, claim?: Claim) {
+  const targets = claim ? [claim] : ['본소', ...(s.counter ? ['반소'] : [])];
+  const sections = targets.map(target => document.getElementById(allocationId(s.id, target)));
   sections.forEach(section => { if (section instanceof HTMLDetailsElement) section.open = true; });
-  sections[0]?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  sections[0]?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
 }
 
 function renderAppealValueTotal(s: Stage) {
@@ -78,15 +78,21 @@ export function AppealValueSection({ stage: s, parties, caseRevision, label, pat
     const counter = claim === '반소';
     const filingIds = new Set(appealCounterFilingIds(filing));
     const people = parties.filter(p => s.members[p.id] && (!counter || !newCounter || filingIds.has(p.id)));
+    const applicantPeople = people.filter(isApplicantSideParty);
+    const opponentPeople = people.filter(p => !isApplicantSideParty(p));
+    const multiSidePeople = [
+      ...(applicantPeople.length > 1 ? applicantPeople : []),
+      ...(opponentPeople.length > 1 ? opponentPeople : []),
+    ];
     const enabled = counter ? s.useCounterIndividualValues === true : s.useIndividualValues !== false;
     const hasSaved = Boolean((counter ? s.counterValues : s.mainValues)?.length || people.some(p => {
       const m = s.members[p.id];
       return counter ? m.counterValue || m.counterRelationValues : m.value || m.relationValues;
     }));
     const relevantCosts = s.costs.filter(c => !c.claim || c.claim === '공통' || c.claim === claim);
-    const needed = people.length > 2 && relevantCosts.some(c =>
+    const needed = multiSidePeople.length > 0 && relevantCosts.some(c =>
       (costOwnerIds(c).length > 1 && (c.method === '안분' || c.method === '소가 비율')) || c.opponentMethod === '안분');
-    const missing = enabled && needed && people.some(p => stageMemberValue(s, p.id, counter) === null);
+    const missing = enabled && needed && multiSidePeople.some(p => stageMemberValue(s, p.id, counter) === null);
     const invalid = enabled && people.some(p => {
       const m = s.members[p.id], value = counter ? m.counterValue : m.value;
       return value && !/^\d{1,16}$/.test(value);
@@ -97,7 +103,7 @@ export function AppealValueSection({ stage: s, parties, caseRevision, label, pat
       <summary className="cursor-pointer text-sm font-semibold text-slate-800">
         {claim} 비용 안분 기준
         <span className={`ml-2 text-xs font-normal ${needsAttention ? 'text-amber-800' : 'text-slate-600'}`}>
-          {needsAttention ? '확인 필요' : hasSaved ? enabled ? '설정됨' : '보관된 입력 있음 · 미적용' : people.length > 2 ? '필요 시 설정' : '선택 사항'}
+          {needsAttention ? '확인 필요' : hasSaved ? enabled ? '설정됨' : '보관된 입력 있음 · 미적용' : multiSidePeople.length > 0 ? '필요 시 설정' : '선택 사항'}
         </span>
       </summary>
       <div className="mt-3 space-y-3">
@@ -111,8 +117,8 @@ export function AppealValueSection({ stage: s, parties, caseRevision, label, pat
         {!s.allocationByClaim && hasSaved && <p className="text-xs text-slate-600">기존 자료의 안분 방식이 적용 중입니다. 이 영역에서 금액이나 사용 여부를 변경하면 본소·반소별 안분 기준을 적용합니다.</p>}
         {needsAttention && <p role="status" className="text-xs text-amber-800">비용에서 선택한 안분 기준을 확인하고 필요한 당사자별 소가를 입력하세요.</p>}
         {(enabled || hasSaved) && <div className="grid items-start gap-4 md:grid-cols-2">
-          {renderPartyValues(people.filter(isApplicantSideParty), true, claim)}
-          {renderPartyValues(people.filter(p => !isApplicantSideParty(p)), false, claim)}
+          {renderPartyValues(applicantPeople, true, claim)}
+          {renderPartyValues(opponentPeople, false, claim)}
         </div>}
       </div>
     </details>;
