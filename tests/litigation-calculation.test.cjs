@@ -122,13 +122,13 @@ test('35081: 인정액 합계와 관계별 상계액을 구분하고 독립 검�
   }
   const markup = html(Statement, f, { calculation: r });
   const rows = tableRows(markup);
-  assert(rows.includes('본안비용소계9,152,2337,600,000'));
+  assert(rows.includes('본안비용소계9,152,2337,600,000[신청인] 1심 9,152,233[피신청인] 1심 7,600,000'));
   assert(rows.includes('신청비용소계233,2270'));
-  assert(rows.includes('합계9,385,4607,600,000본안비용 ＋ 신청비용'));
+  assert(rows.includes('합계9,385,4607,600,000[신청인] 본안비용 9,152,233 ＋ 신청비용 233,227[피신청인] 본안비용 7,600,000'));
   assert.match(text(markup), /신청인 : 박경임, 박경순/);
   assert.match(text(markup), /피신청인 : 박관수, 이보순/);
   assert.match(text(markup), /박경임, 박경순 1\/3 부담 · 박관수, 이보순 2\/3 부담/);
-  assert.match(text(markup), /한도 7,400,000＋\(105,361,798－100,000,000\)×0.04 = 7,614,471원/);
+  assert.match(text(markup), /변호사보수의 소송비용산입에 관한 규칙 제3조에 의거 산정하면 7,400,000＋\(105,361,798－100,000,000\)×0\.04=7,614,471원/);
   assert.match(text(markup), /절사액/);
   // Original PDF is not an oracle: its 9,165,460 total omits the 220,000
   // clerk fee, and its Park repayment does not equal its printed formula.
@@ -141,8 +141,8 @@ test('공통 결과를 전달받은 인쇄는 입력 비용을 별도로 재계�
   f.stages[0].costs[0].paid = '1';
   f.applicationCosts[2].paid = '0';
   const rows = tableRows(html(Statement, f, { calculation: result }));
-  assert(rows.includes('본안비용소계9,152,2337,600,000'));
-  assert(rows.includes('합계9,385,4607,600,000본안비용 ＋ 신청비용'));
+  assert(rows.includes('본안비용소계9,152,2337,600,000[신청인] 1심 9,152,233[피신청인] 1심 7,600,000'));
+  assert(rows.includes('합계9,385,4607,600,000[신청인] 본안비용 9,152,233 ＋ 신청비용 233,227[피신청인] 본안비용 7,600,000'));
 });
 
 test('청구별 항소 인지대의 명칭·귀속·인정액을 화면과 PDF에 같은 결과로 표시', () => {
@@ -183,7 +183,7 @@ test('환급·검토 인정액과 첫 번째가 아닌 신청인 비용도 정�
   assert.equal(r.applicationTotal, 800n);
   const rows = tableRows(html(Statement, f, { calculation: r }));
   assert(rows.some(row => row.startsWith('1심변호사보수') && row.includes('7,614,471')));
-  assert(rows.includes('신청비용소계8000'));
+  assert(rows.includes('신청비용소계800'));
 });
 
 test('일부 당사자 항소: 소송총비용 주문은 해당 관계만 변경하며 원래 분모 보존', () => {
@@ -228,7 +228,7 @@ test('일부 귀속자의 주문 오류 발생 시 그 비용의 중간 결과·
   const markup = html(Statement, f, { calculation: r });
   assert.match(markup, /disabled=""/);
   assert.match(text(markup), /입력 확인 필요/);
-  assert.doesNotMatch(text(markup), /에게 지급할 금액/);
+  assert.doesNotMatch(text(markup), /에게 상환하여야 할 소송비용액 금/);
 });
 
 test('역방향으로 주문 대상을 지정해도 실제 양측 이름에 맞는 부담률을 설명', () => {

@@ -1,0 +1,254 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const ts = require('typescript');
+const React = require('react');
+const { renderToStaticMarkup } = require('react-dom/server');
+const load = require('./load-ts.cjs')();
+
+const { calculateLitigationCosts } = load('src/app/litigation-costs/litigationCalculation.ts');
+const { cassationBurdenMode } = load('src/app/litigation-costs/appealValues.ts');
+
+function component(file) {
+  const source = ts.transpileModule(fs.readFileSync(`src/app/litigation-costs/${file}.tsx`, 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true },
+  }).outputText;
+  const mod = { exports: {} };
+  vm.runInThisContext('(function(require,module,exports){' + source + '\n})')(name => {
+    if (name === './CostStatementModal') return { CostStatementModal: () => null };
+    if (name.startsWith('./')) return load('src/app/litigation-costs/' + name.slice(2) + '.ts');
+    return require(name);
+  }, mod, mod.exports);
+  return mod.exports[file];
+}
+
+const View = component('CostReview');
+const Statement = component('CostStatementModal');
+const renderMarkup = (type, f, extra = {}) => renderToStaticMarkup(React.createElement(type, { ...f, label: p => p.name, onClose() {}, ...extra }));
+const text = markup => markup.replace(/<[^>]*>/g, '');
+const expense = (id, payer, kind, paid, extra = {}) => ({ id, payer, kind, paid, refund: '0', ids: [payer], shared: false, method: '', ...extra });
+
+function dualSideFixture() {
+  const parties = [
+    { id: 'a1', name: '박경임', group: '신청인' },
+    { id: 'a2', name: '박경순', group: '신청인' },
+    { id: 'b1', name: '박관수', group: '피신청인' },
+    { id: 'b2', name: '이보순', group: '피신청인' },
+  ];
+  const shared = { shared: true, ids: ['a1', 'a2'], method: '균분' };
+  const stage = {
+    id: 'first',
+    level: '1심',
+    number: '2024가단5215484',
+    value: '105361798',
+    useIndividualValues: true,
+    mainValueTarget: '신청인측',
+    members: {
+      a1: { value: '52680899' },
+      a2: { value: '52680899' },
+      b1: { value: '105361798' },
+      b2: { value: '57144171' },
+    },
+    rules: [{
+      id: 'r1',
+      left: ['a1', 'a2'],
+      right: ['b1', 'b2'],
+      mode: '비율로 분담',
+      n: '1',
+      d: '3',
+      scope: '1심 비용',
+      claim: '',
+      leftMethod: '균분',
+      rightMethod: '균분',
+    }],
+    costs: [
+      expense('fee-a', 'a1', '변호사보수', '6600000', shared),
+      expense('fee-b', 'b1', '변호사보수', '7600000', { shared: true, ids: ['b1', 'b2'], method: '안분' }),
+      expense('deliv-a', 'a1', '송달료', '156000', { ...shared, refund: '140867' }),
+      expense('deliv-b', 'b1', '송달료', '80000', { shared: true, ids: ['b1', 'b2'], method: '균분', refund: '20000' }),
+      expense('stamp-a', 'a1', '인지대', '259000', shared),
+    ],
+  };
+  return {
+    applicationCaseNumber: '2026카확35081',
+    parties,
+    stages: [stage],
+    applicationCosts: [
+      expense('app-stamp', 'a1', '인지대', '900'),
+      expense('app-deliv', 'a1', '송달료', '12327', {
+        deliveryDetail: { incurred: '12273', decision: '0', mobile: '54' },
+      }),
+    ],
+  };
+}
+
+test('동일 심급·비목의 신청인/피신청인 비용을 1행으로 병합하고 심급 셀을 rowSpan 병합하며 실무형 비고를 표시한다', () => {
+  const f = dualSideFixture();
+  const calc = calculateLitigationCosts(f.parties, f.stages, f.applicationCosts);
+  assert.deepEqual(calc.errors, []);
+
+  for (const type of [View, Statement]) {
+    const markup = renderMarkup(type, f, { calculation: calc });
+    const tableAria = type === View ? '심급·비목별 인정 비용' : '인정 비용 총액';
+    const table = markup.match(new RegExp(`<table[^>]*aria-label="${tableAria}"[^>]*>([\\s\\S]*?)<\\/table>`))?.[1];
+    assert(table, `${type.name} table not found`);
+
+    // 2단 비용액(신청인 | 피신청인) 헤더 확인
+    assert.match(table, /비용액/);
+    assert.match(table, />신청인<\/th>/);
+    assert.match(table, />피신청인<\/th>/);
+
+    // 1심 셀 rowSpan=3 (변호사보수, 송달료, 인지대) + 확정신청 rowSpan=2 확인
+    assert.match(table, /rowSpan="3"[^>]*>1심</i);
+    assert.match(table, /rowSpan="2"[^>]*>소송비용<br\s*\/>확정신청</i);
+
+    // 동일 비목(변호사보수, 송달료)이 1행으로 통합되어 [신청인]/[피신청인] 비고가 한 행에 함께 출력됨
+    const trs = [...table.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)].map(m => text(m[1]));
+    const feeRow = trs.find(r => r.includes('변호사보수'));
+    assert(feeRow, 'merged 변호사보수 row missing');
+    assert(feeRow.includes('[신청인: 박경임, 박경순]') && feeRow.includes('[피신청인: 박관수, 이보순]'));
+    assert(feeRow.includes('변호사보수의 소송비용산입에 관한 규칙 제3조에 의거 산정하면'));
+    assert(feeRow.includes('실제 지급한 변호사보수를 소송비용으로 산입함'));
+
+    const delivRow = trs.find(r => r.includes('송달료') && r.includes('140,867'));
+    assert(delivRow, 'merged 송달료 row missing');
+    assert(delivRow.includes('[신청인: 박경임, 박경순]') && delivRow.includes('[피신청인: 박관수, 이보순]'));
+    assert(delivRow.includes('환급액 140,867 제외') && delivRow.includes('환급액 20,000 제외'));
+
+    // 확정신청 송달료 세부내역 + 잔액 환급 안내
+    const appDelivRow = trs.find(r => r.includes('기발생 12,273 + 모바일단문메시지 54'));
+    assert(appDelivRow && appDelivRow.includes('자동 환급됨'));
+  }
+});
+
+test('피신청인 지출 0건 사건에서는 단일 비용액 열만 표시하고, 피신청인 지출이 있으면 2단 열을 표시한다', () => {
+  const f = dualSideFixture();
+  f.stages[0].costs = [
+    expense('fee-a', 'a1', '변호사보수', '6600000', { shared: true, ids: ['a1', 'a2'], method: '균분' }),
+    expense('stamp-a', 'a1', '인지대', '259000', { shared: true, ids: ['a1', 'a2'], method: '균분' }),
+  ];
+  f.stages[0].rules[0].mode = '2측 전부 부담';
+  const singleCalc = calculateLitigationCosts(f.parties, f.stages, f.applicationCosts);
+  assert.deepEqual(singleCalc.errors, []);
+
+  for (const type of [View, Statement]) {
+    const markup = renderMarkup(type, f, { calculation: singleCalc });
+    const tableAria = type === View ? '심급·비목별 인정 비용' : '인정 비용 총액';
+    const thead = markup.match(new RegExp(`<table[^>]*aria-label="${tableAria}"[\\s\\S]*?<thead[^>]*>([\\s\\S]*?)<\\/thead>`))?.[1];
+    assert(thead);
+    assert.doesNotMatch(thead, /colSpan="2"/i);
+    assert.doesNotMatch(thead, />피신청인<\/th>/);
+    assert.match(thead, />비용액<\/th>/);
+  }
+});
+
+test('화면 섹션 순서(사건 요약 → 1. 총 소송비용 → 2. 상환액+기본 산식 → 각주 → 하단 보조) 및 PDF 거대 분수 미노출을 검증한다', () => {
+  const f = dualSideFixture();
+  const calc = calculateLitigationCosts(f.parties, f.stages, f.applicationCosts);
+  const viewMarkup = renderMarkup(View, f, { calculation: calc });
+
+  const idxSummary = viewMarkup.indexOf('사건 및 부담주문 요약');
+  const idxTable = viewMarkup.indexOf('1. 총 소송비용');
+  const idxSettlement = viewMarkup.indexOf('최종 상환액 및 계산 내역');
+  const idxFormula = viewMarkup.indexOf('상환액 산식 =');
+  const idxDetails = viewMarkup.indexOf('>계산 상세</summary>');
+  const idxFootnote = viewMarkup.indexOf('변호사보수액은 대법원규칙에 의하여');
+  const idxAux = viewMarkup.indexOf('배분·적용 주문 상세 조정');
+
+  assert(idxSummary !== -1 && idxTable !== -1 && idxSettlement !== -1 && idxFormula !== -1 && idxDetails !== -1 && idxFootnote !== -1 && idxAux !== -1);
+  assert(idxSummary < idxTable);
+  assert(idxTable < idxSettlement);
+  assert(idxSettlement < idxFormula);
+  assert(idxFormula < idxDetails, '산식이 계산 상세(접힘) 바깥에 기본 노출되어야 함');
+  assert(idxDetails < idxFootnote);
+  assert(idxFootnote < idxAux);
+  assert(!/<details[^>]*\bopen\b/.test(viewMarkup), '접히는 세부 항목은 기본 접힘 유지');
+
+  // PDF 모달도 동일 산식으로 묶어 출력하고 날것의 거대 기약분수를 노출하지 않음
+  const statementMarkup = renderMarkup(Statement, f, { calculation: calc });
+  const statementPlain = text(statementMarkup);
+  assert(statementPlain.includes('2. 피신청인들이 신청인들에게 상환하여야 할 소송비용액'));
+  assert(statementPlain.includes('박관수가 박경임, 박경순에게 각 상환하여야 할 소송비용액 금'));
+  assert(statementPlain.includes('= 6,874,133 × 1/2 × 2/3 × 1/2'));
+  assert(!statementPlain.includes('배분·절사 산출 근거'));
+  assert(!statementPlain.includes('/162,505,969원'));
+  assert(!statementPlain.includes('/487,517,907원'));
+});
+
+test('다수 당사자·본소·반소·각자의 상고 사건에서 소송목적의 값 표와 조건별 실무 각주를 출력한다', () => {
+  const parties = [
+    { id: 'a1', name: '원고1', group: '신청인' },
+    { id: 'a2', name: '원고2', group: '신청인' },
+    { id: 'b1', name: '피고1', group: '피신청인' },
+    { id: 'b2', name: '피고2', group: '피신청인' },
+  ];
+  const stage1 = {
+    id: 's1',
+    level: '1심',
+    number: '2024가합100',
+    value: '100000000',
+    counter: '반소',
+    counterNumber: '2024가합101',
+    counterValue: '50000000',
+    counterFeeMode: '합산',
+    mainValueTarget: '신청인측',
+    useIndividualValues: true,
+    useCounterIndividualValues: true,
+    members: {
+      a1: { value: '60000000' },
+      a2: { value: '40000000' },
+      b1: { counterValue: '30000000' },
+      b2: { counterValue: '20000000' },
+    },
+    rules: [
+      { id: 'r1', left: ['a1', 'a2'], right: ['b1', 'b2'], mode: '2측 전부 부담', scope: '1심 비용', claim: '본소와 반소', leftMethod: '안분', rightMethod: '안분' },
+    ],
+    costs: [
+      expense('fee1', 'a1', '변호사보수', '5000000', { claim: '공통', shared: true, ids: ['a1', 'a2'], method: '안분' }),
+      expense('fee2', 'b1', '변호사보수', '3000000', { claim: '공통', shared: true, ids: ['b1', 'b2'], method: '안분' }),
+    ],
+  };
+  const stage3 = {
+    id: 's3',
+    level: '상고심',
+    number: '2025다200',
+    value: '100000000',
+    counter: '반소',
+    counterNumber: '2025다201',
+    counterValue: '50000000',
+    counterFeeMode: '합산',
+    mainValueTarget: '신청인측',
+    cassationValues: {
+      main: { appellantSide: '원고', plaintiff: { partyIds: ['a1', 'a2'], amount: '60000000' }, defendant: { partyIds: [], amount: '' } },
+      counter: { appellantSide: '원고', plaintiff: { partyIds: ['b1', 'b2'], amount: '40000000' }, defendant: { partyIds: [], amount: '' } },
+    },
+    members: { a1: {}, a2: {}, b1: {}, b2: {} },
+    rules: [
+      { id: 'r3', left: ['a1', 'a2'], right: ['b1', 'b2'], mode: cassationBurdenMode, scope: '상고심 비용', claim: '본소와 반소', leftMethod: '균분', rightMethod: '균분' },
+    ],
+    costs: [
+      expense('deliv3', 'a1', '송달료', '20000', { claim: '공통', shared: true, ids: ['a1', 'a2'], method: '균분' }),
+      expense('deliv4', 'b1', '송달료', '10000', { claim: '공통', shared: true, ids: ['b1', 'b2'], method: '균분' }),
+    ],
+  };
+  const f = {
+    applicationCaseNumber: '2026카확77777',
+    parties,
+    stages: [stage1, stage3],
+    applicationCosts: [expense('app', 'a1', '인지대', '900')],
+  };
+  const calc = calculateLitigationCosts(parties, f.stages, f.applicationCosts);
+  assert.deepEqual(calc.errors, []);
+
+  for (const type of [View, Statement]) {
+    const markup = renderMarkup(type, f, { calculation: calc });
+    const plain = text(markup);
+    assert.match(markup, /aria-label="소송목적의 값"/);
+    assert(plain.includes('60,000,000') && plain.includes('30,000,000'));
+    assert(plain.includes('1993마410'));
+    assert(plain.includes('2013마1581'));
+    assert(plain.includes('2021라21026'));
+    assert(plain.includes('소송비용확정신청비용은 본안 주문에서'));
+  }
+});

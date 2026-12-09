@@ -132,3 +132,78 @@ test('중복 주문 및 본소·반소의 다른 부담비율은 자동 추정�
   assert.deepEqual(result.errors, []);
   assert.deepEqual(amounts(result), amounts(reviewAutomaticApplicationCosts([cost()], parties, fixture())));
 });
+
+test('항소심에 소송총비용 주문이 있고 상고심이 각자 부담(상고심 비용)이면 소송총비용 주문을 자동 적용한다', () => {
+  const { createElement } = require('react');
+  const { renderToStaticMarkup } = require('react-dom/server');
+  const { ApplicationBurdenSection } = load('src/app/litigation-costs/ApplicationBurdenSection.tsx');
+  const twoParties = parties.filter(p => p.id === 'a' || p.id === 'b');
+  const stages = [
+    stage('first', '1심', twoParties, [rule('r1', ['b'], { left: ['a'], mode: '2측 전부 부담', scope: '1심 비용' })]),
+    stage('appeal', '항소심', twoParties, [rule('r2', ['b'], { left: ['a'], mode: '비율로 분담', n: '2', d: '5', scope: '소송총비용' })]),
+    stage('cassation', '상고심', twoParties, [rule('r3', ['b'], { left: ['a'], mode: '각자 부담', scope: '상고심 비용' })]),
+  ];
+  const result = reviewAutomaticApplicationCosts([cost('1000')], twoParties, stages);
+  assert.deepEqual(result.errors, []);
+  assert.deepEqual(amounts(result), [['a', 'b', '600원']]);
+  assert.match(result.lines[0].basis, /항소심 주문 1 · 소송총비용 · 판결 주문 자동 적용 · 피신청인 60%/);
+
+  const markup = renderToStaticMarkup(createElement(ApplicationBurdenSection, {
+    costs: [cost('1000')],
+    stages,
+    parties: twoParties,
+    label: p => p.name,
+    onUpdateBasis() {},
+  })).replace(/<[^>]*>/g, '');
+  assert.match(markup, /항소심 주문 1 · 소송총비용 · 판결 주문 자동 적용 · 피신청인 60%/);
+  assert.match(markup, /600원/);
+});
+
+test('항소심에 소송총비용 주문이 있고 상고심이 각자의 상고로 인한 비용 부담이어도 소송총비용 주문을 자동 적용한다', () => {
+  const { cassationBurdenMode } = load('src/app/litigation-costs/appealValues.ts');
+  const twoParties = parties.filter(p => p.id === 'a' || p.id === 'b');
+  const stages = [
+    stage('first', '1심', twoParties, [rule('r1', ['b'], { left: ['a'], mode: '2측 전부 부담', scope: '1심 비용' })]),
+    stage('appeal', '항소심', twoParties, [rule('r2', ['b'], { left: ['a'], mode: '비율로 분담', n: '1', d: '4', scope: '소송총비용' })]),
+    {
+      ...stage('cassation', '상고심', twoParties, [rule('r3', ['b'], { left: ['a'], mode: cassationBurdenMode, scope: '상고심 비용' })]),
+      mainValueTarget: '신청인측',
+      cassationValues: {
+        main: {
+          appellantSide: '양측',
+          plaintiff: { partyIds: ['a'], amount: '30000000' },
+          defendant: { partyIds: ['b'], amount: '20000000' },
+        },
+      },
+    },
+  ];
+  const result = reviewAutomaticApplicationCosts([cost('1000')], twoParties, stages);
+  assert.deepEqual(result.errors, []);
+  assert.equal(result.unallocatedRelations?.size ?? 0, 0);
+  assert.deepEqual(amounts(result), [['a', 'b', '750원']]);
+  assert.match(result.lines[0].basis, /항소심 주문 1 · 소송총비용 · 판결 주문 자동 적용 · 피신청인 75%/);
+});
+
+test('부분 상고에서 당사자별로 상고심 소송총비용·항소심 소송총비용·1심 주문을 각각 우선 적용한다', () => {
+  const stages = [
+    ...fixture('소송총비용'),
+    stage('cassation', '상고심', parties.filter(p => p.id === 'a' || p.id === 'a2' || p.id === 'c' || p.id === 'd'), [
+      rule('r3-c', ['c'], { mode: '각자 부담', scope: '상고심 비용' }),
+      rule('r3-d', ['d'], { mode: '비율로 분담', n: '1', d: '2', scope: '소송총비용' }),
+    ]),
+  ];
+  const result = reviewAutomaticApplicationCosts([cost('1200')], parties, stages);
+  assert.deepEqual(result.errors, []);
+  assert.deepEqual(amounts(result), [
+    ['a', 'b', '200원'],
+    ['a', 'c', '120원'],
+    ['a', 'd', '100원'],
+    ['a2', 'b', '200원'],
+    ['a2', 'c', '120원'],
+    ['a2', 'd', '100원'],
+  ]);
+  const aLines = Object.fromEntries(result.lines.filter(l => l.owner === 'a').map(l => [l.debtor, l.basis]));
+  assert.match(aLines.b, /1심 주문 1/);
+  assert.match(aLines.c, /항소심 주문 1 · 소송총비용/);
+  assert.match(aLines.d, /상고심 주문 2 · 소송총비용/);
+});

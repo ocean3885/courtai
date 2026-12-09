@@ -1,0 +1,295 @@
+import { isApplicantSideParty, type Cost, type Party, type Stage } from './caseInput';
+import { ordinaryFeeFormula } from './ordinaryFee';
+import { isReviewBurdenMode, reviewScopeValues } from './appealValues';
+import { isNewAppealCounter } from './appealCounter';
+import { stageMemberValue, type ReviewedExpense } from './costReview';
+import type { LitigationCalculation } from './litigationCalculation';
+import type { buildSettlementReport } from './settlementReport';
+
+const won = (amount: bigint) => `${amount.toLocaleString('ko-KR')}원`;
+const num = (amount: bigint) => amount.toLocaleString('ko-KR');
+
+export function isApplicantExpense(expense: ReviewedExpense, parties: Party[]): boolean {
+  return expense.owners.some(id => parties.some(p => p.id === id && isApplicantSideParty(p)));
+}
+
+export function hasRespondentColumn(calculation: LitigationCalculation, parties: Party[]): boolean {
+  return calculation.main.expenses.some(expense =>
+    !isApplicantExpense(expense, parties) &&
+    (expense.recognized > 0n || expense.paid > 0n || Boolean(expense.cost.evidence?.trim())),
+  );
+}
+
+export function expenseItemLabel(expense: ReviewedExpense): string {
+  return expense.displayName || expense.cost.title || expense.cost.kind;
+}
+
+export type MergedExpenseRow = {
+  key: string;
+  label: string;
+  applicant?: ReviewedExpense;
+  respondent?: ReviewedExpense;
+};
+
+export function buildStageExpenseRows(
+  expenses: ReviewedExpense[],
+  parties: Party[],
+  twoColumns: boolean,
+): MergedExpenseRow[] {
+  const rows: MergedExpenseRow[] = [];
+  for (const expense of expenses) {
+    const isApp = isApplicantExpense(expense, parties);
+    if (!twoColumns && !isApp && expense.paid === 0n && expense.recognized === 0n &&
+      !expense.cost.title?.trim() && !expense.cost.evidence?.trim()) {
+      continue;
+    }
+    const label = expenseItemLabel(expense);
+    if (twoColumns) {
+      const target = rows.find(row => row.label === label && (isApp ? !row.applicant : !row.respondent));
+      if (target) {
+        if (isApp) target.applicant = expense;
+        else target.respondent = expense;
+        continue;
+      }
+    }
+    rows.push({
+      key: expense.cost.id,
+      label,
+      ...(isApp ? { applicant: expense } : { respondent: expense }),
+    });
+  }
+  return rows;
+}
+
+function deliveryBreakdown(cost: Cost): string {
+  const detail = cost.deliveryDetail;
+  if (!detail) return '';
+  return ([['기발생', detail.incurred], ['결정정본', detail.decision], ['모바일단문메시지', detail.mobile]] as const)
+    .filter(([, value]) => value && /^\d+$/.test(value) && BigInt(value) > 0n)
+    .map(([title, value]) => `${title} ${num(BigInt(value!))}`)
+    .join(' + ');
+}
+
+export function formatCourtExpenseRemark(
+  expense: ReviewedExpense,
+  options: { sideTag?: string; ownerNames?: string; isApplication?: boolean } = {},
+): string {
+  const { cost, feeBasis, feeLimit, net, recognized, refund } = expense;
+  const parts: string[] = [];
+  if (cost.kind === '변호사보수') {
+    if (feeBasis !== null && feeLimit !== null) {
+      const ruleText = `변호사보수의 소송비용산입에 관한 규칙 제3조에 의거 산정하면 ${ordinaryFeeFormula(feeBasis)}=${won(feeLimit)}`;
+      if (recognized !== net && recognized !== feeLimit) {
+        parts.push(`${ruleText}이나, 실제 지급액 ${won(net)} 중 검토 인정액 ${won(recognized)}을 소송비용으로 산입함`);
+      } else if (recognized < feeLimit) {
+        parts.push(`${ruleText}이나, 실제 지급한 변호사보수를 소송비용으로 산입함`);
+      } else if (net > feeLimit) {
+        parts.push(`${ruleText} (실제 지급액 ${won(net)})`);
+      } else {
+        parts.push(ruleText);
+      }
+    } else {
+      parts.push(`증빙 검토 인정액 ${won(recognized)} 산입`);
+    }
+  } else if (cost.kind === '송달료') {
+    const breakdown = deliveryBreakdown(cost);
+    if (breakdown) {
+      parts.push(options.isApplication ? `${breakdown}(잔액은 확정 후 등록된 환급계좌로 자동 환급됨)` : breakdown);
+    } else if (refund > 0n) {
+      parts.push(`실제 지출비용 산입(환급액 ${num(refund)} 제외)`);
+    } else if (recognized !== net) {
+      parts.push(`실제 지출액 ${won(net)} 중 검토 인정액 ${won(recognized)} 산입`);
+    } else if (net > 0n) {
+      parts.push('실제 지출비용 산입');
+    }
+  } else {
+    if (refund > 0n) parts.push(`환급액 ${num(refund)} 제외`);
+    if (recognized !== net) parts.push(`실제 지출액 ${won(net)} 중 검토 인정액 ${won(recognized)} 산입`);
+  }
+
+  if (cost.evidence?.trim()) parts.push(cost.evidence.trim());
+
+  const prefix = options.sideTag
+    ? `[${options.sideTag}${options.ownerNames ? `: ${options.ownerNames}` : ''}] `
+    : options.ownerNames
+      ? `[${options.ownerNames}] `
+      : '';
+  return prefix + parts.join(' · ');
+}
+
+export function formatSubtotalRemarks(calculation: LitigationCalculation, twoColumns: boolean) {
+  const activeStages = calculation.stageResults.filter(result => result.expenses.length > 0);
+  const sideStages = (side: 'applicant' | 'respondent') => activeStages
+    .filter(result => result.totals[side] > 0n)
+    .map(result => `${result.level} ${num(result.totals[side])}`);
+
+  const appParts = sideStages('applicant');
+  const respParts = sideStages('respondent');
+  const mainSubtotalLines: string[] = [];
+  if (appParts.length) mainSubtotalLines.push(twoColumns ? `[신청인] ${appParts.join(' ＋ ')}` : appParts.join(' ＋ '));
+  else if (calculation.mainTotals.applicant === 0n && activeStages.length && !twoColumns) {
+    mainSubtotalLines.push(`${activeStages[0].level} 0`);
+  }
+  if (twoColumns && respParts.length) mainSubtotalLines.push(`[피신청인] ${respParts.join(' ＋ ')}`);
+
+  const grandTotalLines: string[] = [];
+  const appHasAny = calculation.mainTotals.applicant > 0n || calculation.applicationTotal > 0n || calculation.application.expenses.length > 0;
+  if (appHasAny || !twoColumns) {
+    const appText = calculation.application.expenses.length > 0 || calculation.applicationTotal > 0n
+      ? `본안비용 ${num(calculation.mainTotals.applicant)} ＋ 신청비용 ${num(calculation.applicationTotal)}`
+      : `본안비용 ${num(calculation.mainTotals.applicant)}`;
+    grandTotalLines.push(twoColumns ? `[신청인] ${appText}` : appText);
+  }
+  if (twoColumns && calculation.mainTotals.respondent > 0n) {
+    grandTotalLines.push(`[피신청인] 본안비용 ${num(calculation.mainTotals.respondent)}`);
+  }
+  return { mainSubtotalLines, grandTotalLines };
+}
+
+export type ValueSummaryTable =
+  | {
+      mode: 'parties';
+      columns: { key: string; stageLabel: string; claimLabel: string }[];
+      rows: { partyId: string; partyName: string; roleLabel: string; cells: (bigint | null)[] }[];
+      stageTotals: (bigint | null)[];
+      allocationTotals: (bigint | null)[];
+      showAllocationTotal: boolean;
+    }
+  | {
+      mode: 'stages';
+      columns: { key: string; label: string }[];
+      rows: { label: string; cells: (bigint | null)[] }[];
+    };
+
+export function buildValueSummaryTable(
+  stages: Stage[],
+  stageResults: LitigationCalculation['stageResults'],
+  parties: Party[],
+  label: (p: Party) => string,
+): ValueSummaryTable | null {
+  if (!stages.length) return null;
+  const hasMultipleStages = stages.length > 1;
+  const hasCounter = stages.some(s => Boolean(s.counter));
+  const hasScopeValues = stages.some(s => Boolean(reviewScopeValues(s)));
+  const hasExpansions = stages.some(s => Boolean(s.claimExpansions?.length));
+  const hasIndividual = stages.some(s =>
+    s.useIndividualValues === true ||
+    s.useCounterIndividualValues === true ||
+    Boolean(s.mainValues?.length) ||
+    Boolean(s.counterValues?.length) ||
+    Object.values(s.members).some(m => Boolean(m.value || m.counterValue)),
+  );
+  if (!hasMultipleStages && !hasCounter && !hasScopeValues && !hasExpansions && !hasIndividual) return null;
+
+  if (hasIndividual) {
+    const columns = stageResults.flatMap(({ stage, level }) => stage.counter
+      ? [
+          { key: `${stage.id}:main`, stageId: stage.id, stageLabel: level, claimLabel: '본소' as const, counter: false },
+          { key: `${stage.id}:counter`, stageId: stage.id, stageLabel: level, claimLabel: isNewAppealCounter(stage) ? '신규 반소' : '반소', counter: true },
+        ]
+      : [{ key: `${stage.id}:main`, stageId: stage.id, stageLabel: level, claimLabel: '소가', counter: false }]);
+
+    const activeParties = parties.filter(party => stages.some(s => Boolean(s.members[party.id])));
+    const rows = activeParties.map(party => ({
+      partyId: party.id,
+      partyName: label(party),
+      roleLabel: party.group,
+      cells: columns.map(col => {
+        const stage = stages.find(s => s.id === col.stageId)!;
+        if (!stage.members[party.id]) return null;
+        return stageMemberValue(stage, party.id, col.counter);
+      }),
+    }));
+
+    const stageTotals = columns.map(col => {
+      const sr = stageResults.find(r => r.stage.id === col.stageId)!;
+      return col.counter ? sr.counterValue : sr.mainValue;
+    });
+    const allocationTotals = columns.map((_, colIdx) => {
+      const vals = rows.map(r => r.cells[colIdx]).filter((v): v is bigint => v !== null);
+      return vals.length ? vals.reduce((sum, v) => sum + v, 0n) : null;
+    });
+    const showAllocationTotal = allocationTotals.some((val, i) => val !== null && val !== stageTotals[i]);
+    return { mode: 'parties', columns, rows, stageTotals, allocationTotals, showAllocationTotal };
+  }
+
+  const columns: { key: string; label: string; main: bigint | null; counter: bigint | null; total: bigint | null }[] = [];
+  for (const sr of stageResults) {
+    const scope = reviewScopeValues(sr.stage);
+    const parseOpt = (v: string | undefined) => v && /^\d{1,16}$/.test(v) ? BigInt(v) : null;
+    if (scope) {
+      const pMain = scope.main.plaintiff.partyIds.length ? parseOpt(scope.main.plaintiff.amount) : 0n;
+      const dMain = scope.main.defendant.partyIds.length ? parseOpt(scope.main.defendant.amount) : 0n;
+      const pCounter = scope.counter ? (scope.counter.plaintiff.partyIds.length ? parseOpt(scope.counter.plaintiff.amount) : 0n) : null;
+      const dCounter = scope.counter ? (scope.counter.defendant.partyIds.length ? parseOpt(scope.counter.defendant.amount) : 0n) : null;
+      if ((pMain ?? 0n) > 0n || (pCounter ?? 0n) > 0n) {
+        const m = pMain ?? 0n, c = pCounter ?? 0n;
+        columns.push({ key: `${sr.stage.id}:p`, label: `${sr.level} 원고 불복`, main: m, counter: sr.stage.counter ? c : null, total: m + c });
+      }
+      if ((dMain ?? 0n) > 0n || (dCounter ?? 0n) > 0n) {
+        const m = dMain ?? 0n, c = dCounter ?? 0n;
+        columns.push({ key: `${sr.stage.id}:d`, label: `${sr.level} 피고 불복`, main: m, counter: sr.stage.counter ? c : null, total: m + c });
+      }
+      if (isNewAppealCounter(sr.stage) && sr.counterValue !== null) {
+        columns.push({ key: `${sr.stage.id}:new-counter`, label: `${sr.level} 신규 반소`, main: null, counter: sr.counterValue, total: sr.counterValue });
+      }
+      continue;
+    }
+    columns.push({ key: sr.stage.id, label: sr.level, main: sr.mainValue, counter: sr.stage.counter ? sr.counterValue : null, total: sr.value });
+  }
+  const rows: { label: string; cells: (bigint | null)[] }[] = [
+    { label: '본소', cells: columns.map(c => c.main) },
+    ...(hasCounter ? [{ label: '반소', cells: columns.map(c => c.counter) }] : []),
+    { label: '합계(전체 소가)', cells: columns.map(c => c.total) },
+  ];
+  return { mode: 'stages', columns: columns.map(({ key, label: colLabel }) => ({ key, label: colLabel })), rows };
+}
+
+export function subjectParticle(name: string): string {
+  const cleaned = name.replace(/\([^)]*\)\s*$/, '').trim() || name.trim();
+  if (!cleaned) return '이(가)';
+  const last = cleaned.charCodeAt(cleaned.length - 1);
+  if (last >= 0xac00 && last <= 0xd7a3) {
+    return (last - 0xac00) % 28 !== 0 ? '이' : '가';
+  }
+  return '이(가)';
+}
+
+export function settlementSectionTitle(
+  parties: Party[],
+  report: ReturnType<typeof buildSettlementReport>,
+  applicationUnallocated: boolean,
+): string {
+  const suffix = applicationUnallocated ? '소송비용 산출액' : '소송비용액';
+  const settled = report.flatMap(g => g.rows).filter(r => !r.missing);
+  const allForward = settled.length > 0 && settled.every(r => !r.negative);
+  if (!allForward) return `2. 당사자별 상환하여야 할 ${suffix}`;
+  const applicants = parties.filter(p => p.group === '신청인');
+  const respondents = parties.filter(p => p.group === '피신청인');
+  const respWord = respondents.length > 1 ? '피신청인들이' : '피신청인이';
+  const appWord = applicants.length > 1 ? '신청인들에게' : '신청인에게';
+  return `2. ${respWord} ${appWord} 상환하여야 할 ${suffix}`;
+}
+
+export function buildCourtFootnotes(stages: Stage[], parties: Party[], calculation: LitigationCalculation): string[] {
+  const notes: string[] = [];
+  const allExpenses = [...calculation.main.expenses, ...calculation.application.expenses];
+  if (allExpenses.some(e => e.cost.kind === '변호사보수')) {
+    notes.push('변호사보수액은 대법원규칙에 의하여 산정된 금액과 실제 지급한(또는 지급할) 금액 중 적은 금액을 소송비용으로 인정한다(민사소송법 제109조 제1항, 변호사보수의 소송비용 산입에 관한 규칙 제3조 제1항).');
+  }
+  if (stages.some(s => Boolean(s.counter))) {
+    notes.push('변호사보수 산정의 기준이 되는 소송목적의 값은 본소와 반소의 목적이 다른 경우에는 본소 소가와 반소 소가를 합산한 금액으로, 그 목적이 동일한 경우에는 각 소송목적의 값 중 다액으로 한다(대법원 1993. 5. 15.자 1993마410 결정, 2022. 7. 18.자 2021마7326 결정 참조).');
+  }
+  const multiApplicant = parties.filter(p => p.group === '신청인').length > 1;
+  const multiRespondent = parties.filter(p => p.group === '피신청인').length > 1;
+  if (multiApplicant || multiRespondent) {
+    notes.push('원고 또는 피고가 수인인 경우 소송목적의 값에 따라 정하여지는 부분(변호사보수·인지대 등)은 소송목적의 값의 비율에 따라 안분하고, 소송목적의 값과 관계없이 일정하게 정해지는 부분(송달료·감정료 등)은 당사자 수에 따라 균등하게 배분한다(대법원 1991. 8. 22.자 1991마420 결정, 2014. 2. 3.자 2013마1581 결정, 2001. 10. 16.자 2001마1774 결정 참조).');
+  }
+  if (stages.some(s => s.rules.some(r => isReviewBurdenMode(r.mode)))) {
+    notes.push('항소·상고비용 중 각 당사자의 항소·상고로 인한 부분으로 구분된 경우 인지대는 각자가 부담하고, 변호사보수는 각 항소·상고 소가의 비율에 따라 안분하며, 송달료는 양측에 균분한다(서울고등법원 2022. 3. 30.자 2021라21026 결정 참조).');
+  }
+  if (calculation.application.expenses.length > 0) {
+    notes.push('소송비용확정신청비용은 본안 주문에서 산정할 수 있는 부담률 또는 별도로 입력한 부담률을 적용한다.');
+  }
+  return notes;
+}

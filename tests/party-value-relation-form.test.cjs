@@ -250,7 +250,7 @@ test('②에서 신청비용 전체에 공통 기준을 적용하고 새 비용�
   assert.equal(field('소송비용확정신청비용 부담 기준'), undefined);
   assert.match(text(section()), /공통 판결 주문 설정됨/);
   clickText(f.render(), '③ 계산 결과');
-  assert.match(text(f.render()), /확정신청비용 적용 근거.*1심 주문 1.*판결 주문 지정.*60%/);
+  assert.match(text(f.render()), /소송비용확정신청비용 적용 근거.*1심 주문 1.*판결 주문 지정.*60%/);
 
   clickText(f.render(), '① 사건·비용 입력');
   clickText(f.render(), '+ 서기료');

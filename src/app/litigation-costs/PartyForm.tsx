@@ -1595,7 +1595,7 @@ export default function PartyForm() {
               <table className="w-full text-left text-sm">
                 <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
                   <tr>
-                    <th className="p-2">확정신청 당사자</th>
+                    <th className="p-2">소송비용확정신청 당사자</th>
                     {stages.map((s, i) => (
                       <th className="p-2" key={s.id}>
                         {stageLevel(s, i)}

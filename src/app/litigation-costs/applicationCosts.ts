@@ -7,7 +7,7 @@ import { isReviewBurdenMode } from './appealValues';
 import { relationKey } from './relationIndex';
 import { appealCounterFilingIds, isNewAppealCounter } from './appealCounter';
 
-export const unallocatedApplicationNotice = '확정신청비용은 지출 내역에 표시됩니다. 항소·상고로 인한 부분을 각자 부담하는 주문에서 단일 부담률을 산정할 수 없는 신청비용은 상환액에 반영하지 않았습니다.';
+export const unallocatedApplicationNotice = '소송비용확정신청비용은 지출 내역에 표시됩니다. 항소·상고로 인한 부분을 각자 부담하는 주문에서 단일 부담률을 산정할 수 없는 신청비용은 상환액에 반영하지 않았습니다.';
 
 const natural = (value: string | undefined, label: string) => {
   if (!value || !/^\d{1,16}$/.test(value)) throw Error(label + '을 확인하세요.');
@@ -68,13 +68,18 @@ function matchesApplicationOrder(stage: Stage, rule: Rule, owner: string, debtor
 }
 
 function findAutomaticApplicationOrders(stages: Stage[], owner: string, debtor: string) {
-  // Application expenses are separate from merits costs. The current default
-  // uses the highest stage covering this pair, even for an appeal-cost-only order.
+  // Application expenses are separate from merits costs. Prefer the highest
+  // total-cost order covering this pair (e.g. appellate 소송총비용 over a
+  // cassation-only 각자 부담 order); otherwise use the highest stage order.
+  let fallback: { stage: Stage; index: number; rules: Rule[] } | undefined;
   for (let index = stages.length - 1; index >= 0; index--) {
     const stage = stages[index];
     const rules = stage.rules.filter(rule => matchesApplicationOrder(stage, rule, owner, debtor));
-    if (rules.length) return { stage, index, rules };
+    if (!rules.length) continue;
+    if (rules.some(rule => rule.scope === '소송총비용')) return { stage, index, rules };
+    fallback ??= { stage, index, rules };
   }
+  return fallback;
 }
 
 type ApplicationOrderSelection = NonNullable<ReturnType<typeof findAutomaticApplicationOrders>>;

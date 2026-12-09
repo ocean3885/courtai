@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import { Fragment, useState } from 'react';
 import {
   type Cost,
   type Party,
@@ -9,10 +9,21 @@ import {
 } from './caseInput';
 import { reviewScopeValues } from './appealValues';
 import { isNewAppealCounter } from './appealCounter';
-import { money } from './costReview';
-import { isApplicantSideParty } from './caseInput';
-import { calculateLitigationCosts, describeOrder, expenseRemark, type LitigationCalculation } from './litigationCalculation';
+import { money, type Amount, type ReviewedExpense } from './costReview';
+import { calculateLitigationCosts, describeOrder, type LitigationCalculation } from './litigationCalculation';
 import { unallocatedApplicationNotice } from './applicationCosts';
+import { buildSettlementReport } from './settlementReport';
+import {
+  buildCourtFootnotes,
+  buildStageExpenseRows,
+  buildValueSummaryTable,
+  formatCourtExpenseRemark,
+  formatSubtotalRemarks,
+  hasRespondentColumn,
+  settlementSectionTitle,
+  subjectParticle,
+  type ValueSummaryTable,
+} from './statementPresentation';
 
 type Props = {
   parties: Party[];
@@ -29,6 +40,86 @@ function formatWon(n: bigint | number): string {
 }
 const formatAppealWon = (value: string, selected: boolean): string =>
   !selected ? '0원' : /^\d{1,16}$/.test(value) ? `${formatWon(BigInt(value))}원` : '미입력';
+
+function readableWon(amount: Amount): string {
+  if (amount.d === BigInt(1)) return money(amount);
+  const wholeWon = amount.n / amount.d;
+  if (wholeWon === BigInt(0)) return amount.n < BigInt(0) ? '음수 · 1원 미만' : '1원 미만';
+  return `약 ${wholeWon.toLocaleString('ko-KR')}원`;
+}
+
+function PrintableValueTable({ table }: { table: ValueSummaryTable }) {
+  const cell = 'border border-black px-2 py-1';
+  if (table.mode === 'parties') {
+    return <div className="mt-3">
+      <div className="mb-1 text-xs font-semibold">1) 소송목적의 값</div>
+      <table className="w-full border-collapse border border-black text-xs" aria-label="소송목적의 값">
+        <thead>
+          <tr className="bg-slate-50">
+            <th className={cell + ' text-left'}>당사자</th>
+            {table.columns.map(col => (
+              <th key={col.key} className={cell + ' text-right'}>{col.stageLabel} {col.claimLabel}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {table.rows.map(row => (
+            <tr key={row.partyId}>
+              <td className={cell}>{row.roleLabel} {row.partyName}</td>
+              {row.cells.map((val, i) => (
+                <td key={table.columns[i].key} className={cell + ' text-right tabular-nums'}>
+                  {val === null ? '-' : formatWon(val)}
+                </td>
+              ))}
+            </tr>
+          ))}
+          <tr className="bg-slate-50 font-bold">
+            <td className={cell}>합계(소가)</td>
+            {table.stageTotals.map((val, i) => (
+              <td key={table.columns[i].key} className={cell + ' text-right tabular-nums'}>
+                {val === null ? '확인 필요' : formatWon(val)}
+              </td>
+            ))}
+          </tr>
+          {table.showAllocationTotal && (
+            <tr className="bg-slate-50 font-bold">
+              <td className={cell}>합계(안분소가)</td>
+              {table.allocationTotals.map((val, i) => (
+                <td key={table.columns[i].key} className={cell + ' text-right tabular-nums'}>
+                  {val === null ? '-' : formatWon(val)}
+                </td>
+              ))}
+            </tr>
+          )}
+        </tbody>
+      </table>
+    </div>;
+  }
+
+  return <div className="mt-3">
+    <div className="mb-1 text-xs font-semibold">1) 소송목적의 값</div>
+    <table className="w-full border-collapse border border-black text-xs" aria-label="소송목적의 값">
+      <thead>
+        <tr className="bg-slate-50">
+          <th className={cell + ' text-left'}>구분</th>
+          {table.columns.map(col => <th key={col.key} className={cell + ' text-right'}>{col.label}</th>)}
+        </tr>
+      </thead>
+      <tbody>
+        {table.rows.map(row => (
+          <tr key={row.label} className={row.label.startsWith('합계') ? 'bg-slate-50 font-bold' : ''}>
+            <td className={cell}>{row.label}</td>
+            {row.cells.map((val, i) => (
+              <td key={table.columns[i].key} className={cell + ' text-right tabular-nums'}>
+                {val === null ? '-' : formatWon(val)}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>;
+}
 
 export function CostStatementModal({
   parties,
@@ -48,7 +139,8 @@ export function CostStatementModal({
     <p role="alert">{calculation.errors.join(' ')}</p>
     <button type="button" onClick={onClose}>닫기</button>
   </div>;
-  const { main, application, settlements, stageResults } = calculation;
+
+  const { application, settlements, stageResults } = calculation;
   const applicants = parties.filter(p => p.group === '신청인');
   const respondents = parties.filter(p => p.group === '피신청인');
   const others = parties.filter(p => p.group === '신청외');
@@ -59,15 +151,61 @@ export function CostStatementModal({
     const entries = applicationBasisByCost.get(line.costId);
     if (entries) entries.push(entry); else applicationBasisByCost.set(line.costId, [entry]);
   }
+
   const invalid = calculation.errors.length > 0;
   const printBlocked = invalid || !settlements.length || settlements.some(row => row.missing);
+  const applicationUnallocated = Boolean(application.unallocatedRelations?.size);
+  const twoColumns = hasRespondentColumn(calculation, parties);
+  const stageRows = stageResults
+    .map(result => ({ ...result, rows: buildStageExpenseRows(result.expenses, parties, twoColumns) }))
+    .filter(result => result.rows.length > 0);
+  const { mainSubtotalLines, grandTotalLines } = formatSubtotalRemarks(calculation, twoColumns);
+  const valueTable = buildValueSummaryTable(stages, stageResults, parties, label);
+  const report = buildSettlementReport(calculation);
+  const footnotes = buildCourtFootnotes(stages, parties, calculation);
+
+  const ownerNamesFor = (expense: ReviewedExpense) => {
+    const isApp = applicants.some(p => expense.owners.includes(p.id));
+    const sideCount = isApp ? applicants.length : respondents.length;
+    if (sideCount <= 1 && expense.owners.length <= 1) return undefined;
+    return expense.owners.map(name).join(', ');
+  };
+
+  const renderRemarks = (applicant?: ReviewedExpense, respondent?: ReviewedExpense, extraLines: string[] = [], isApplication = false) => {
+    const items: string[] = [];
+    if (applicant) {
+      const text = formatCourtExpenseRemark(applicant, {
+        sideTag: applicant && respondent ? '신청인' : undefined,
+        ownerNames: ownerNamesFor(applicant),
+        isApplication,
+      });
+      if (text) items.push(text);
+    }
+    if (respondent) {
+      const text = formatCourtExpenseRemark(respondent, {
+        sideTag: applicant && respondent ? '피신청인' : undefined,
+        ownerNames: ownerNamesFor(respondent),
+        isApplication,
+      });
+      if (text) items.push(text);
+    }
+    items.push(...extraLines);
+    return items.map((line, i) => <div key={i}>{line}</div>);
+  };
+
   const cell = 'border border-black p-1.5';
-  const totalRow = (title: string, applicant: bigint, respondent: bigint, remark = '') => (
-    <tr className="bg-slate-50 font-bold">
+  const totalRow = (title: string, applicant: bigint, respondent: bigint, remarkLines: string[] = [], key = title) => (
+    <tr key={key} className="bg-slate-50 font-bold">
       <td colSpan={2} className={cell}>{title}</td>
-      <td className={cell + ' text-right'}>{invalid ? '확인 필요' : formatWon(applicant)}</td>
-      <td className={cell + ' text-right'}>{invalid ? '확인 필요' : formatWon(respondent)}</td>
-      <td className={cell + ' text-xs font-normal'}>{remark}</td>
+      {twoColumns ? <>
+        <td className={cell + ' text-right tabular-nums'}>{invalid ? '확인 필요' : formatWon(applicant)}</td>
+        <td className={cell + ' text-right tabular-nums'}>{invalid ? '확인 필요' : formatWon(respondent)}</td>
+      </> : (
+        <td className={cell + ' text-right tabular-nums'}>{invalid ? '확인 필요' : formatWon(applicant)}</td>
+      )}
+      <td className={cell + ' text-xs font-normal'}>
+        {remarkLines.map((line, i) => <div key={i}>{line}</div>)}
+      </td>
     </tr>
   );
 
@@ -125,9 +263,6 @@ export function CostStatementModal({
           }
           #cost-statement-printable tr {
             break-inside: avoid;
-          }
-          .calculation-trace[open] {
-            break-before: page;
           }
           @page {
             size: A4;
@@ -283,87 +418,113 @@ export function CostStatementModal({
             </div>}
 
             <div className="mb-6">
-              <h2 className="font-bold text-sm">1. 총 소송비용 (인정액 · 부담률 적용 전)</h2>
-              <p className="mb-2 text-xs">단위: 원. 비용별 인정액의 합계이며, 배분·부담률·상계 적용 결과는 아래 관계별 정산액에 표시합니다.</p>
+              <div className="mb-1 flex items-baseline justify-between">
+                <h2 className="font-bold text-sm">1. 총 소송비용</h2>
+                <span className="text-xs">(단위 : 원, 원 미만 버림)</span>
+              </div>
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[480px] border-collapse border border-black text-xs" aria-label="인정 비용 총액">
-                <thead><tr className="bg-slate-50">
-                  {['심급', '비목', '신청인 측', '상대방 측', '산출 근거·귀속 당사자'].map(title => <th key={title} className={cell}>{title}</th>)}
-                </tr></thead>
-                <tbody>
-                  {stageResults.map(({ stage, level, expenses, totals }) => <React.Fragment key={stage.id}>
-                    {expenses.map(expense => {
-                      const applicantSide = expense.owners.some(id => parties.some(p => p.id === id && isApplicantSideParty(p)));
-                      return <tr key={expense.cost.id}>
-                        <td className={cell}>{level}</td>
-                        <td className={cell}>{expense.displayName || expense.cost.title || expense.cost.kind}</td>
-                        <td className={cell + ' text-right'}>{applicantSide ? formatWon(expense.recognized) : ''}</td>
-                        <td className={cell + ' text-right'}>{!applicantSide ? formatWon(expense.recognized) : ''}</td>
-                        <td className={cell}><div>{expense.owners.map(name).join(', ')}</div>{expenseRemark(expense)}</td>
-                      </tr>;
-                    })}
-                    {totalRow(level + ' 소계', totals.applicant, totals.respondent)}
-                  </React.Fragment>)}
-                  {totalRow('본안비용소계', calculation.mainTotals.applicant, calculation.mainTotals.respondent)}
-                  {application.expenses.map(expense => <tr key={expense.cost.id}>
-                    <td className={cell}>소송비용 확정신청</td>
-                    <td className={cell}>{expense.cost.title || expense.cost.kind}</td>
-                    <td className={cell + ' text-right'}>{formatWon(expense.recognized)}</td>
-                    <td className={cell}>-</td>
-                    <td className={cell}>
-                      <div>{expense.owners.map(name).join(', ')}</div>{expenseRemark(expense)}
-                      {applicationBasisByCost.get(expense.cost.id)?.map((basis, index) => <div key={index}>{basis}</div>)}
-                    </td>
-                  </tr>)}
-                  {totalRow('신청비용소계', calculation.applicationTotal, BigInt(0))}
-                  {totalRow('합계', calculation.totals.applicant, calculation.totals.respondent, '본안비용 ＋ 신청비용')}
-                </tbody>
-              </table>
+                  <thead>
+                    <tr className="bg-slate-50">
+                      <th rowSpan={twoColumns ? 2 : 1} className={cell}>심급</th>
+                      <th rowSpan={twoColumns ? 2 : 1} className={cell}>비목</th>
+                      {twoColumns ? (
+                        <th colSpan={2} className={cell}>비용액</th>
+                      ) : (
+                        <th className={cell}>비용액</th>
+                      )}
+                      <th rowSpan={twoColumns ? 2 : 1} className={cell}>비고</th>
+                    </tr>
+                    {twoColumns && (
+                      <tr className="bg-slate-50">
+                        <th className={cell}>신청인</th>
+                        <th className={cell}>피신청인</th>
+                      </tr>
+                    )}
+                  </thead>
+                  <tbody>
+                    {stageRows.map(({ stage, level, rows, totals }) => <Fragment key={stage.id}>
+                      {rows.map((row, index) => (
+                        <tr key={`${stage.id}:${row.key}:${index}`}>
+                          {index === 0 && <td rowSpan={rows.length} className={cell + ' text-center font-semibold'}>{level}</td>}
+                          <td className={cell}>{row.label}</td>
+                          {twoColumns ? <>
+                            <td className={cell + ' text-right tabular-nums'}>{row.applicant ? formatWon(row.applicant.recognized) : ''}</td>
+                            <td className={cell + ' text-right tabular-nums'}>{row.respondent ? formatWon(row.respondent.recognized) : ''}</td>
+                          </> : (
+                            <td className={cell + ' text-right tabular-nums'}>{formatWon((row.applicant ?? row.respondent)!.recognized)}</td>
+                          )}
+                          <td className={cell}>{renderRemarks(row.applicant, row.respondent)}</td>
+                        </tr>
+                      ))}
+                      {totalRow(`${level} 소계`, totals.applicant, totals.respondent, [], `${stage.id}:subtotal`)}
+                    </Fragment>)}
+                    {stageRows.length > 0 && totalRow('본안비용소계', calculation.mainTotals.applicant, calculation.mainTotals.respondent, mainSubtotalLines)}
+                    {application.expenses.map((expense, index) => (
+                      <tr key={`app:${expense.cost.id}:${index}`}>
+                        {index === 0 && (
+                          <td rowSpan={application.expenses.length} className={cell + ' text-center font-semibold'}>소송비용<br />확정신청</td>
+                        )}
+                        <td className={cell}>{expense.cost.title || expense.cost.kind}</td>
+                        <td className={cell + ' text-right tabular-nums'}>{formatWon(expense.recognized)}</td>
+                        {twoColumns && <td className={cell + ' text-right'}>-</td>}
+                        <td className={cell}>
+                          {renderRemarks(expense, undefined, applicationBasisByCost.get(expense.cost.id) || [], true)}
+                        </td>
+                      </tr>
+                    ))}
+                    {application.expenses.length > 0 && totalRow('신청비용소계', calculation.applicationTotal, BigInt(0))}
+                    {totalRow('합계', calculation.totals.applicant, calculation.totals.respondent, grandTotalLines)}
+                  </tbody>
+                </table>
               </div>
+              {valueTable && <PrintableValueTable table={valueTable} />}
             </div>
 
-            <div className="border border-black p-4 mb-8 bg-slate-50/60 space-y-4">
-              <h2 className="text-base font-bold text-black">2. 당사자별 {application.unallocatedRelations?.size ? '정산 산출액' : '최종 정산액'}</h2>
-              {!!application.unallocatedRelations?.size && <p className="text-xs">{unallocatedApplicationNotice}</p>}
-              {!settlements.length && <p>비용과 부담 주문의 입력을 확인하세요.</p>}
-              {settlements.map(row => <div key={row.a.id + ':' + row.b.id}>
-                <h3 className="text-sm font-bold">{label(row.a)} ↔ {label(row.b)}</h3>
-                {row.missing ? <p className="text-sm">최종 정산액 입력 확인 필요: {row.missing}</p> : <>
-                  <p className="text-sm">{label(row.payer)}이(가) {label(row.receiver)}에게 지급할 금액{row.applicationUnallocated && ' (미배분 신청비용 제외)'}</p>
-                  <p className="text-lg font-bold">금 {money(row.payable)}</p>
-                  <p className="text-xs">신청인 본안 회수액 {money(row.forward)} − 피신청인 본안 회수액 {money(row.reverse)} = 본안 정산액 {money(row.net)}</p>
-                  <p className="text-xs">본안 정산액 {money(row.net)} + {row.applicationUnallocated ? '산출된 확정신청비용' : '확정신청비용'} {money(row.applicationAmount)} = {money(row.combinedAmount)}</p>
-                  <p className="text-xs">{row.applicationUnallocated ? '현재 산출액에서' : '최종 지급액에서만'} 1원 미만 버림 · 절사액 {money(row.discarded)}</p>
-                </>}
-              </div>)}
+            <div className="mb-8 space-y-4 border border-black bg-slate-50/40 p-4">
+              <h2 className="text-base font-bold text-black">{settlementSectionTitle(parties, report, applicationUnallocated)}</h2>
+              {applicationUnallocated && <p className="text-xs">{unallocatedApplicationNotice}</p>}
+              {!settlements.length && <p className="text-sm">비용과 부담 주문의 입력을 확인하세요.</p>}
+              {report.map(({ rows, formula }, index) => {
+                const row = rows[0];
+                const marker = index < 14 ? '가나다라마바사아자차카타파하'[index] : String(index + 1);
+                const recipients = rows.map(item => label(item.receiver)).join(', ');
+                if (row.missing) {
+                  return <div key={row.a.id + ':' + row.b.id} className="space-y-1">
+                    <h3 className="text-sm font-bold">{label(row.a)} ↔ {label(row.b)}</h3>
+                    <p className="text-sm">최종 정산액 입력 확인 필요: {row.missing}</p>
+                  </div>;
+                }
+                const singlePair = report.length === 1 && rows.length === 1;
+                const payerName = label(row.payer);
+                const prefix = singlePair ? '' : `${marker}. `;
+                const statementText = row.payable.n === BigInt(0)
+                  ? `${prefix}${payerName}${subjectParticle(payerName)} ${recipients}에게 상환하여야 할 소송비용액 없음 (금 0원)`
+                  : singlePair
+                    ? `${payerName}${subjectParticle(payerName)} ${recipients}에게 상환하여야 할 소송비용액 금 ${money(row.payable)}`
+                    : `${prefix}${payerName}${subjectParticle(payerName)} ${recipients}에게 ${rows.length > 1 ? '각 ' : ''}상환하여야 할 소송비용액 금 ${money(row.payable)}`;
+                return <div key={row.a.id + ':' + row.b.id} className="space-y-1">
+                  <p className="text-sm font-bold text-black">
+                    {statementText}
+                    {row.applicationUnallocated && <span className="font-normal"> (미배분 신청비용 제외)</span>}
+                  </p>
+                  {formula && (
+                    <p className="break-words pl-4 text-xs tabular-nums text-slate-800" aria-label="상환액 산식">= {formula}</p>
+                  )}
+                  <p className="pl-4 text-xs text-slate-600">
+                    {row.applicationUnallocated ? '현재 산출액에서' : '최종 지급액에서만'} 1원 미만 버림
+                    {row.discarded.n > BigInt(0) && ` · 절사액 ${readableWon(row.discarded)}`}
+                  </p>
+                </div>;
+              })}
             </div>
 
-            <details className="calculation-trace mb-6 text-xs">
-              <summary className="cursor-pointer font-bold">3. 배분·절사 산출 근거 (펼쳐서 인쇄 가능)</summary>
-              <p className="my-2">{calculation.roundingDescription}</p>
-              {[...main.lines.map(line => ({ ...line, basis: line.stage + ' 발생 비용 · ' + line.order + ' 적용' })), ...application.lines].map((line, index) => (
-                <div key={index} className="mb-3 break-inside-avoid border-b border-slate-200 pb-2">
-                  <strong>{line.kind} · {line.basis} · {'reviewBurdenRuleId' in line
-                    ? `${name(line.debtor)} 부담 / ${name(line.owner)} 지출`
-                    : `${name(line.owner)} → ${name(line.debtor)}`}: {money(line.amount)}</strong>
-                  {!line.steps.length && <p>배분 및 부담률 1 · {money(line.amount)}</p>}
-                  {line.steps.map((step, i) => <p key={i}>
-                    {step.label}: {money(step.input)} × {String(step.factor.n)}/{String(step.factor.d)} = {money(step.amount)}
-                  </p>)}
-                  <p>중간 절사 없는 정밀값 {money(line.exactAmount)}</p>
-                </div>
-              ))}
-            </details>
-
-            {/* 5. 각주 (Footnotes) */}
-            <div className="border-t border-slate-300 pt-3 text-[11px] text-slate-600 leading-relaxed space-y-1">
-              <div>
-                1) 변호사보수액은 대법원규칙에 의하여 산정된 금액과 실제 지급한(또는 지급할) 금액 중 적은 금액을 소송비용으로 인정한다(민사소송법 제109조 제1항, 변호사보수의 소송비용 산입에 관한 규칙 제3조 제1항).
+            {/* 4. 각주 (Footnotes) */}
+            {footnotes.length > 0 && (
+              <div className="border-t border-slate-300 pt-3 text-[11px] text-slate-600 leading-relaxed space-y-1">
+                {footnotes.map((note, idx) => <div key={idx}>{idx + 1}) {note}</div>)}
               </div>
-              <div>
-                2) 확정신청비용은 본안 주문에서 산정할 수 있는 부담률 또는 별도로 입력한 부담률을 적용한다.
-              </div>
-            </div>
+            )}
           </div>
         </div>
       </div>

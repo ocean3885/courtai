@@ -70,7 +70,7 @@ test('입력 비용에 판결 비율을 적용한 뒤 양측 회수액을 자동
   assert.equal(row.payer.id, 'b');
   for (const type of [View, Statement]) {
     const text = render(type, f);
-    assert.match(text, type === View ? /상대방\s*→\s*신청인/ : /상대방이\(가\) 신청인에게 지급할/);
+    assert.match(text, type === View ? /상대방\s*→\s*신청인/ : /상대방이 신청인에게 상환하여야 할 소송비용액/);
     assert.match(text, /450원/);
     assert.doesNotMatch(text, /제출 상태|상계 방식|정산 대기/);
   }
@@ -80,11 +80,11 @@ test('명시적 0원은 정산 완료, 비용 미입력 및 빈 금액은 화면
   const zero = fixture('1000', '0');
   assert.equal(settle(zero)[0].missing, '');
   assert.equal(money(settle(zero)[0].payable), '500원');
-  for (const type of [View, Statement]) assert.match(render(type, zero), type === View ? /상대방\s*→\s*신청인/ : /지급할/);
+  for (const type of [View, Statement]) assert.match(render(type, zero), type === View ? /상대방\s*→\s*신청인/ : /상환하여야 할 소송비용액/);
   for (const f of [fixture('1000', null), fixture(null, '200'), fixture('1000', '')]) {
     assert(settle(f).every(r => r.missing));
     for (const type of [View, Statement]) {
-      assert.doesNotMatch(render(type, f), /에게 지급할/);
+      assert.doesNotMatch(render(type, f), /에게 (지급할|상환하여야 할 소송비용액 금)/);
       assert.match(render(type, f), /입력/);
     }
     assert.doesNotMatch(renderToStaticMarkup(React.createElement(View, f)), />계산 상세<\/summary>/);
@@ -99,7 +99,7 @@ test('음수 최종액은 신청인이 지급하는 양수 금액으로 표시�
   assert.equal(money(row.payable), '350원');
   for (const type of [View, Statement]) {
     const text = render(type, f);
-    assert.match(text, type === View ? /신청인\s*→\s*상대방/ : /신청인이\(가\) 상대방에게 지급할/);
+    assert.match(text, type === View ? /신청인\s*→\s*상대방/ : /신청인이 상대방에게 상환하여야 할 소송비용액/);
     assert.match(text, /350원/);
   }
   const detail = render(View, f);
@@ -124,7 +124,7 @@ test('신청비용 오류가 있으면 본안 계산이 되어도 최종 금액�
   const f = fixture();
   f.applicationCosts[0].paid = '';
   assert(settle(f)[0].missing);
-  for (const type of [View, Statement]) assert.doesNotMatch(render(type, f), /에게 지급할/);
+  for (const type of [View, Statement]) assert.doesNotMatch(render(type, f), /에게 (지급할|상환하여야 할 소송비용액 금)/);
 });
 
 test('여러 상대방의 0원과 미입력 여부 및 정산액을 각각 유지', () => {
@@ -156,7 +156,7 @@ test('상대방 전부 부담이면 상대방 지출 미입력 그대로 원문 
   for (const type of [View, Statement]) {
     const text = render(type, f);
     assert.match(text, /312,595원/);
-    assert.match(text, type === View ? /상대방\s*→\s*신청인/ : /에게 지급할/);
+    assert.match(text, type === View ? /상대방\s*→\s*신청인/ : /상환하여야 할 소송비용액 금 312,595원/);
     assert.doesNotMatch(text, /피신청인 지출 비용을 입력하세요/);
   }
   assert.match(render(Statement, f), /2026카확41053/);
@@ -263,7 +263,8 @@ test('신청인 2명·피신청인 3명의 상환액 보고서는 역방향·0�
     .filter(match => match[1].includes('계산 미완료'))
     .every(match => !match[1].includes('계산 상세')), '미완료 관계에 부분 계산값을 표시하지 않아야 함');
   assert(!markup.includes('당사자별 상환 및 상계 정산 내역'));
-  assert(markup.indexOf('최종 상환액 및 계산 내역') < markup.indexOf('인정 비용 총액'));
+  assert(markup.indexOf('사건 및 부담주문 요약') < markup.indexOf('인정 비용 총액'));
+  assert(markup.indexOf('인정 비용 총액') < markup.indexOf('최종 상환액 및 계산 내역'));
   assert(!/<details[^>]*\bopen\b/.test(markup), '계산 상세는 기본 접힘');
 });
 
@@ -293,7 +294,8 @@ test('결과 화면은 최종 상환액을 먼저 보여주고 인정 비용은 
   const markup = renderToStaticMarkup(React.createElement(View, f));
   const table = markup.match(/<table[^>]*aria-label="심급·비목별 인정 비용"[^>]*>(.*?)<\/table>/s)?.[1];
   assert(table, '인정 비용 표가 표시되어야 함');
-  assert(markup.indexOf('최종 상환액 및 계산 내역') < markup.indexOf('인정 비용 내역'));
+  assert(markup.indexOf('인정 비용 총액') < markup.indexOf('최종 상환액 및 계산 내역'));
+  assert(markup.indexOf('최종 상환액 및 계산 내역') < markup.indexOf('배분 및 적용 주문 상세 조정'));
   assert.match(table, /1,000원/);
   assert.match(table, /200원/);
   assert.match(table, /100원/);
