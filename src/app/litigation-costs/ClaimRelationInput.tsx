@@ -347,7 +347,7 @@ function ClaimMatrixTable({
 
       {orphanRows.length > 0 && (
         <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-950">
-          <span>참여 해제되거나 당사자 구도가 변경되어 현재 매트릭스에 없는 보관 청구 관계 {orphanRows.length}건이 있습니다.</span>
+          <span>참여 해제되거나 당사자 구도가 변경되어 현재 청구 관계별 소가표에 없는 보관 청구 관계 {orphanRows.length}건이 있습니다.</span>
           <button type="button" className={button} onClick={() => onChange(activeRows)}>정리하기</button>
         </div>
       )}

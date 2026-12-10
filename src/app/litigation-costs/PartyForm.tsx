@@ -1676,7 +1676,7 @@ export default function PartyForm() {
         const changeMainPlaintiffSide = (requestedTarget: string, confirmed = false) => {
           const target = requestedTarget || (sLevel !== '1심' ? firstPlaintiffSide : undefined) || '';
           if ((s.claimRelations?.length || s.counterClaimRelations?.length) && target !== s.mainValueTarget) {
-            setNotice('원고 측을 변경하려면 입력한 청구 관계 매트릭스를 먼저 정리하세요.');
+            setNotice('원고 측을 변경하려면 입력한 청구 관계별 소가표를 먼저 정리하세요.');
             return;
           }
           if (s.mainValueTarget !== target && appealCounterFilingIds(s.appealCounterFiling).length) {
@@ -1999,7 +1999,7 @@ export default function PartyForm() {
                       ))}
                     </div>
                   </div>
-                  {applicantCosts.filter(c => c.kind !== '인지대').map((c) =>
+                  {[...applicantCosts.filter(c => c.kind !== '인지대')].reverse().map((c) =>
                     costEditor(
                       c,
                       (patch) =>
@@ -2041,7 +2041,7 @@ export default function PartyForm() {
                       ))}
                     </div>
                   </div>
-                  {opponentCosts.filter(c => c.kind !== '인지대').map((c) =>
+                  {[...opponentCosts.filter(c => c.kind !== '인지대')].reverse().map((c) =>
                     costEditor(
                       c,
                       (patch) =>
@@ -2063,25 +2063,28 @@ export default function PartyForm() {
       {/* 3. 소송비용액확정신청 */}
       <div className="space-y-3.5">
         <Section id="cost-application" title="소송비용액확정신청" open>
-          <p className="rounded-lg border border-blue-200 bg-blue-50/40 p-3 text-sm text-slate-700">소송비용액확정신청에 지출한 비용을 입력하세요.</p>
-          <div className="flex flex-wrap gap-1.5">
-            {['인지대', '송달료', '서기료', '서류 발급비', '기타 비용'].map(
-              (kind) => (
-                <button
-                  key={kind}
-                  className={button}
-                  onClick={() => {
-                    const cost = createApplicationCost(kind);
-                    setApplicationCosts(current => [...current, { ...cost, ...commonApplicationBasis(current) }]);
-                  }}
-                >
-                  + {kind}
-                </button>
-              )
-            )}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-slate-600">소송비용액확정신청에 지출한 비용을 입력하세요.</p>
+            <div className="flex flex-wrap gap-1.5">
+              {['인지대', '송달료', '서기료', '서류 발급비', '기타 비용'].map(
+                (kind) => (
+                  <button
+                    key={kind}
+                    type="button"
+                    className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                    onClick={() => {
+                      const cost = createApplicationCost(kind);
+                      setApplicationCosts(current => [...current, { ...cost, ...commonApplicationBasis(current) }]);
+                    }}
+                  >
+                    + {kind}
+                  </button>
+                )
+              )}
+            </div>
           </div>
-          <div className="space-y-3">
-          {applicationCosts.map((c) =>
+          <div className="grid gap-2.5 lg:grid-cols-2">
+          {[...applicationCosts].reverse().map((c) =>
             costEditor(
               c,
               (patch) =>

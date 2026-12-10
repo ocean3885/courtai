@@ -98,10 +98,9 @@ test('안분 기준 소가 미입력 시 본소·반소 인지대 모두 안내�
   const root = render();
   assert(text(root).includes('위 ‘본소 비용 안분 기준’에서 당사자별 소가를 입력하거나 배분 기준을 균분으로 변경하세요.'));
 
-  class FakeDetails {
+  class FakeSection {
     constructor(id) {
       this.id = id;
-      this.open = false;
       this.scrolled = 0;
     }
     scrollIntoView() {
@@ -109,30 +108,23 @@ test('안분 기준 소가 미입력 시 본소·반소 인지대 모두 안내�
     }
   }
   const elements = {
-    'allocation-appeal-본소': new FakeDetails('allocation-appeal-본소'),
-    'allocation-appeal-반소': new FakeDetails('allocation-appeal-반소'),
+    'allocation-appeal-본소': new FakeSection('allocation-appeal-본소'),
+    'allocation-appeal-반소': new FakeSection('allocation-appeal-반소'),
   };
   const hadDocument = Object.hasOwn(global, 'document');
   const prevDocument = global.document;
-  const hadDetails = Object.hasOwn(global, 'HTMLDetailsElement');
-  const prevDetails = global.HTMLDetailsElement;
   try {
-    global.HTMLDetailsElement = FakeDetails;
     global.document = { getElementById: id => elements[id] || null };
 
     clickText(render(), '본소 비용 안분 기준 설정');
-    assert.equal(elements['allocation-appeal-본소'].open, true);
     assert.equal(elements['allocation-appeal-본소'].scrolled, 1);
-    assert.equal(elements['allocation-appeal-반소'].open, false);
+    assert.equal(elements['allocation-appeal-반소'].scrolled, 0);
 
-    elements['allocation-appeal-본소'].open = false;
     clickText(render(), '반소 비용 안분 기준 설정');
-    assert.equal(elements['allocation-appeal-반소'].open, true);
     assert.equal(elements['allocation-appeal-반소'].scrolled, 1);
-    assert.equal(elements['allocation-appeal-본소'].open, false);
+    assert.equal(elements['allocation-appeal-본소'].scrolled, 1);
   } finally {
     if (hadDocument) global.document = prevDocument; else delete global.document;
-    if (hadDetails) global.HTMLDetailsElement = prevDetails; else delete global.HTMLDetailsElement;
   }
 });
 

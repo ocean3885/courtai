@@ -304,11 +304,12 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
 
   const editor = (
     <div key={c.id} id={showExpense ? expenseInputId(s?.id, c.id) : undefined} tabIndex={showExpense ? -1 : undefined}
-      className={`scroll-mt-40 ${s ? box : 'min-w-0 space-y-2 rounded-lg border border-slate-200 bg-white p-3 shadow-2xs'}`}>
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
+      className={`scroll-mt-40 ${s ? box : 'min-w-0 space-y-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 shadow-2xs'}`}>
+      <div className={`flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 ${s ? 'pb-2' : 'pb-1.5'}`}>
         <div className="flex flex-wrap items-center gap-2">
           <strong className="text-sm font-bold text-slate-900">{s && c.kind === '인지대' && !filingStamp && !(totalStamp && isNewAppealCounter(s))
             ? stampCostLabel(c, s, costClaim, costAppealPart) : c.kind}</strong>
+          {!s && hasDeliveryDetail && <span className="text-xs text-slate-500">합계 자동 계산</span>}
           {((!totalStamp && eligible.length === 1 && owners.length === 1) || (totalStamp && owners.length === 1)) && (
             <span className="rounded bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">
               비용 귀속자 · {(() => { const owner = parties.find(p => p.id === owners[0]); return owner ? label(owner) : '당사자 확인 필요'; })()}
@@ -326,9 +327,15 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
             </span>
           )}
         </div>
-        {showExpense && remove && <button className={button} onClick={remove}>
-          삭제
-        </button>}
+        {showExpense && remove && (
+          <button
+            type="button"
+            className={s ? button : 'rounded border border-slate-300 bg-white px-2 py-0.5 text-xs font-medium text-slate-600 hover:bg-slate-50'}
+            onClick={remove}
+          >
+            삭제
+          </button>
+        )}
       </div>
 
       {s && (filingStamp || totalStamp && isNewAppealCounter(s)) &&
@@ -420,7 +427,7 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
           )}
           {s?.counter && c.claim !== '본소' && c.claim !== '반소' && owners.length > 1 && normalizedMethod === '안분'
             ? <p className="mt-2 text-xs text-slate-600">{anyClaimRelations
-              ? '본소·반소 청구 관계별 매트릭스를 사용할 때 본소·반소 공통 비용을 안분하려면 비용 발생 범위(본소/반소)를 지정하거나 균분·직접 비율을 선택하세요.'
+              ? '본소·반소 청구 관계별 소가표를 사용할 때 본소·반소 공통 비용을 안분하려면 비용 발생 범위(본소/반소)를 지정하거나 균분·직접 비율을 선택하세요.'
               : '본소·반소로 비용을 나눈 뒤 각 청구의 당사자별 소가 비율로 안분합니다.'}</p>
             : s && !claimRelations && owners.length > 1 && normalizedMethod === '안분' && (
             <>
@@ -446,10 +453,9 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
       {showExpense && s && totalStamp && ownershipPanel}
 
       {/* 송달료 세부 구성 (기발생 + 결정정본 + 모바일단문) */}
-      {showExpense && <div className={hasDeliveryDetail ? 'grid items-end gap-2.5 sm:grid-cols-3' : undefined}>
+      {showExpense && <div className={hasDeliveryDetail ? 'grid items-end gap-2 sm:grid-cols-3' : undefined}>
       {hasDeliveryDetail && (
         <div className="contents">
-          <span className="col-span-full text-xs font-semibold text-blue-950">송달료 세부 금액 · 합계 자동 계산</span>
           <div className="contents">
             <Field
               numeric
@@ -506,9 +512,15 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
             ? 'contents'
             : c.kind === '변호사보수'
             ? 'grid gap-2.5'
-            : c.kind === '기타 비용'
-              ? 'grid gap-2.5 sm:grid-cols-3'
-              : 'grid gap-2.5 sm:grid-cols-2'
+            : !s
+              ? c.kind === '기타 비용'
+                ? 'grid gap-2 sm:grid-cols-3'
+                : allowsRefund
+                  ? 'grid gap-2 sm:grid-cols-2'
+                  : 'grid gap-2'
+              : c.kind === '기타 비용'
+                ? 'grid gap-2.5 sm:grid-cols-3'
+                : 'grid gap-2.5 sm:grid-cols-2'
         }
       >
         {c.kind === '기타 비용' && (
@@ -618,20 +630,6 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
         </details>
       ) : (
         <div className="space-y-3">{allocationControls}</div>
-      ))}
-      {showAllocation && !s && (showExpense ? (
-        <details open={Boolean(c.recognized) || undefined} className="space-y-2 rounded-md border border-blue-200 bg-blue-50/40 px-3 py-2">
-          <summary className="cursor-pointer text-sm font-medium text-slate-800">검토 인정액 조정 (선택)</summary>
-          <div className="space-y-1 pt-2">
-            <Field numeric label="검토 인정액 (원)" value={c.recognized || ''} change={recognized => update({ recognized })} />
-            <p className="text-xs text-slate-600">미입력 시 납부액에서 환급액을 뺀 금액을 사용합니다.</p>
-          </div>
-        </details>
-      ) : c.application?.useManualAllocation && (
-        <div className="space-y-1 rounded-md border border-blue-200 bg-blue-50/40 p-3">
-          <Field numeric label="검토 인정액 (원)" value={c.recognized || ''} change={recognized => update({ recognized })} />
-          <p className="text-xs text-slate-600">미입력 시 납부액에서 환급액을 뺀 금액을 사용합니다.</p>
-        </div>
       ))}
     </div>
   );

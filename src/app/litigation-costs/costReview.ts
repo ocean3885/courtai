@@ -306,7 +306,7 @@ function costOwnerWeights(cost: Cost, ids: string[], stage: Stage, parties: Part
       return party && allocationMemberValue(stage, party, claim) !== null;
     });
     if (!hasAll1D)
-      throw Error('본소·반소 청구 관계별 매트릭스를 사용할 때 본소·반소 공통 비용을 안분하려면 비용 발생 범위(본소/반소)를 지정하거나 균분·직접 비율을 선택하세요.');
+      throw Error('본소·반소 청구 관계별 소가표를 사용할 때 본소·반소 공통 비용을 안분하려면 비용 발생 범위(본소/반소)를 지정하거나 균분·직접 비율을 선택하세요.');
   }
   if (ids.length < 2 || cost.method !== '직접 비율')
     return normalizedWeights(allocationValues(ids, cost.method, stage, parties, claim));
@@ -817,7 +817,7 @@ export function reviewCosts(stages: Stage[], parties: Party[]) {
                 return party && allocationMemberValue(s, party, portion.claim) !== null;
               });
               if (!hasAll1D)
-                throw Error('본소·반소 청구 관계별 매트릭스를 사용할 때 본소·반소 공통 비용을 안분하려면 비용 발생 범위(본소/반소)를 지정하거나 균분·직접 비율을 선택하세요.');
+                throw Error('본소·반소 청구 관계별 소가표를 사용할 때 본소·반소 공통 비용을 안분하려면 비용 발생 범위(본소/반소)를 지정하거나 균분·직접 비율을 선택하세요.');
             }
             const values = allZero ? [] : related ?? allocationValues(counterpartIds, method || '', s, parties, portion.claim);
             const total = values.reduce((sum, n) => sum + n, zero);

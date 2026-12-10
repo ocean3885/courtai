@@ -12,7 +12,6 @@ export const allocationId = (stageId: string, claim: string) => `allocation-${st
 export function openStageAllocation(s: Stage, claim?: '본소' | '반소') {
   const targets = claim ? [claim] : ['본소', ...(s.counter ? ['반소'] : [])];
   const sections = targets.map(target => document.getElementById(allocationId(s.id, target)));
-  sections.forEach(section => { if (section instanceof HTMLDetailsElement) section.open = true; });
   sections[0]?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
 }
 
@@ -62,7 +61,7 @@ export function ClaimAllocationSection({ stage: s, level, claim, parties, label,
   const hasSavedMatrix = matrixRows.length > 0;
   const hasSaved = hasSavedIndividual || hasSavedMatrix;
 
-  if (level === '1심' && multiSidePeople.length === 0 && !hasSaved && !usesMatrix) return null;
+  if (multiSidePeople.length === 0 && !hasSaved && !usesMatrix) return null;
 
   const relevantCosts = s.costs.filter(c => !c.claim || c.claim === '공통' || c.claim === claim);
   const needed = multiSidePeople.length > 0 && relevantCosts.some(c =>
@@ -83,7 +82,7 @@ export function ClaimAllocationSection({ stage: s, level, claim, parties, label,
   const statusText = needsAttention
     ? '확인 필요'
     : usesMatrix
-      ? (hasSavedMatrix ? '매트릭스 설정됨' : '매트릭스 사용 중')
+      ? (hasSavedMatrix ? '청구 관계별 소가표 설정됨' : '청구 관계별 소가표 사용 중')
       : hasSavedIndividual
         ? (individualActive ? '설정됨' : '보관된 입력 있음 · 미적용')
         : individualActive
@@ -92,61 +91,82 @@ export function ClaimAllocationSection({ stage: s, level, claim, parties, label,
             ? '필요 시 설정'
             : '선택 사항';
 
+  const mode: 'equal' | 'individual' | 'relations' = usesMatrix ? 'relations' : individualActive ? 'individual' : 'equal';
+  const radioName = `allocation-mode-${s.id}-${claim}`;
   const individualKey = counter ? 'useCounterIndividualValues' : 'useIndividualValues';
   const matrixFlagKey = counter ? 'useCounterClaimRelations' : 'useClaimRelations';
   const matrixRowsKey = counter ? 'counterClaimRelations' : 'claimRelations';
 
   return (
-    <details
+    <section
       id={allocationId(s.id, claim)}
-      open={needsAttention || usesMatrix || (level === '1심' && individualActive) || undefined}
+      aria-label={`${claim} 비용 안분 기준`}
       className="scroll-mt-24 rounded-lg border border-slate-200 bg-slate-50/50 p-3"
     >
-      <summary className="cursor-pointer text-sm font-semibold text-slate-800">
+      <h4 className="text-sm font-semibold text-slate-800">
         {claim} 비용 안분 기준
         <span className={`ml-2 text-xs font-normal ${needsAttention ? 'text-amber-800' : 'text-slate-600'}`}>
           {statusText}
         </span>
-      </summary>
+      </h4>
       <div className="mt-3 space-y-3">
         <p className="text-xs text-slate-600">
           {counter && newCounter
             ? '당사자별 소가는 신규 반소 비용의 배분에 사용합니다.'
-            : `당사자별 소가는 여러 당사자 사이의 비용 안분에 사용합니다. 청구 관계별 소가가 필요하면 매트릭스를 켜고, ${level} 전체 소가와 보수 한도에는 더하지 않습니다.`}
+            : `당사자별 소가는 여러 당사자 사이의 비용 안분에 사용합니다. 상대방별 청구 비율이 다르거나 일부 상대방에게만 청구한 경우 청구 관계별 소가표를 선택하며, ${level} 전체 소가와 보수 한도에는 더하지 않습니다.`}
         </p>
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+        <div role="radiogroup" aria-label={`${claim} 비용 안분 방식`} className="flex flex-wrap items-center gap-x-5 gap-y-2">
           <label className="inline-flex min-h-10 cursor-pointer items-center gap-2 text-sm font-medium text-slate-800">
             <input
-              type="checkbox"
+              type="radio"
+              name={radioName}
+              value="equal"
               className="accent-blue-700"
-              checked={individualActive}
-              onChange={e => patchStage({
+              checked={mode === 'equal'}
+              onChange={() => patchStage({
                 allocationByClaim: true,
-                [individualKey]: e.currentTarget.checked,
-                ...(e.currentTarget.checked ? { [matrixFlagKey]: false } : {}),
+                [individualKey]: false,
+                [matrixFlagKey]: false,
               })}
             />
-            {claim} 당사자별 비용 안분용 소가 사용
+            미사용 (균분)
           </label>
           <label className="inline-flex min-h-10 cursor-pointer items-center gap-2 text-sm font-medium text-slate-800">
             <input
-              type="checkbox"
+              type="radio"
+              name={radioName}
+              value="individual"
               className="accent-blue-700"
-              checked={usesMatrix}
-              onChange={e => patchStage({
+              checked={mode === 'individual'}
+              onChange={() => patchStage({
                 allocationByClaim: true,
-                [matrixFlagKey]: e.currentTarget.checked,
-                ...(e.currentTarget.checked ? { [matrixRowsKey]: matrixRows } : {}),
+                [individualKey]: true,
+                [matrixFlagKey]: false,
               })}
             />
-            {claim} 청구 관계별 매트릭스 사용
+            당사자별 소가 입력 (기본)
+          </label>
+          <label className="inline-flex min-h-10 cursor-pointer items-center gap-2 text-sm font-medium text-slate-800">
+            <input
+              type="radio"
+              name={radioName}
+              value="relations"
+              className="accent-blue-700"
+              checked={mode === 'relations'}
+              onChange={() => patchStage({
+                allocationByClaim: true,
+                [matrixFlagKey]: true,
+                [matrixRowsKey]: matrixRows,
+              })}
+            />
+            청구 관계별 소가표 입력 (상세)
             <span className="text-xs font-normal text-slate-500">(상대방별 청구 비율이 다르거나 일부 상대방에게만 청구한 경우)</span>
           </label>
         </div>
         {needsAttention && (
           <p role="status" className="text-xs text-amber-800">
             {usesMatrix
-              ? (matrixIssue || '비용에서 선택한 안분 기준을 확인하고 청구 관계별 매트릭스 소가를 입력하세요.')
+              ? (matrixIssue || '비용에서 선택한 안분 기준을 확인하고 청구 관계별 소가표에 금액을 입력하세요.')
               : '비용에서 선택한 안분 기준을 확인하고 필요한 당사자별 소가를 입력하세요.'}
           </p>
         )}
@@ -174,6 +194,6 @@ export function ClaimAllocationSection({ stage: s, level, claim, parties, label,
           </div>
         )}
       </div>
-    </details>
+    </section>
   );
 }

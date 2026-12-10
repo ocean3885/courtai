@@ -104,7 +104,7 @@ export function StampCostSection({ stage: s, stages, parties, side, label, onCos
         </div>
         {!scopeCosts.length && scope.ownerIds.length === 1 && <p className="text-xs text-slate-600">납부대상 · {label(parties.find(p => p.id === scope.ownerIds[0])!)}</p>}
         {showFeeReference && !showSharedReference && <StampFeeReference stage={s} level={level} scopes={[scope]} />}
-        {scopeCosts.map(editor)}
+        {[...scopeCosts].reverse().map(editor)}
       </div>;
     })}
     {!scopes.length && <p className="text-xs text-slate-600">인지대를 입력하려면 이 심급에 참여할 해당 측 당사자를 먼저 지정하세요.</p>}
