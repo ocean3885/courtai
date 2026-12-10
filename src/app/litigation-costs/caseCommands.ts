@@ -1,6 +1,6 @@
 import { appealClaimValue, isReviewBurdenMode, reviewBurdenClaim, reviewScopeKeys, reviewTerms } from './appealValues';
 import { availableFeeParties, hasCounterAppeal, isNewAppealCounter } from './appealCounter';
-import { isApplicantSideParty, usesClaimRelations, type AppealValues, type Cost, type Party, type Stage } from './caseInput';
+import { isApplicantSideParty, type AppealValues, type Cost, type Party, type Stage } from './caseInput';
 import { bindStampScope, isTotalStamp, syncTotalStampOwners, type StampScope } from './stampCosts';
 
 export function patchCaseStage(stages: Stage[], id: string, patch: Partial<Stage>): Stage[] {
@@ -22,9 +22,7 @@ export function createStageCost(stage: Stage, parties: Party[], side: 'applicant
     ? availableFeeParties(stage, people, '본소').length ? '본소' : '반소' : undefined;
   const candidates = kind === '변호사보수' ? availableFeeParties(stage, people, claim) : people;
   const payer = candidates.length === 1 ? candidates[0].id : '';
-  const method = kind === '변호사보수' || kind === '인지대'
-    ? usesClaimRelations(stage) ? '직접 비율' : '안분'
-    : '균분';
+  const method = kind === '변호사보수' || kind === '인지대' ? '안분' : '균분';
   const cost: Cost = { id, payer, side: side === 'applicant' ? '신청인측' : '피신청인측', kind,
     paid: '', refund: '0', shared: false, ids: payer ? [payer] : [],
     method, evidence: '', title: '', ...(claim && { claim }) };

@@ -143,7 +143,7 @@ test('피신청인 지출 0건 사건에서는 단일 비용액 열만 표시하
   }
 });
 
-test('화면 섹션 순서(사건 요약 → 1. 총 소송비용 → 2. 상환액+기본 산식 → 각주 → 하단 보조) 및 PDF 거대 분수 미노출을 검증한다', () => {
+test('화면 섹션 순서(사건 요약 → 1. 총 소송비용 → 2. 상환액+기본 산식 → 각주) 및 PDF 거대 분수 미노출을 검증한다', () => {
   const f = dualSideFixture();
   const calc = calculateLitigationCosts(f.parties, f.stages, f.applicationCosts);
   const viewMarkup = renderMarkup(View, f, { calculation: calc });
@@ -154,15 +154,14 @@ test('화면 섹션 순서(사건 요약 → 1. 총 소송비용 → 2. 상환�
   const idxFormula = viewMarkup.indexOf('상환액 산식 =');
   const idxDetails = viewMarkup.indexOf('>계산 상세</summary>');
   const idxFootnote = viewMarkup.indexOf('변호사보수액은 대법원규칙에 의하여');
-  const idxAux = viewMarkup.indexOf('배분·적용 주문 상세 조정');
 
-  assert(idxSummary !== -1 && idxTable !== -1 && idxSettlement !== -1 && idxFormula !== -1 && idxDetails !== -1 && idxFootnote !== -1 && idxAux !== -1);
+  assert(idxSummary !== -1 && idxTable !== -1 && idxSettlement !== -1 && idxFormula !== -1 && idxDetails !== -1 && idxFootnote !== -1);
   assert(idxSummary < idxTable);
   assert(idxTable < idxSettlement);
   assert(idxSettlement < idxFormula);
   assert(idxFormula < idxDetails, '산식이 계산 상세(접힘) 바깥에 기본 노출되어야 함');
   assert(idxDetails < idxFootnote);
-  assert(idxFootnote < idxAux);
+  assert(!viewMarkup.includes('배분·적용 주문 상세 조정'));
   assert(!/<details[^>]*\bopen\b/.test(viewMarkup), '접히는 세부 항목은 기본 접힘 유지');
 
   // PDF 모달도 동일 산식으로 묶어 출력하고 날것의 거대 기약분수를 노출하지 않음
@@ -305,4 +304,175 @@ test('일부 항소인의 총비용 주문과 비항소인의 1심 배분 근거
     for (const value of ['항소 미참여', '소가 안분 20,000,000원 ÷ 100,000,000원', '상대방 3명 · 1/3',
       '피신청인 3명 · 1/3', '부담률 100%', '상대방 측 60%', '98,000원']) assert(plain.includes(value), value);
   }
+});
+
+test('소송목적의 값 요약표에서 본소 원고와 반소 피고, 본소 피고와 반소 원고의 불복금액을 같은 측 열로 매핑한다', () => {
+  const { buildValueSummaryTable } = load('src/app/litigation-costs/statementPresentation.ts');
+  const parties = [
+    { id: 'a1', name: '원고', group: '신청인' },
+    { id: 'b1', name: '피고', group: '피신청인' },
+  ];
+  const baseStage = (appealValues, counterFeeMode = '합산') => ({
+    id: 'appeal',
+    level: '항소심',
+    number: '2026나100',
+    value: '20000000',
+    counter: '반소',
+    counterNumber: '2026나101',
+    counterValue: '10000000',
+    appealCounterMode: 'prior',
+    counterFeeMode,
+    mainValueTarget: '신청인측',
+    members: { a1: {}, b1: {} },
+    appealValues,
+    rules: [
+      { id: 'r1', left: ['a1'], right: ['b1'], mode: '2측 전부 부담', scope: '항소심 비용', claim: '본소와 반소', leftMethod: '균분', rightMethod: '균분' },
+    ],
+    costs: [expense('deliv', 'a1', '송달료', '20000', { claim: '공통' })],
+  });
+
+  // 1) 본소 원고 불복(20M) + 반소 피고(본소 원고) 불복(10M) → 원고(반소피고) 열 1개만 생성
+  const stageSameSide = baseStage({
+    main: { appellantSide: '원고', plaintiff: { partyIds: ['a1'], amount: '20000000' }, defendant: { partyIds: [], amount: '' } },
+    counter: { appellantSide: '피고', plaintiff: { partyIds: [], amount: '' }, defendant: { partyIds: ['a1'], amount: '10000000' } },
+  });
+  const calcSame = calculateLitigationCosts(parties, [stageSameSide], []);
+  assert.deepEqual(calcSame.errors, []);
+  const tableSame = buildValueSummaryTable([stageSameSide], calcSame.stageResults, parties, p => p.name);
+  assert.deepEqual(tableSame, {
+    mode: 'stages',
+    columns: [{ key: 'appeal:p', label: '항소심 원고(반소피고) 불복' }],
+    rows: [
+      { label: '본소', cells: [20000000n] },
+      { label: '반소', cells: [10000000n] },
+      { label: '합계(전체 소가)', cells: [30000000n] },
+    ],
+  });
+  for (const type of [View, Statement]) {
+    const plain = text(renderMarkup(type, { applicationCaseNumber: '', parties, stages: [stageSameSide], applicationCosts: [] }, { calculation: calcSame }));
+    assert(plain.includes('항소심 원고(반소피고) 불복'));
+    assert(!plain.includes('항소심 피고(반소원고) 불복'));
+  }
+
+  // 2) 본소 원고 불복(20M) + 반소 원고(본소 피고) 불복(15M) → 양측 열에 각각 정확히 배치
+  const stageCross = baseStage({
+    main: { appellantSide: '원고', plaintiff: { partyIds: ['a1'], amount: '20000000' }, defendant: { partyIds: [], amount: '' } },
+    counter: { appellantSide: '원고', plaintiff: { partyIds: ['b1'], amount: '15000000' }, defendant: { partyIds: [], amount: '' } },
+  });
+  stageCross.counterValue = '15000000';
+  const calcCross = calculateLitigationCosts(parties, [stageCross], []);
+  assert.deepEqual(calcCross.errors, []);
+  const tableCross = buildValueSummaryTable([stageCross], calcCross.stageResults, parties, p => p.name);
+  assert.deepEqual(tableCross, {
+    mode: 'stages',
+    columns: [
+      { key: 'appeal:p', label: '항소심 원고(반소피고) 불복' },
+      { key: 'appeal:d', label: '항소심 피고(반소원고) 불복' },
+    ],
+    rows: [
+      { label: '본소', cells: [20000000n, 0n] },
+      { label: '반소', cells: [0n, 15000000n] },
+      { label: '합계(전체 소가)', cells: [20000000n, 15000000n] },
+    ],
+  });
+
+  // 3) 흡수 모드에서 동일 측 본소(20M) + 반소(10M) 불복 시 열 합계는 다액(20M)
+  const stageAbsorb = baseStage(stageSameSide.appealValues, '흡수');
+  const calcAbsorb = calculateLitigationCosts(parties, [stageAbsorb], []);
+  const tableAbsorb = buildValueSummaryTable([stageAbsorb], calcAbsorb.stageResults, parties, p => p.name);
+  assert.deepEqual(tableAbsorb.rows, [
+    { label: '본소', cells: [20000000n] },
+    { label: '반소', cells: [10000000n] },
+    { label: '합계(전체 소가)', cells: [20000000n] },
+  ]);
+});
+
+test('항소심 청구확장(반소원고·본소원고) 증액분이 소송목적의 값 표(stages·parties 모드)와 화면·인쇄 요약에 반영된다', () => {
+  const { buildValueSummaryTable } = load('src/app/litigation-costs/statementPresentation.ts');
+
+  // 1) mode: 'stages' — 항소심 본소 원고 불복 + 반소 피고(본소 원고) 불복 + 반소원고 청구확장
+  const twoParties = [
+    { id: 'a1', name: '원고', group: '신청인' },
+    { id: 'b1', name: '피고', group: '피신청인' },
+  ];
+  const stageStages = {
+    id: 'appeal',
+    level: '항소심',
+    number: '2026나100',
+    value: '20000000',
+    counter: '반소',
+    counterNumber: '2026나101',
+    counterValue: '10000000',
+    appealCounterMode: 'prior',
+    counterFeeMode: '합산',
+    mainValueTarget: '신청인측',
+    members: { a1: {}, b1: {} },
+    appealValues: {
+      main: { appellantSide: '원고', plaintiff: { partyIds: ['a1'], amount: '20000000' }, defendant: { partyIds: [], amount: '' } },
+      counter: { appellantSide: '피고', plaintiff: { partyIds: [], amount: '' }, defendant: { partyIds: ['a1'], amount: '10000000' } },
+    },
+    claimExpansions: [
+      { id: 'exp-c', claim: '반소', partyId: 'b1', before: '10000000', after: '25000000' },
+    ],
+    rules: [
+      { id: 'r1', left: ['a1'], right: ['b1'], mode: '2측 전부 부담', scope: '항소심 비용', claim: '본소와 반소', leftMethod: '균분', rightMethod: '균분' },
+    ],
+    costs: [expense('deliv', 'a1', '송달료', '20000', { claim: '공통' })],
+  };
+  const calcStages = calculateLitigationCosts(twoParties, [stageStages], []);
+  assert.deepEqual(calcStages.errors, []);
+  const tableStages = buildValueSummaryTable([stageStages], calcStages.stageResults, twoParties, p => p.name);
+  assert.deepEqual(tableStages, {
+    mode: 'stages',
+    columns: [
+      { key: 'appeal:p', label: '항소심 원고(반소피고) 불복' },
+      { key: 'appeal:exp', label: '항소심 반소원고 청구확장' },
+    ],
+    rows: [
+      { label: '본소', cells: [20000000n, null] },
+      { label: '반소', cells: [10000000n, 15000000n] },
+      { label: '합계(전체 소가)', cells: [30000000n, 15000000n] },
+    ],
+  });
+  for (const type of [View, Statement]) {
+    const plain = text(renderMarkup(type, { applicationCaseNumber: '', parties: twoParties, stages: [stageStages], applicationCosts: [] }, { calculation: calcStages }));
+    assert(plain.includes('항소심 반소원고 청구확장'));
+    assert(plain.includes('15,000,000'));
+    assert(plain.includes('[반소 청구확장 10,000,000원 → 25,000,000원]'));
+  }
+
+  // 2) mode: 'parties' — 다수당사자 안분 소가 + 항소심 반소원고 청구확장
+  const fourParties = [
+    { id: 'a1', name: '원고1', group: '신청인' },
+    { id: 'a2', name: '원고2', group: '신청인' },
+    { id: 'b1', name: '피고1', group: '피신청인' },
+    { id: 'b2', name: '피고2', group: '피신청인' },
+  ];
+  const stageParties = {
+    ...stageStages,
+    useIndividualValues: true,
+    useCounterIndividualValues: true,
+    members: {
+      a1: { value: '10000000', counterValue: '5000000' },
+      a2: { value: '10000000', counterValue: '5000000' },
+      b1: { value: '10000000', counterValue: '5000000' },
+      b2: { value: '10000000', counterValue: '5000000' },
+    },
+    appealValues: {
+      main: { appellantSide: '원고', plaintiff: { partyIds: ['a1', 'a2'], amount: '20000000' }, defendant: { partyIds: [], amount: '' } },
+      counter: { appellantSide: '피고', plaintiff: { partyIds: [], amount: '' }, defendant: { partyIds: ['a1', 'a2'], amount: '10000000' } },
+    },
+    rules: [
+      { id: 'r1', left: ['a1', 'a2'], right: ['b1', 'b2'], mode: '2측 전부 부담', scope: '항소심 비용', claim: '본소와 반소', leftMethod: '균분', rightMethod: '균분' },
+    ],
+  };
+  const calcParties = calculateLitigationCosts(fourParties, [stageParties], []);
+  assert.deepEqual(calcParties.errors, []);
+  const tableParties = buildValueSummaryTable([stageParties], calcParties.stageResults, fourParties, p => p.name);
+  assert.equal(tableParties.mode, 'parties');
+  assert.deepEqual(tableParties.columns.map(c => c.claimLabel), ['본소', '반소', '반소 청구확장']);
+  assert.equal(tableParties.totals[0].span, 3);
+  assert.deepEqual(tableParties.claimTotals, [20000000n, 10000000n, 15000000n]);
+  assert.deepEqual(tableParties.rows.find(r => r.partyId === 'b1').cells, ['10,000,000', '5,000,000', '15,000,000']);
+  assert.deepEqual(tableParties.rows.find(r => r.partyId === 'a1').cells, ['10,000,000', '5,000,000', '—']);
 });

@@ -1,60 +1,97 @@
-import { usesClaimRelations, claimPlaintiffs, isApplicantSideParty, type Party, type Stage } from './caseInput';
+import { isNewAppealCounter } from './appealCounter';
+import { usesClaimRelations, claimPlaintiffs, isApplicantSideParty, type ClaimRelation, type Party, type Stage } from './caseInput';
 
-export function relationOpponents(stage: Stage, party: Party, parties: Party[]): Party[] {
-  return parties.filter(p => stage.members[p.id] && isApplicantSideParty(p) !== isApplicantSideParty(party));
+export function stageClaimRelations(stage: Stage, claim: '본소' | '반소' = '본소'): ClaimRelation[] {
+  return claim === '반소' ? (stage.counterClaimRelations ?? []) : (stage.claimRelations ?? []);
 }
 
-export function relationValueIssue(values: Record<string, string>, opponentIds: string[], total: string): string {
-  if (!/^\d{1,16}$/.test(total)) return '비용 안분용 당사자별 소가를 먼저 입력하세요.';
-  if (opponentIds.some(id => !/^\d{1,16}$/.test(values[id] ?? '')))
-    return '상대방별 소가를 모두 입력하세요. 해당 금액이 없으면 0원을 입력하세요.';
-  const sum = opponentIds.reduce((sum, id) => sum + BigInt(values[id]), BigInt(0));
-  if (sum !== BigInt(total)) return '관계별 소가 합계가 해당 당사자의 비용 안분용 소가와 같아야 합니다.';
-  return '';
+export function stageAllocateToClaimOpponents(stage: Stage, claim: '본소' | '반소' = '본소'): boolean {
+  return claim === '반소' ? Boolean(stage.allocateToCounterClaimOpponents) : Boolean(stage.allocateToClaimOpponents);
 }
 
-export function relationAmounts(stage: Stage, parties: Party[], owner: string, ids: string[], counter: boolean): bigint[] | null {
-  const enabled = counter ? stage.useCounterIndividualValues === true : stage.useIndividualValues !== false;
-  const member = stage.members[owner];
-  const values = counter ? member?.counterRelationValues : member?.relationValues;
-  if (!enabled || !values) return null;
-  const party = parties.find(p => p.id === owner);
-  if (!party) throw Error('관계별 소가의 당사자를 확인하세요.');
-  const opponents = relationOpponents(stage, party, parties).map(p => p.id);
-  if (ids.some(id => !opponents.includes(id))) throw Error('관계별 소가의 적용 상대방을 확인하세요.');
-  const issue = relationValueIssue(values, opponents, (counter ? member.counterValue : member.value) || '');
-  if (issue) throw Error(issue);
-  return ids.map(id => BigInt(values[id]));
+export function claimRelationParties(
+  stage: Stage,
+  parties: Party[],
+  claim: '본소' | '반소' = '본소',
+): { plaintiffs: Party[]; defendants: Party[] } {
+  if (!stage.mainValueTarget) return { plaintiffs: [], defendants: [] };
+  const active = parties.filter(p => stage.members[p.id]);
+  const mainIsApplicant = stage.mainValueTarget === '신청인측';
+  if (claim === '본소') {
+    return {
+      plaintiffs: active.filter(p => isApplicantSideParty(p) === mainIsApplicant),
+      defendants: active.filter(p => isApplicantSideParty(p) !== mainIsApplicant),
+    };
+  }
+  if (isNewAppealCounter(stage)) {
+    const pSet = new Set(stage.appealCounterFiling?.plaintiffIds ?? []);
+    const dSet = new Set(stage.appealCounterFiling?.defendantIds ?? []);
+    return {
+      plaintiffs: active.filter(p => pSet.has(p.id)),
+      defendants: active.filter(p => dSet.has(p.id)),
+    };
+  }
+  if (stage.partialCounter) {
+    const pSet = new Set(stage.partialCounter.counterPlaintiffIds);
+    const dSet = new Set(stage.partialCounter.counterDefendantIds);
+    return {
+      plaintiffs: active.filter(p => pSet.has(p.id)),
+      defendants: active.filter(p => dSet.has(p.id)),
+    };
+  }
+  return {
+    plaintiffs: active.filter(p => isApplicantSideParty(p) !== mainIsApplicant),
+    defendants: active.filter(p => isApplicantSideParty(p) === mainIsApplicant),
+  };
 }
 
-export function claimRelationIssue(stage: Stage, parties: Party[]): string {
-  if (!stage.mainValueTarget) return '1심 원고 측을 선택하세요.';
-  const plaintiffs = new Set(parties.filter(p => stage.members[p.id] &&
-    isApplicantSideParty(p) === (stage.mainValueTarget === '신청인측')).map(p => p.id));
-  const defendants = new Set(parties.filter(p => stage.members[p.id] && !plaintiffs.has(p.id)).map(p => p.id));
-  for (const row of stage.claimRelations ?? []) {
-    if (!row.plaintiffId || claimPlaintiffs(row).some(id => !plaintiffs.has(id)) || !row.defendantIds.length || row.defendantIds.some(id => !defendants.has(id)) ||
-      !/^\d{1,16}$/.test(row.amount))
-      return '본소 청구 관계마다 원고, 상대 피고와 비용 안분 기준 소가를 확인하세요.';
+export function claimRelationIssue(stage: Stage, parties: Party[], claim: '본소' | '반소' = '본소'): string {
+  if (!stage.mainValueTarget) return '본소 원고 측을 선택하세요.';
+  const { plaintiffs, defendants } = claimRelationParties(stage, parties, claim);
+  const pIds = new Set(plaintiffs.map(p => p.id));
+  const dIds = new Set(defendants.map(p => p.id));
+  for (const row of stageClaimRelations(stage, claim)) {
+    if (
+      !row.plaintiffId ||
+      claimPlaintiffs(row).some(id => !pIds.has(id)) ||
+      !row.defendantIds.length ||
+      row.defendantIds.some(id => !dIds.has(id)) ||
+      !/^\d{1,16}$/.test(row.amount)
+    ) {
+      return `${claim} 청구 관계마다 ${claim === '반소' ? '반소원고, 반소피고' : '원고, 상대 피고'}와 비용 안분 기준 소가를 확인하세요.`;
+    }
   }
   return '';
 }
 
-export function claimOpponentIds(stage: Stage, owner: string): Set<string> | undefined {
-  if (!stage.allocateToClaimOpponents || !usesClaimRelations(stage)) return;
-  return new Set((stage.claimRelations ?? []).flatMap(row => {
+export function claimOpponentIds(
+  stage: Stage,
+  owner: string,
+  _parties?: Party[],
+  claim: '본소' | '반소' = '본소',
+): Set<string> | undefined {
+  if (!stageAllocateToClaimOpponents(stage, claim) || !usesClaimRelations(stage, claim)) return;
+  return new Set(stageClaimRelations(stage, claim).flatMap(row => {
+    if (!/^\d{1,16}$/.test(row.amount) || BigInt(row.amount) <= BigInt(0)) return [];
     const plaintiffs = claimPlaintiffs(row);
     if (plaintiffs.includes(owner)) return row.defendantIds;
     return row.defendantIds.includes(owner) ? plaintiffs : [];
   }));
 }
 
-export function claimRelationAmounts(stage: Stage, parties: Party[], owner: string, ids: string[]): bigint[] {
-  const issue = claimRelationIssue(stage, parties);
+export function claimRelationAmounts(
+  stage: Stage,
+  parties: Party[],
+  owner: string,
+  ids: string[],
+  claim: '본소' | '반소' = '본소',
+): bigint[] {
+  const issue = claimRelationIssue(stage, parties, claim);
   if (issue) throw Error(issue);
+  const sourceRows = stageClaimRelations(stage, claim);
   const values = new Map<string, bigint>();
   const targets = new Set(ids);
-  for (const row of stage.claimRelations ?? []) {
+  for (const row of sourceRows) {
     const plaintiffs = claimPlaintiffs(row);
     const opponents = plaintiffs.includes(owner)
       ? row.defendantIds.filter(id => targets.has(id))
@@ -66,36 +103,54 @@ export function claimRelationAmounts(stage: Stage, parties: Party[], owner: stri
   }
   return ids.map(id => {
     const value = values.get(id);
-    if (value === undefined) throw Error('안분 대상에 해당하는 본소 청구 관계와 소가를 입력하거나 비용에 적용할 부담 관계를 확인하세요.');
+    if (value === undefined) throw Error(`안분 대상에 해당하는 ${claim} 청구 관계와 소가를 입력하거나 비용에 적용할 부담 관계를 확인하세요.`);
     return value;
   });
 }
 
-export function claimOwnerAmounts(stage: Stage, parties: Party[], ids: string[]): bigint[] {
+export function claimOwnerAmounts(
+  stage: Stage,
+  parties: Party[],
+  ids: string[],
+  claim: '본소' | '반소' = '본소',
+): bigint[] {
   const ownerIds = new Set(ids);
-  const rows = (stage.claimRelations ?? []).filter(row =>
-    claimPlaintiffs(row).some(id => ownerIds.has(id)) || row.defendantIds.some(id => ownerIds.has(id)));
-  const issue = claimRelationIssue({ ...stage, claimRelations: rows }, parties);
-  if (issue) throw Error(issue);
   const owners = parties.filter(p => ownerIds.has(p.id) && stage.members[p.id]);
   const isApplicantSide = owners.length > 0 && isApplicantSideParty(owners[0]);
   if (owners.length !== ids.length || owners.some(p => isApplicantSideParty(p) !== isApplicantSide))
     throw Error('같은 측의 비용 귀속 당사자를 확인하세요.');
 
-  const isPlaintiffSide = (stage.mainValueTarget === '신청인측') === isApplicantSide;
+  const mainPlaintiffIsApplicant = stage.mainValueTarget === '신청인측';
+  const isPlaintiffSide = claim === '반소'
+    ? mainPlaintiffIsApplicant !== isApplicantSide
+    : mainPlaintiffIsApplicant === isApplicantSide;
+  const sourceRows = stageClaimRelations(stage, claim);
+  const rows = sourceRows.filter(row =>
+    claimPlaintiffs(row).some(id => ownerIds.has(id)) || row.defendantIds.some(id => ownerIds.has(id)));
+  const issue = claimRelationIssue(
+    { ...stage, [claim === '반소' ? 'counterClaimRelations' : 'claimRelations']: rows },
+    parties,
+    claim,
+  );
+  if (issue) throw Error(issue);
+
   const values = new Map<string, bigint>();
   for (const row of rows) {
     const side = isPlaintiffSide ? claimPlaintiffs(row) : row.defendantIds;
     const selected = side.filter(id => ownerIds.has(id));
     const amount = BigInt(row.amount);
-    if (side.length > 1 && amount > 0n)
-      throw Error(`공통 청구의 ${isPlaintiffSide ? '원고' : '피고'}별 소가를 확정할 수 없습니다. 균분 또는 직접 비율을 선택하세요.`);
+    if (side.length > 1 && amount > 0n) {
+      const roleLabel = claim === '반소'
+        ? (isPlaintiffSide ? '반소원고' : '반소피고')
+        : (isPlaintiffSide ? '원고' : '피고');
+      throw Error(`공통 청구의 ${roleLabel}별 소가를 확정할 수 없습니다. 균분 또는 직접 비율을 선택하세요.`);
+    }
     for (const id of selected) values.set(id, (values.get(id) ?? 0n) + amount);
   }
 
   return ids.map(id => {
     const value = values.get(id);
-    if (value === undefined) throw Error('선택한 귀속자의 본소 청구 관계별 소가를 입력하세요. 해당 금액이 없으면 0원을 입력하세요.');
+    if (value === undefined) throw Error(`선택한 귀속자의 ${claim} 청구 관계별 소가를 입력하세요. 해당 금액이 없으면 0원을 입력하세요.`);
     return value;
   });
 }

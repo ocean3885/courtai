@@ -153,7 +153,13 @@ test('신청외 당사자의 몫을 유지하면서 공통보수를 청구별·�
   const people = [parties[0], { id: 'a2', group: '신청인' }, { id: 'ax', group: '신청외', side: '신청인측' }, parties[1]];
   const s = stage([cost('a', '변호사보수', 300, { shared: true, ids: ['a', 'a2', 'ax'], method: '안분' })], separateRules().map(r => ({ ...r, left: ['a', 'a2', 'ax'], leftMethod: '안분' })));
   s.useIndividualValues = true;
-  s.members = { a: { value: '60000000' }, a2: { value: '30000000' }, ax: { value: '10000000' }, b: {} };
+  s.useCounterIndividualValues = true;
+  s.members = {
+    a: { value: '60000000', counterValue: '60000000' },
+    a2: { value: '30000000', counterValue: '30000000' },
+    ax: { value: '10000000', counterValue: '10000000' },
+    b: {},
+  };
   const result = reviewCosts([s], people);
   assert.deepEqual(result.errors, []);
   assert.deepEqual(result.lines.filter(l => l.kind.includes('반소')).map(l => [l.owner, money(l.amount)]), [['a', '60원'], ['a2', '30원'], ['ax', '10원']]);

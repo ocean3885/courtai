@@ -295,7 +295,8 @@ test('결과 화면은 최종 상환액을 먼저 보여주고 인정 비용은 
   const table = markup.match(/<table[^>]*aria-label="심급·비목별 인정 비용"[^>]*>(.*?)<\/table>/s)?.[1];
   assert(table, '인정 비용 표가 표시되어야 함');
   assert(markup.indexOf('인정 비용 총액') < markup.indexOf('최종 상환액 및 계산 내역'));
-  assert(markup.indexOf('최종 상환액 및 계산 내역') < markup.indexOf('배분 및 적용 주문 상세 조정'));
+  assert(!markup.includes('배분 및 적용 주문 상세 조정'));
+  assert(!markup.includes('배분·적용 주문 상세 조정'));
   assert.match(table, /1,000원/);
   assert.match(table, /200원/);
   assert.match(table, /100원/);

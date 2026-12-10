@@ -146,9 +146,19 @@ test('합계 인지대도 소송총비용 주문·관계별 소가·상계·최�
   const s = fixture();
   s.costs[0].paid = '1001';
   s.costs[0].opponentMethod = '안분';
-  s.members.a.relationValues = { b: '25', b2: '75' };
-  s.members.a2.relationValues = { b: '225', b2: '75' };
-  s.members.a.counterRelationValues = { b: '200', b2: '100' };
+  s.useClaimRelations = true;
+  s.claimRelations = [
+    { id: 'm1', plaintiffId: 'a', defendantIds: ['b'], amount: '25' },
+    { id: 'm2', plaintiffId: 'a', defendantIds: ['b2'], amount: '75' },
+    { id: 'm3', plaintiffId: 'a2', defendantIds: ['b'], amount: '225' },
+    { id: 'm4', plaintiffId: 'a2', defendantIds: ['b2'], amount: '75' },
+  ];
+  s.useCounterClaimRelations = true;
+  s.counterClaimRelations = [
+    { id: 'c1', plaintiffId: 'b', defendantIds: ['a'], amount: '200' },
+    { id: 'c2', plaintiffId: 'b2', defendantIds: ['a'], amount: '100' },
+    { id: 'c3', plaintiffId: 'b', defendantIds: ['a2'], amount: '100' },
+  ];
   const later = { ...structuredClone(s), id: 'supreme', level: '상고심', appealValues: undefined, costs: [],
     rules: s.rules.map(rule => ({ ...rule, id: 'later-' + rule.id, mode: '비율로 분담', n: '1', d: '3', scope: '소송총비용' })) };
   const total = calculate([s, later]);

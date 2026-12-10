@@ -3,21 +3,18 @@
 import type { ReactNode } from 'react';
 import { AppealClaimSection, appealClaimFieldGrid } from './AppealClaimSection';
 import { appealValueIssues, reviewScopeValues, reviewTerms } from './appealValues';
-import { costOwnerIds, isApplicantSideParty, type AppealValues, type ClaimExpansion, type Party, type Stage } from './caseInput';
+import { type AppealValues, type ClaimExpansion, type Party, type Stage } from './caseInput';
+import { ClaimAllocationSection, openStageAllocation } from './ClaimAllocationSection';
 import { ClaimExpansionInput } from './ClaimExpansionInput';
-import { appealCounterFilingCandidates, appealCounterFilingIds, appealCounterFilingIssue, hasCounterAppeal, isNewAppealCounter } from './appealCounter';
-import { combinePartyValues, counterEffectiveValue, stageClaimValueWithExpansion, stageEffectiveValue, stageMemberValue } from './costReview';
+import { appealCounterFilingCandidates, appealCounterFilingIssue, hasCounterAppeal, isNewAppealCounter } from './appealCounter';
+import { combinePartyValues, counterEffectiveValue, stageClaimValueWithExpansion, stageEffectiveValue } from './costReview';
 import { Field } from './formControls';
 
 type Claim = ClaimExpansion['claim'];
 const won = (value: bigint) => value.toLocaleString('ko-KR') + '원';
-const allocationId = (stageId: string, claim: string) => `allocation-${stageId}-${claim}`;
 
 export function openAppealAllocation(s: Stage, claim?: Claim) {
-  const targets = claim ? [claim] : ['본소', ...(s.counter ? ['반소'] : [])];
-  const sections = targets.map(target => document.getElementById(allocationId(s.id, target)));
-  sections.forEach(section => { if (section instanceof HTMLDetailsElement) section.open = true; });
-  sections[0]?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+  openStageAllocation(s, claim);
 }
 
 function renderAppealValueTotal(s: Stage) {
@@ -75,53 +72,17 @@ export function AppealValueSection({ stage: s, parties, caseRevision, label, pat
   const filing = s.appealCounterFiling;
   const counterPending = level === '항소심' && s.appealCounterMode === 'pending';
   function renderAppealAllocation(claim: Claim) {
-    const counter = claim === '반소';
-    const filingIds = new Set(appealCounterFilingIds(filing));
-    const people = parties.filter(p => s.members[p.id] && (!counter || !newCounter || filingIds.has(p.id)));
-    const applicantPeople = people.filter(isApplicantSideParty);
-    const opponentPeople = people.filter(p => !isApplicantSideParty(p));
-    const multiSidePeople = [
-      ...(applicantPeople.length > 1 ? applicantPeople : []),
-      ...(opponentPeople.length > 1 ? opponentPeople : []),
-    ];
-    const enabled = counter ? s.useCounterIndividualValues === true : s.useIndividualValues !== false;
-    const hasSaved = Boolean((counter ? s.counterValues : s.mainValues)?.length || people.some(p => {
-      const m = s.members[p.id];
-      return counter ? m.counterValue || m.counterRelationValues : m.value || m.relationValues;
-    }));
-    const relevantCosts = s.costs.filter(c => !c.claim || c.claim === '공통' || c.claim === claim);
-    const needed = multiSidePeople.length > 0 && relevantCosts.some(c =>
-      (costOwnerIds(c).length > 1 && (c.method === '안분' || c.method === '소가 비율')) || c.opponentMethod === '안분');
-    const missing = enabled && needed && multiSidePeople.some(p => stageMemberValue(s, p.id, counter) === null);
-    const invalid = enabled && people.some(p => {
-      const m = s.members[p.id], value = counter ? m.counterValue : m.value;
-      return value && !/^\d{1,16}$/.test(value);
-    });
-    const needsAttention = invalid || needed && (!enabled || missing);
-    return <details id={allocationId(s.id, claim)} open={needsAttention || undefined}
-      className="scroll-mt-24 rounded-lg border border-slate-200 bg-slate-50/50 p-3">
-      <summary className="cursor-pointer text-sm font-semibold text-slate-800">
-        {claim} 비용 안분 기준
-        <span className={`ml-2 text-xs font-normal ${needsAttention ? 'text-amber-800' : 'text-slate-600'}`}>
-          {needsAttention ? '확인 필요' : hasSaved ? enabled ? '설정됨' : '보관된 입력 있음 · 미적용' : multiSidePeople.length > 0 ? '필요 시 설정' : '선택 사항'}
-        </span>
-      </summary>
-      <div className="mt-3 space-y-3">
-        <p className="text-xs text-slate-600">{counter && newCounter ? '당사자별 소가는 신규 반소 비용의 배분에 사용합니다.' :
-          `당사자별 소가는 여러 당사자 사이의 비용 안분에 사용합니다. 청구별 불복금액과 ${level} 소가에는 더하지 않습니다.`}</p>
-        <label className="inline-flex min-h-10 cursor-pointer items-center gap-2 text-sm font-medium text-slate-800">
-          <input type="checkbox" className="accent-blue-700" checked={enabled}
-            onChange={e => patchStage({ allocationByClaim: true, [counter ? 'useCounterIndividualValues' : 'useIndividualValues']: e.currentTarget.checked })} />
-          {claim} 당사자별 비용 안분용 소가 사용
-        </label>
-        {!s.allocationByClaim && hasSaved && <p className="text-xs text-slate-600">기존 자료의 안분 방식이 적용 중입니다. 이 영역에서 금액이나 사용 여부를 변경하면 본소·반소별 안분 기준을 적용합니다.</p>}
-        {needsAttention && <p role="status" className="text-xs text-amber-800">비용에서 선택한 안분 기준을 확인하고 필요한 당사자별 소가를 입력하세요.</p>}
-        {(enabled || hasSaved) && <div className="grid items-start gap-4 md:grid-cols-2">
-          {renderPartyValues(applicantPeople, true, claim)}
-          {renderPartyValues(opponentPeople, false, claim)}
-        </div>}
-      </div>
-    </details>;
+    return (
+      <ClaimAllocationSection
+        stage={s}
+        level={level}
+        claim={claim}
+        parties={parties}
+        label={label}
+        patchStage={patchStage}
+        renderPartyValues={renderPartyValues}
+      />
+    );
   }
 
   return <section aria-label={`${action}범위·소가·비용 안분`} className="space-y-4 rounded-xl border border-blue-200 bg-blue-50/30 p-3 sm:p-4">

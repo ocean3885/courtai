@@ -3,13 +3,12 @@
 import { useMemo, useState } from 'react';
 import { expenseInputId, type Cost, type Party, type Stage } from './caseInput';
 import { money, type Amount, type ReviewedExpense } from './costReview';
-import { calculateLitigationCosts, describeOrder, type LitigationCalculation } from './litigationCalculation';
-import { isReviewBurdenMode, reviewScopeValues, reviewTerms } from './appealValues';
+import { calculateLitigationCosts, type LitigationCalculation } from './litigationCalculation';
+import { reviewScopeValues } from './appealValues';
 import { isNewAppealCounter } from './appealCounter';
 import { unallocatedApplicationNotice } from './applicationCosts';
 import { CostStatementModal } from './CostStatementModal';
 import { buildSettlementReport } from './settlementReport';
-import { CostAllocationSection } from './CostAllocationSection';
 import {
   allocationDetails, appliedOrderSummary, pairDetails, buildCourtFootnotes,
   buildStageExpenseRows,
@@ -27,7 +26,6 @@ type Props = {
   applicationCosts: Cost[];
   applicationCaseNumber?: string;
   label: (p: Party) => string;
-  onUpdateCost: (stageId: string | undefined, costId: string, patch: Partial<Cost>) => void;
   onGoToExpense: (stageId: string | undefined, costId: string) => void;
   onGoToOrders: () => void;
   onGoToApplication: () => void;
@@ -137,7 +135,7 @@ function ValueSummaryBlock({ table }: { table: ValueSummaryTable }) {
   </div>;
 }
 
-export function CostReview({ parties, stages, applicationCosts, applicationCaseNumber, label, onUpdateCost, onGoToExpense,
+export function CostReview({ parties, stages, applicationCosts, applicationCaseNumber, label, onGoToExpense,
   onGoToOrders, onGoToApplication, onGoToApplicationBasis }: Props) {
   const [showStatementModal, setShowStatementModal] = useState(false);
   const calculation = useMemo(() => calculateLitigationCosts(parties, stages, applicationCosts), [parties, stages, applicationCosts]);
@@ -156,10 +154,6 @@ export function CostReview({ parties, stages, applicationCosts, applicationCaseN
   const { lines, errors } = main;
   const issuesByError = new Map(main.expenseIssues.map(issue => [issue.errorIndex, issue]));
   const report = buildSettlementReport(calculation);
-  const reviewOrders = errors.length ? [] : stages.flatMap(stage =>
-    stage.rules.filter(rule => isReviewBurdenMode(rule.mode)).map(rule => ({ stage, rule,
-      lines: lines.filter(line => line.stageId === stage.id && line.reviewBurdenRuleId === rule.id) }))
-  ).filter(order => order.lines.length);
   const partyName = (id: string) => {
     const party = parties.find(p => p.id === id);
     return party ? label(party) : id;
@@ -176,7 +170,6 @@ export function CostReview({ parties, stages, applicationCosts, applicationCaseN
   const { mainSubtotalLines, grandTotalLines } = formatSubtotalRemarks(calculation, twoColumns);
   const valueTable = buildValueSummaryTable(stages, calculation.stageResults, parties, label);
   const footnotes = buildCourtFootnotes(stages, parties, calculation);
-  const hasAllocationControls = stages.some(stage => stage.costs.length > 0) || applicationCosts.some(cost => cost.application?.useManualAllocation);
 
   const mainCaseNumbers = stages
     .flatMap(s => [
@@ -354,6 +347,11 @@ export function CostReview({ parties, stages, applicationCosts, applicationCaseN
                       {' '}[신규 반소 소가 {counterSoga === null ? '미입력' : won(counterSoga)}{s.appealCounterFiling?.number ? ` · ${s.appealCounterFiling.number}` : ''}]
                     </span>
                   )}
+                  {s.claimExpansions?.map(expansion => (
+                    <span key={expansion.id} className="text-slate-600">
+                      {' '}[{expansion.claim} 청구확장 {formatAppealWon(expansion.before, true)} → {formatAppealWon(expansion.after, true)}]
+                    </span>
+                  ))}
                 </span>
               );
             })}
@@ -484,42 +482,6 @@ export function CostReview({ parties, stages, applicationCosts, applicationCaseN
         <ol className="space-y-1 border-t border-slate-200 pt-3 text-[13px] leading-relaxed text-slate-600">
           {footnotes.map((note, idx) => <li key={idx}>{idx + 1}) {note}</li>)}
         </ol>
-      )}
-
-      {/* 7. 하단 보조 영역: 배분·적용 주문 상세 조정 */}
-      {(hasAllocationControls || applicationCosts.length > 0 || reviewOrders.length > 0) && (
-        <div className="space-y-3 border-t-2 border-slate-200 pt-5" aria-label="배분 및 적용 주문 상세 조정">
-          <div>
-            <h3 className="text-base font-bold text-slate-800">배분·적용 주문 상세 조정</h3>
-            <p className="text-sm text-slate-500">비용 항목별 부담 주문 연결이나 상대방 배분 방식을 개별 수정할 때만 펼쳐 확인하세요.</p>
-          </div>
-          <CostAllocationSection stages={stages} parties={parties} applicationCosts={applicationCosts} label={label}
-            onUpdateCost={onUpdateCost} onGoToExpense={onGoToExpense} expenseIssues={main.expenseIssues}
-            applicationNeedsReview={!!application.errors.length || applicationUnallocated} />
-
-          {application.lines.length > 0 && <details className="space-y-2 rounded-lg border border-slate-200 p-3 text-sm">
-            <summary className="cursor-pointer text-sm font-semibold text-blue-800">소송비용확정신청비용 적용 근거</summary>
-            <ul className="space-y-1">
-              {application.lines.map((line, index) => <li key={index}>
-                {line.kind} · {partyName(line.debtor)} → {partyName(line.owner)}: <strong>{money(line.amount)}</strong>
-                <span className="ml-2 text-slate-600">{line.basis}</span>
-              </li>)}
-            </ul>
-          </details>}
-          {applicationCosts.length > 0 && !application.errors.length && <button type="button" onClick={onGoToApplicationBasis}
-            className="text-sm font-semibold text-blue-800 underline">② 신청비용 부담 기준 확인</button>}
-
-          {reviewOrders.map(({ stage, rule, lines }) => <details key={stage.id + ':' + rule.id} className="space-y-2 rounded-lg border border-slate-200 p-3 text-sm">
-            <summary className="cursor-pointer text-sm font-semibold text-blue-800">{reviewTerms(stage).action}로 인한 비용 부담 계산 상세</summary>
-            <p>{describeOrder(rule, parties, label, stage)}</p>
-            <ul className="space-y-1">
-              {lines.map((line, i) => <li key={i}>
-                {line.kind} · {partyName(line.debtor)} → {partyName(line.owner)}: <strong>{money(line.amount)}</strong>
-                <span className="ml-2 text-slate-600">{line.formula}</span>
-              </li>)}
-            </ul>
-          </details>)}
-        </div>
       )}
 
       {/* PDF 인쇄 / 미리보기 모달 */}

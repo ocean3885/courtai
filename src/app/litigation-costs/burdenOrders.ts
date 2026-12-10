@@ -154,10 +154,11 @@ export function summarizeOrders(stages: Stage[], parties: Party[]) {
       stages.slice(index).some(s => s.rules.some(r => r.claim === '본소' || r.claim === '반소'))
       ? stage.counter || !stages.slice(index + 1).some(isNewAppealCounter) ? ['본소', '반소'] : ['본소'] : [undefined];
     for (const owner of owners) {
-      const opponents = claimOpponentIds(stage, owner.id);
       for (const claim of claims) {
         if (isUnchallengedCassationClaim(stage, claim)) continue;
         if (claim === '반소' && newCounter && !appealCounterFilingIds(stage.appealCounterFiling).includes(owner.id)) continue;
+        const effectiveClaim = claim ?? (!stage.counter ? '본소' : undefined);
+        const opponents = effectiveClaim ? claimOpponentIds(stage, owner.id, parties, effectiveClaim) : undefined;
         const directionStage = claim === '반소' ? stages.slice(index).find((s, offset) => reviewScopeValues(s)?.counter &&
           s.rules.some(r => (offset === 0 || r.scope === '소송총비용') && r.claim === '반소' && r.appealPart)) : undefined;
         const counter = directionStage && reviewScopeValues(directionStage)?.counter;

@@ -1,12 +1,13 @@
 'use client';
 import { type ReactNode } from 'react';
-import { costOwnerIds, isApplicantSideParty, type Cost, type Party, type PartySide, type Stage } from './caseInput';
+import { costOwnerIds, isApplicantSideParty, usesClaimRelations, type Cost, type Party, type PartySide, type Stage } from './caseInput';
 import { reviewScopeValues, reviewTerms } from './appealValues';
 import { CostEditor } from './CostEditor';
 import { ExpansionStampFeeReference, CounterFilingStampFeeReference, StampFeeReference } from './StampFeeReference';
 import { Field, Pick, button } from './formControls';
 import { isTotalStamp, stampScopeIssue, stampScopes, stampScopeValue, syncTotalStampOwners, totalStampOwnerIds } from './stampCosts';
 import { totalStampPartyValue } from './costReview';
+import { claimOwnerAmounts } from './relationValues';
 import { convertTotalStampCosts } from './totalStampConversion';
 import { isNewAppealCounter } from './appealCounter';
 import { openAppealAllocation } from './AppealValueSection';
@@ -143,15 +144,27 @@ export function AppealStampSection({ stage: s, stages, parties, side, label, onC
 
           {normalizedMethod !== '균분' && scopes.map(scope => {
             const key = scope.claim === '본소' ? 'main' : 'counter';
-            const ownerValues = scope.ownerIds.map(id => ({
-              id,
-              party: parties.find(p => p.id === id),
-              value: totalStampPartyValue(cost, s, id, scope.claim),
-            }));
-            const hasScopeMissing = scope.ownerIds.length > 1 && ownerValues.some(row => row.value === null);
             const hasScopeLegacyPartyValues = Boolean(
               allocation?.partyValues?.[key] && Object.keys(allocation.partyValues[key]!).length > 0
             );
+            const useMatrixOwners = scope.ownerIds.length > 1 && !hasScopeLegacyPartyValues && usesClaimRelations(s, scope.claim);
+            let matrixValues: bigint[] | null = null;
+            let matrixError = '';
+            if (useMatrixOwners) {
+              try {
+                matrixValues = claimOwnerAmounts(s, parties, scope.ownerIds, scope.claim);
+              } catch (error) {
+                matrixError = (error as Error).message;
+              }
+            }
+            const ownerValues = scope.ownerIds.map((id, idx) => ({
+              id,
+              party: parties.find(p => p.id === id),
+              value: useMatrixOwners
+                ? (matrixValues ? matrixValues[idx] : null)
+                : totalStampPartyValue(cost, s, id, scope.claim),
+            }));
+            const hasScopeMissing = scope.ownerIds.length > 1 && (Boolean(matrixError) || ownerValues.some(row => row.value === null));
             if (scope.ownerIds.length <= 1 && !hasScopeLegacyPartyValues) return null;
             return (
               <div key={scope.key} className="mt-2 space-y-1.5 text-xs text-slate-600">
@@ -163,7 +176,7 @@ export function AppealStampSection({ stage: s, stages, parties, side, label, onC
                 </p>
                 {hasScopeMissing && (
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-amber-800">위 &lsquo;{scope.claim} 비용 안분 기준&rsquo;에서 당사자별 소가를 입력하거나 배분 기준을 균분으로 변경하세요.</span>
+                    <span className="text-amber-800">{matrixError || <>위 &lsquo;{scope.claim} 비용 안분 기준&rsquo;에서 당사자별 소가를 입력하거나 배분 기준을 균분으로 변경하세요.</>}</span>
                     <button type="button" className={button} onClick={() => openAppealAllocation(s, scope.claim)}>
                       {scope.claim} 비용 안분 기준 설정
                     </button>

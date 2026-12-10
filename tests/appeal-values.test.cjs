@@ -261,9 +261,8 @@ test('각자의 상고로 인한 비용은 인정 보수에 상대방 불복비�
   assert.match(html, /620,000원/);
   assert.match(html, /송달료 양측 균분/);
   const resultsHtml = renderToStaticMarkup(createElement(CostReview, { ...restored, label: p => p.id }));
-  assert.match(resultsHtml, /상고로 인한 비용 부담 계산 상세/);
   assert.match(resultsHtml, /620,000원/);
-  assert.match(resultsHtml, /피신청인 측 불복금액 40,000,000원 ÷ 전체 상고심 소가 100,000,000원/);
+  assert.doesNotMatch(resultsHtml, /배분·적용 주문 상세 조정/);
 
   const legacy = { ...s, costs: [...s.costs, cost('legacy', 'a', '인지대', 3000)] };
   const legacyResult = run(legacy);

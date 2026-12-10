@@ -99,6 +99,7 @@ test('지정한 측의 본소와 상대 측의 반소 소가를 각각 집계하
   first.members.a = { value: '9999', counterValue: '500' };
   first.members.a3 = { value: '9999', counterValue: '2000' };
   first.members.b = { value: '1000', counterValue: '8888' };
+  first.costs[0].claim = '반소';
 
   assert.equal(stageEffectiveValue(first, people), 50000000n);
   assert.equal(counterEffectiveValue(first, people), 9000n);

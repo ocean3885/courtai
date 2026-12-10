@@ -206,7 +206,15 @@ test('일부 당사자 항소: 소송총비용 주문은 해당 관계만 변경
 test('관계별 소가는 각 귀속자의 방향에 적용하고 공동비용 원액은 한 번만 합산', () => {
   const f = sample35081(), s = f.stages[0];
   s.rules = [rule({ mode: '2측 전부 부담' })];
-  s.members = { a: { value: '4000', relationValues: { b: '3000', c: '1000' } }, a2: { value: '2000', relationValues: { b: '500', c: '1500' } }, b: { value: '3500' }, c: { value: '2500' } };
+  s.mainValueTarget = '신청인측';
+  s.useClaimRelations = true;
+  s.claimRelations = [
+    { id: '1', plaintiffId: 'a', defendantIds: ['b'], amount: '3000' },
+    { id: '2', plaintiffId: 'a', defendantIds: ['c'], amount: '1000' },
+    { id: '3', plaintiffId: 'a2', defendantIds: ['b'], amount: '500' },
+    { id: '4', plaintiffId: 'a2', defendantIds: ['c'], amount: '1500' },
+  ];
+  s.members = { a: {}, a2: {}, b: {}, c: {} };
   s.costs = [expense('shared', 'a', '송달료', '200000', { shared: true, ids: ['a', 'a2'], method: '균분', opponentMethod: '안분' })];
   f.applicationCosts = [];
   const r = calculate(f);

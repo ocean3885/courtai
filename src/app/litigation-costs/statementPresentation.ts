@@ -1,7 +1,9 @@
 import { summarizeOrders } from './burdenOrders';
 import { describeOrder, type LitigationCalculation } from './litigationCalculation';
 import { relationKey } from './relationIndex';
+import { stageClaimRelations } from './relationValues';
 import { claimPlaintiffs, stageLevel, usesClaimRelations, isApplicantSideParty, type Cost, type Party, type Stage } from './caseInput';
+import { claimExpansionIncreaseTotal, expansionIncrease } from './claimExpansions';
 import { ordinaryFeeFormula } from './ordinaryFee';
 import { isReviewBurdenMode, reviewScopeValues } from './appealValues';
 import { isNewAppealCounter } from './appealCounter';
@@ -17,7 +19,7 @@ function rateText({ n, d }: Amount) {
 
 export function appliedOrderSummary(stages: Stage[], parties: Party[], label: (p: Party) => string) {
   const { rows, issues } = summarizeOrders(stages, parties);
-  if ((stages.length === 1 && !stages[0].allocateToClaimOpponents) || issues.length || !rows.length || stages.some(s => s.rules.some(r => isReviewBurdenMode(r.mode))))
+  if ((stages.length === 1 && !stages[0].allocateToClaimOpponents && !stages[0].allocateToCounterClaimOpponents) || issues.length || !rows.length || stages.some(s => s.rules.some(r => isReviewBurdenMode(r.mode))))
     return stages.flatMap((stage, i) => stage.rules.map(rule =>
       stageLevel(stage, i) + ' · ' + describeOrder(rule, parties, label, stage)));
   const summaries = new Map<string, { owner: Party; context: string; order: string; opponents: Set<string> }>();
@@ -230,7 +232,9 @@ export function buildValueSummaryTable(
   const hasScopeValues = stages.some(s => Boolean(reviewScopeValues(s)));
   const hasExpansions = stages.some(s => Boolean(s.claimExpansions?.length));
   const hasIndividual = stages.some(s =>
-    Boolean(usesClaimRelations(s) && s.claimRelations?.length) || s.useIndividualValues === true ||
+    Boolean(usesClaimRelations(s, '본소') && s.claimRelations?.length) ||
+    Boolean(usesClaimRelations(s, '반소') && s.counterClaimRelations?.length) ||
+    s.useIndividualValues === true ||
     s.useCounterIndividualValues === true ||
     Boolean(s.mainValues?.length) ||
     Boolean(s.counterValues?.length) ||
@@ -239,12 +243,29 @@ export function buildValueSummaryTable(
   if (!hasMultipleStages && !hasCounter && !hasScopeValues && !hasExpansions && !hasIndividual) return null;
 
   if (hasIndividual) {
-    const columns = stageResults.flatMap(({ stage, level }) => stage.counter
-      ? [
-          { key: `${stage.id}:main`, stageId: stage.id, stageLabel: level, claimLabel: '본소' as const, counter: false },
-          { key: `${stage.id}:counter`, stageId: stage.id, stageLabel: level, claimLabel: isNewAppealCounter(stage) ? '신규 반소' : '반소', counter: true },
-        ]
-      : [{ key: `${stage.id}:main`, stageId: stage.id, stageLabel: level, claimLabel: '소가', counter: false }]);
+    const columns: { key: string; stageId: string; stageLabel: string; claimLabel: string; counter: boolean; expansionClaim?: '본소' | '반소' }[] =
+      stageResults.flatMap(({ stage, level }) => {
+        const base = stage.counter
+          ? [
+              { key: `${stage.id}:main`, stageId: stage.id, stageLabel: level, claimLabel: '본소', counter: false },
+              { key: `${stage.id}:counter`, stageId: stage.id, stageLabel: level, claimLabel: isNewAppealCounter(stage) ? '신규 반소' : '반소', counter: true },
+            ]
+          : [{ key: `${stage.id}:main`, stageId: stage.id, stageLabel: level, claimLabel: '소가', counter: false }];
+        const expClaims = (['본소', '반소'] as const).filter(claim =>
+          stage.claimExpansions?.some(expansion => expansion.claim === claim),
+        );
+        return [
+          ...base,
+          ...expClaims.map(claim => ({
+            key: `${stage.id}:exp:${claim}`,
+            stageId: stage.id,
+            stageLabel: level,
+            claimLabel: `${claim} 청구확장`,
+            counter: claim === '반소',
+            expansionClaim: claim,
+          })),
+        ];
+      });
 
     const activeParties = parties.filter(party => stages.some(s => Boolean(s.members[party.id])));
     const display = (value: bigint | null) => value === null ? '미입력' : num(value);
@@ -254,45 +275,112 @@ export function buildValueSummaryTable(
         const stage = stages.find(s => s.id === col.stageId)!;
         if (!stage.members[party.id])
           return col.stageLabel === '항소심' ? '항소 미참여' : col.stageLabel + ' 미참여';
+        if (col.expansionClaim) {
+          const matched = (stage.claimExpansions || []).filter(
+            expansion => expansion.claim === col.expansionClaim && expansion.partyId === party.id,
+          );
+          if (!matched.length) return '—';
+          const increases = matched.map(expansionIncrease);
+          return increases.some(v => v === null)
+            ? '미입력'
+            : num(increases.reduce<bigint>((sum, v) => sum + v!, 0n));
+        }
         return display(stageMemberValue(stage, party.id, col.counter));
       }),
     }));
     for (const [i, col] of columns.entries()) {
+      if (col.expansionClaim) continue;
       const stage = stages.find(s => s.id === col.stageId)!;
-      if (!usesClaimRelations(stage) || !stage.claimRelations?.length) continue;
-      const claims = stage.claimRelations;
+      const colClaim = col.counter ? '반소' : '본소';
+      if (!usesClaimRelations(stage, colClaim)) continue;
+      const claims = stageClaimRelations(stage, colClaim);
+      if (!claims.length) continue;
+
       const compact = new Set(claims.map(r => r.plaintiffId)).size === 1 &&
         claims.every(r => claimPlaintiffs(r).length === 1 && r.defendantIds.length === 1);
+      const pSimple = claims.every(r => claimPlaintiffs(r).length === 1);
+      const dSimple = claims.every(r => r.defendantIds.length === 1);
+
       for (const row of rows) {
         if (!stage.members[row.partyId]) continue;
-        const filed = claims.some(r => claimPlaintiffs(r).includes(row.partyId));
-        const against = claims.filter(r => r.defendantIds.includes(row.partyId));
-        if (compact && against.length) {
-          row.cells[i] = against.every(r => /^\d{1,16}$/.test(r.amount))
-            ? num(against.reduce((sum, r) => sum + BigInt(r.amount), 0n)) : '미입력';
+        const party = activeParties.find(p => p.id === row.partyId);
+        const isMainPlaintiff = Boolean(party && stage.mainValueTarget &&
+          (stage.mainValueTarget === '신청인측') === isApplicantSideParty(party));
+        const isPlaintiff = colClaim === '반소' ? !isMainPlaintiff : isMainPlaintiff;
+
+        if (compact) {
+          const against = claims.filter(r => r.defendantIds.includes(row.partyId));
+          if (against.length) {
+            row.cells[i] = against.every(r => /^\d{1,16}$/.test(r.amount))
+              ? num(against.reduce((sum, r) => sum + BigInt(r.amount), 0n)) : '미입력';
+          } else {
+            const filed = claims.some(r => claimPlaintiffs(r).includes(row.partyId));
+            row.cells[i] = filed ? '상대방별 표시' : '미입력';
+          }
+          continue;
+        }
+
+        if (isPlaintiff && pSimple) {
+          const matched = claims.filter(r => claimPlaintiffs(r).includes(row.partyId));
+          row.cells[i] = matched.length
+            ? matched.every(r => /^\d{1,16}$/.test(r.amount))
+              ? num(matched.reduce((sum, r) => sum + BigInt(r.amount), 0n)) : '미입력'
+            : '미입력';
+        } else if (!isPlaintiff && dSimple) {
+          const matched = claims.filter(r => r.defendantIds.includes(row.partyId));
+          row.cells[i] = matched.length
+            ? matched.every(r => /^\d{1,16}$/.test(r.amount))
+              ? num(matched.reduce((sum, r) => sum + BigInt(r.amount), 0n)) : '미입력'
+            : '미입력';
         } else {
-          row.cells[i] = filed || against.length ? (compact ? '상대방별 표시' : '청구별 표시') : '미입력';
+          const hasAny = claims.some(r =>
+            isPlaintiff ? claimPlaintiffs(r).includes(row.partyId) : r.defendantIds.includes(row.partyId));
+          row.cells[i] = hasAny ? '청구별 표시' : '미입력';
         }
       }
-      if (!compact) {
+
+      if (!compact && (!pSimple || !dSimple)) {
         const name = (id: string) => rows.find(row => row.partyId === id)?.partyName || '당사자 미선택';
+        const pRole = colClaim === '반소' ? '반소원고' : '원고';
+        const dRole = colClaim === '반소' ? '반소피고' : '피고';
         for (const claim of claims) {
+          if (claimPlaintiffs(claim).length <= 1 && claim.defendantIds.length <= 1) continue;
           const cells = columns.map(() => '—');
           cells[i] = /^\d{1,16}$/.test(claim.amount) ? num(BigInt(claim.amount)) : '미입력';
-          rows.push({ partyId: col.key + ':' + claim.id, cells, partyName:
-            (claimPlaintiffs(claim).map(name).join(', ') || '원고 미선택') + ' → ' +
-            (claim.defendantIds.map(name).join(', ') || '피고 미선택') +
-            (claim.defendantIds.length > 1 || claimPlaintiffs(claim).length > 1 ? ' (공통 청구)' : '') });
+          rows.push({
+            partyId: `${col.key}:${claim.id}`,
+            cells,
+            partyName: `${claimPlaintiffs(claim).map(name).join(', ') || `${pRole} 미선택`} → ${claim.defendantIds.map(name).join(', ') || `${dRole} 미선택`} (공통 청구)`,
+          });
         }
       }
     }
-    const totals = stageResults.map(({ stage, value }) => ({ key: stage.id, span: stage.counter ? 2 : 1,
-      direct: !stage.counter && !reviewScopeValues(stage), amount: value }));
+    const totals = stageResults.map(({ stage, value }) => {
+      const expCount = (['본소', '반소'] as const).filter(c => stage.claimExpansions?.some(e => e.claim === c)).length;
+      return {
+        key: stage.id,
+        span: (stage.counter ? 2 : 1) + expCount,
+        direct: !stage.counter && !reviewScopeValues(stage),
+        amount: value,
+      };
+    });
     const totalLabel = stages.every(stage => !stage.counter && !reviewScopeValues(stage))
       ? '심급 전체 소가(직접 입력)' : '심급 전체 소가';
-    const claimTotals = hasCounter ? stageResults.flatMap(sr => sr.stage.counter
-      ? [sr.mainValue, sr.counterValue] : [sr.mainValue]) : undefined;
-    return { mode: 'parties', columns, rows, totals, totalLabel, claimTotals };
+    const claimTotals = (hasCounter || hasExpansions)
+      ? columns.map(col => {
+          const sr = stageResults.find(item => item.stage.id === col.stageId)!;
+          if (col.expansionClaim) return claimExpansionIncreaseTotal(sr.stage, col.expansionClaim);
+          return col.counter ? sr.counterValue : sr.mainValue;
+        })
+      : undefined;
+    return {
+      mode: 'parties',
+      columns: columns.map(({ key, stageLabel, claimLabel }) => ({ key, stageLabel, claimLabel })),
+      rows,
+      totals,
+      totalLabel,
+      claimTotals,
+    };
   }
 
   const columns: { key: string; label: string; main: bigint | null; counter: bigint | null; total: bigint | null }[] = [];
@@ -300,24 +388,62 @@ export function buildValueSummaryTable(
     const scope = reviewScopeValues(sr.stage);
     const parseOpt = (v: string | undefined) => v && /^\d{1,16}$/.test(v) ? BigInt(v) : null;
     if (scope) {
+      const hasPriorCounter = Boolean(scope.counter);
       const pMain = scope.main.plaintiff.partyIds.length ? parseOpt(scope.main.plaintiff.amount) : 0n;
       const dMain = scope.main.defendant.partyIds.length ? parseOpt(scope.main.defendant.amount) : 0n;
-      const pCounter = scope.counter ? (scope.counter.plaintiff.partyIds.length ? parseOpt(scope.counter.plaintiff.amount) : 0n) : null;
-      const dCounter = scope.counter ? (scope.counter.defendant.partyIds.length ? parseOpt(scope.counter.defendant.amount) : 0n) : null;
-      if ((pMain ?? 0n) > 0n || (pCounter ?? 0n) > 0n) {
-        const m = pMain ?? 0n, c = pCounter ?? 0n;
-        columns.push({ key: `${sr.stage.id}:p`, label: `${sr.level} 원고 불복`, main: m, counter: sr.stage.counter ? c : null, total: m + c });
+      const pCounterDefendant = scope.counter ? (scope.counter.defendant.partyIds.length ? parseOpt(scope.counter.defendant.amount) : 0n) : null;
+      const dCounterPlaintiff = scope.counter ? (scope.counter.plaintiff.partyIds.length ? parseOpt(scope.counter.plaintiff.amount) : 0n) : null;
+      const combineClaim = (m: bigint, c: bigint) =>
+        hasPriorCounter && sr.stage.counterFeeMode === '흡수' ? (m > c ? m : c) : m + c;
+      if ((pMain ?? 0n) > 0n || (pCounterDefendant ?? 0n) > 0n) {
+        const m = pMain ?? 0n, c = pCounterDefendant ?? 0n;
+        columns.push({
+          key: `${sr.stage.id}:p`,
+          label: `${sr.level} ${hasPriorCounter ? '원고(반소피고)' : '원고'} 불복`,
+          main: m,
+          counter: hasPriorCounter ? c : null,
+          total: combineClaim(m, c),
+        });
       }
-      if ((dMain ?? 0n) > 0n || (dCounter ?? 0n) > 0n) {
-        const m = dMain ?? 0n, c = dCounter ?? 0n;
-        columns.push({ key: `${sr.stage.id}:d`, label: `${sr.level} 피고 불복`, main: m, counter: sr.stage.counter ? c : null, total: m + c });
+      if ((dMain ?? 0n) > 0n || (dCounterPlaintiff ?? 0n) > 0n) {
+        const m = dMain ?? 0n, c = dCounterPlaintiff ?? 0n;
+        columns.push({
+          key: `${sr.stage.id}:d`,
+          label: `${sr.level} ${hasPriorCounter ? '피고(반소원고)' : '피고'} 불복`,
+          main: m,
+          counter: hasPriorCounter ? c : null,
+          total: combineClaim(m, c),
+        });
       }
       if (isNewAppealCounter(sr.stage) && sr.counterValue !== null) {
         columns.push({ key: `${sr.stage.id}:new-counter`, label: `${sr.level} 신규 반소`, main: null, counter: sr.counterValue, total: sr.counterValue });
       }
-      continue;
+    } else {
+      columns.push({ key: sr.stage.id, label: sr.level, main: sr.mainValue, counter: sr.stage.counter ? sr.counterValue : null, total: sr.value });
     }
-    columns.push({ key: sr.stage.id, label: sr.level, main: sr.mainValue, counter: sr.stage.counter ? sr.counterValue : null, total: sr.value });
+    if (sr.stage.claimExpansions?.length) {
+      const hasMainExp = sr.stage.claimExpansions.some(e => e.claim === '본소');
+      const hasCounterExp = sr.stage.claimExpansions.some(e => e.claim === '반소');
+      const mainExp = hasMainExp ? claimExpansionIncreaseTotal(sr.stage, '본소') : null;
+      const counterExp = hasCounterExp ? claimExpansionIncreaseTotal(sr.stage, '반소') : null;
+      const expLabel = hasMainExp && hasCounterExp
+        ? `${sr.level} 청구확장`
+        : hasCounterExp
+          ? `${sr.level} 반소원고 청구확장`
+          : `${sr.level} 원고 청구확장`;
+      const expTotal = hasMainExp && hasCounterExp
+        ? (mainExp !== null && counterExp !== null
+            ? (sr.stage.counterFeeMode === '흡수' ? (mainExp > counterExp ? mainExp : counterExp) : mainExp + counterExp)
+            : null)
+        : hasCounterExp ? counterExp : mainExp;
+      columns.push({
+        key: `${sr.stage.id}:exp`,
+        label: expLabel,
+        main: hasMainExp ? mainExp : null,
+        counter: hasCounterExp ? counterExp : null,
+        total: expTotal,
+      });
+    }
   }
   const rows: { label: string; cells: (bigint | null)[] }[] = [
     { label: '본소', cells: columns.map(c => c.main) },

@@ -32,8 +32,6 @@ export type Member = {
   valueType?: MemberValueType;
   counterRole: string;
   counterValue?: string;
-  relationValues?: Record<string, string>;
-  counterRelationValues?: Record<string, string>;
 };
 export type DeliveryDetail = {
   incurred?: string;
@@ -113,15 +111,19 @@ export type Rule = {
   rightWeights?: Record<string, string>;
 };
 export type RecordedValue = { id: string; side?: PartySide; ids: string[]; amount: string };
-export type ClaimRelation = { id: string; plaintiffId: string; additionalPlaintiffIds?: string[]; defendantIds: string[]; amount: string };
+export type ClaimRelation = { id: string; plaintiffId: string; additionalPlaintiffIds?: string[]; defendantIds: string[]; amount: string; common?: boolean };
 export function claimPlaintiffs(row: ClaimRelation): string[] {
   return [row.plaintiffId, ...(row.additionalPlaintiffIds ?? [])].filter(Boolean);
 }
 
 export type PartialCounterParties = { counterPlaintiffIds: string[]; counterDefendantIds: string[] };
 export type Stage = {
+  useClaimRelations?: boolean;
+  useCounterClaimRelations?: boolean;
   claimRelations?: ClaimRelation[];
+  counterClaimRelations?: ClaimRelation[];
   allocateToClaimOpponents?: boolean;
+  allocateToCounterClaimOpponents?: boolean;
   mainValues?: RecordedValue[];
   counterValues?: RecordedValue[];
   id: string;
@@ -172,8 +174,14 @@ export function expenseInputId(stageId: string | undefined, costId: string): str
   return `cost-expense-${stageId ?? 'application'}:${costId}`;
 }
 
-export function usesClaimRelations(stage: Stage): boolean {
-  return stage.level === '1심' && !stage.counter && stage.claimRelations !== undefined;
+export function usesClaimRelations(stage: Stage, claim: '본소' | '반소' = '본소'): boolean {
+  if (claim === '반소') {
+    if (!stage.counter) return false;
+    if (stage.useCounterClaimRelations !== undefined) return stage.useCounterClaimRelations;
+    return Boolean(stage.counterClaimRelations?.length);
+  }
+  if (stage.useClaimRelations !== undefined) return stage.useClaimRelations;
+  return Boolean(stage.claimRelations?.length);
 }
 
 export function inferFirstStagePlaintiffSide(s: Stage, parties: Party[]): PartySide | undefined {

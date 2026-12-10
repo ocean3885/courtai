@@ -43,14 +43,13 @@ test('공통비용은 청구별 배분 후 각 청구의 귀속자·상대방 �
   assert.deepEqual([...result.ownerTotals].map(([id, value]) => [id, money(value)]), [['b1', '800원'], ['b2', '800원']]);
 });
 
-test('기존 저장 사건은 종전 안분 방식을 유지하고 청구별 전환 후에는 누락 금액을 추정하지 않는다', () => {
+test('별도 플래그 없이도 청구별 안분 방식을 기본 적용하고 누락 금액을 추정하지 않는다', () => {
   const s = fixture('본소');
   delete s.allocationByClaim;
-  const legacy = reviewCosts([s], parties);
-  assert.deepEqual(legacy.errors, []);
-  assert.deepEqual(lines(legacy), [['b1', 'a1', '900원'], ['b1', 'a2', '300원'], ['b2', 'a1', '300원'], ['b2', 'a2', '100원']]);
-  assert.deepEqual(lines(reviewCosts([JSON.parse(JSON.stringify(s))], parties)), lines(legacy));
-  s.allocationByClaim = true;
+  const result = reviewCosts([s], parties);
+  assert.deepEqual(result.errors, []);
+  assert.deepEqual(lines(result), [['b1', 'a1', '300원'], ['b1', 'a2', '100원'], ['b2', 'a1', '900원'], ['b2', 'a2', '300원']]);
+  assert.deepEqual(lines(reviewCosts([JSON.parse(JSON.stringify(s))], parties)), lines(result));
   s.members.b2.value = '';
   assert.match(reviewCosts([s], parties).errors.join(' '), /당사자별 소가/);
 });

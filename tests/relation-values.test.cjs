@@ -2,18 +2,21 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const load = require('./load-ts.cjs')();
 const { reviewCosts, money, resolveFeeBasisValue, claimFeeOwnerAllocation, fraction } = load('src/app/litigation-costs/costReview.ts');
-const { relationAmounts, relationValueIssue, relationOpponents } = load('src/app/litigation-costs/relationValues.ts');
+const { claimRelationIssue, claimRelationParties, claimRelationAmounts } = load('src/app/litigation-costs/relationValues.ts');
+const { usesClaimRelations } = load('src/app/litigation-costs/caseInput.ts');
 const { reviewAutomaticApplicationCosts } = load('src/app/litigation-costs/applicationCosts.ts');
 const parties = ['a', 'a2', 'b', 'c'].map((id, i) => ({ id, name: id, group: i < 2 ? '신청인' : '피신청인' }));
 const expense = (payer, paid) => ({ id: payer, payer, ids: [payer], kind: '송달료', paid: String(paid), refund: '0', shared: false, opponentMethod: '안분' });
 function fixture() {
-  return { id: 'first', level: '1심', value: '6000', mainValueTarget: '신청인측', useIndividualValues: true,
-    members: {
-      a: { value: '4000', relationValues: { b: '3000', c: '1000' } },
-      a2: { value: '2000', relationValues: { b: '500', c: '1500' } },
-      b: { value: '3500', relationValues: { a: '3000', a2: '500' } },
-      c: { value: '2500', relationValues: { a: '1000', a2: '1500' } },
-    }, costs: [], rules: [{ id: 'r', left: ['a', 'a2'], right: ['b', 'c'], mode: '2측 전부 부담', n: '1', d: '2', scope: '1심 비용', claim: '', leftMethod: '균분', rightMethod: '균분' }],
+  return { id: 'first', level: '1심', value: '6000', mainValueTarget: '신청인측', useClaimRelations: true,
+    claimRelations: [
+      { id: '1', plaintiffId: 'a', defendantIds: ['b'], amount: '3000' },
+      { id: '2', plaintiffId: 'a', defendantIds: ['c'], amount: '1000' },
+      { id: '3', plaintiffId: 'a2', defendantIds: ['b'], amount: '500' },
+      { id: '4', plaintiffId: 'a2', defendantIds: ['c'], amount: '1500' },
+    ],
+    members: { a: {}, a2: {}, b: {}, c: {} },
+    costs: [], rules: [{ id: 'r', left: ['a', 'a2'], right: ['b', 'c'], mode: '2측 전부 부담', n: '1', d: '2', scope: '1심 비용', claim: '', leftMethod: '균분', rightMethod: '균분' }],
   };
 }
 const amounts = r => r.lines.map(l => [l.owner, l.debtor, money(l.amount)]);
@@ -40,15 +43,19 @@ test('공동 지출을 귀속자에게 나눈 뒤 각 귀속자의 서로 다른
 
 test('일부 상소에서도 1심 관계별 소가의 분모를 유지하고 해당 상대방의 주문만 교체', () => {
   const first = fixture(); first.costs = [expense('a', 100000)];
-  const appeal = { ...fixture(), id: 'appeal', level: '항소심', members: { a: {}, c: {} }, rules: [{ ...first.rules[0], id: 'r2', left: ['a'], right: ['c'], mode: '비율로 분담', scope: '소송총비용' }] };
+  const appeal = { id: 'appeal', level: '항소심', value: '6000', mainValueTarget: '신청인측', members: { a: {}, c: {} },
+    rules: [{ ...first.rules[0], id: 'r2', left: ['a'], right: ['c'], mode: '비율로 분담', scope: '소송총비용' }], costs: [] };
   const r = reviewCosts([first, appeal], parties);
   assert.deepEqual(r.errors, []);
   assert.deepEqual(amounts(r), [['a', 'b', '75,000원'], ['a', 'c', '12,500원']]);
 });
 
 test('본소·반소 관계별 금액을 별도로 사용하고 입력한 심급 소가 기준 한도와 신청비용 균분은 유지', () => {
-  const s = fixture(); s.counter = '1'; s.useCounterIndividualValues = true;
-  s.members.a.counterValue = '4000'; s.members.a.counterRelationValues = { b: '1000', c: '3000' };
+  const s = fixture(); s.counter = '1'; s.useCounterClaimRelations = true;
+  s.counterClaimRelations = [
+    { id: 'cr1', plaintiffId: 'b', defendantIds: ['a'], amount: '1000' },
+    { id: 'cr2', plaintiffId: 'c', defendantIds: ['a'], amount: '3000' },
+  ];
   s.rules[0].claim = '본소와 반소';
   s.costs = [{ ...expense('a', 100000), claim: '반소' }];
   assert.deepEqual(amounts(reviewCosts([s], parties)), [['a', 'b', '25,000원'], ['a', 'c', '75,000원']]);
@@ -59,30 +66,30 @@ test('본소·반소 관계별 금액을 별도로 사용하고 입력한 심급
   assert(app.lines.every(l => money(l.amount) === '300원'));
 });
 
-test('미입력·합계 불일치·새 상대방 누락은 차단하고 명시적 0원은 구분', () => {
+test('미입력·빈 금액·새 상대방 누락은 차단하고 명시적 0원은 구분', () => {
   const s = fixture(); s.costs = [expense('a', 100000)];
-  assert.match(relationValueIssue({ b: '4000' }, ['b', 'c'], '4000'), /모두 입력/);
-  assert.match(relationValueIssue({ b: '3000', c: '2000' }, ['b', 'c'], '4000'), /합계/);
-  s.members.a.relationValues = { b: '4000', c: '' };
-  assert.match(reviewCosts([s], parties).errors[0], /모두 입력/);
-  s.members.a.relationValues.c = '0';
+  s.claimRelations[1].amount = '';
+  assert.match(claimRelationIssue(s, parties, '본소'), /확인하세요/);
+  assert.match(reviewCosts([s], parties).errors[0], /확인하세요/);
+  s.claimRelations[1].amount = '0';
   assert.deepEqual(amounts(reviewCosts([s], parties)), [['a', 'b', '100,000원'], ['a', 'c', '0원']]);
-  const extra = { id: 'd', group: '피신청인', name: 'd' }; s.members.d = { value: '0' }; s.rules[0].right.push('d');
-  assert.match(reviewCosts([s], [...parties, extra]).errors[0], /모두 입력/);
+  const extra = { id: 'd', group: '피신청인', name: 'd' }; s.members.d = {}; s.rules[0].right.push('d');
+  assert.match(reviewCosts([s], [...parties, extra]).errors[0], /청구 관계와 소가를 입력/);
 });
 
-test('관계별 입력 해제·개별소가 해제·균분 선택 시 기존 계산 유지하고 저장 형식 보존', () => {
+test('매트릭스 해제·균분 선택 시 기존 계산 유지하고 저장 형식 보존', () => {
   const s = fixture();
-  s.useIndividualValues = false;
-  assert.equal(relationAmounts(s, parties, 'a', ['b', 'c'], false), null);
-  s.useIndividualValues = true;
+  s.useClaimRelations = false;
+  assert.equal(usesClaimRelations(s, '본소'), false);
+  s.useClaimRelations = true;
+  assert.deepEqual(claimRelationAmounts(s, parties, 'a', ['b', 'c'], '본소'), [3000n, 1000n]);
   s.costs = [{ ...expense('a', 100000), opponentMethod: '균분' }];
   assert.deepEqual(amounts(reviewCosts([s], parties)), [['a', 'b', '50,000원'], ['a', 'c', '50,000원']]);
   const restored = JSON.parse(JSON.stringify(s));
   assert.deepEqual(amounts(reviewCosts([restored], parties)), amounts(reviewCosts([s], parties)));
-  delete s.members.a.relationValues;
-  assert.equal(relationAmounts(s, parties, 'a', ['b', 'c'], false), null);
-  assert.deepEqual(relationOpponents(s, parties[2], parties).map(p => p.id), ['a', 'a2']);
+  s.useClaimRelations = false;
+  assert.equal(usesClaimRelations(s, '본소'), false);
+  assert.deepEqual(claimRelationParties(s, parties, '본소').plaintiffs.map(p => p.id), ['a', 'a2']);
 });
 
 test('1심 본소 청구 관계를 한번 입력해 양쪽 안분에 사용하고 전체 소가를 독립적으로 유지', () => {

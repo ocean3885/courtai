@@ -40,12 +40,12 @@ test('서면 인지액 참고값은 소가 구간, 심급 배율, 최저액과 �
   assert.equal(minimum.adjustment, '최저액 적용');
 });
 
-test('다수 당사자 공동 인지대의 기존 측별 안분·전체 상대방 배분을 기준 결과로 고정', () => {
+test('다수 당사자 공동 인지대의 청구별 안분·전체 상대방 배분을 기준 결과로 고정', () => {
   const r = calculate(fixture());
   assert.deepEqual(r.errors, []);
-  assert.deepEqual([...r.main.ownerTotals].map(([id, amount]) => [id, money(amount)]), [['a', '100원'], ['a2', '300원']]);
+  assert.deepEqual([...r.main.ownerTotals].map(([id, amount]) => [id, money(amount)]), [['a', '300원'], ['a2', '100원']]);
   assert.deepEqual(r.main.lines.map(line => [line.owner, line.debtor, money(line.amount)]), [
-    ['a', 'b', '50원'], ['a', 'b2', '50원'], ['a2', 'b', '150원'], ['a2', 'b2', '150원'],
+    ['a', 'b', '150원'], ['a', 'b2', '150원'], ['a2', 'b', '50원'], ['a2', 'b2', '50원'],
   ]);
 });
 
@@ -107,8 +107,13 @@ test('청구별 입력은 공동귀속·관계별 소가·주문 제한 및 최�
     const s = appealStage();
     s.costs[0].method = method;
     s.costs[0].opponentMethod = '안분';
-    s.members.a.counterRelationValues = { b: '100', b2: '200' };
-    s.members.a2.counterRelationValues = { b: '25', b2: '75' };
+    s.useCounterClaimRelations = true;
+    s.counterClaimRelations = [
+      { id: 'c1', plaintiffId: 'b', defendantIds: ['a'], amount: '100' },
+      { id: 'c2', plaintiffId: 'b2', defendantIds: ['a'], amount: '200' },
+      { id: 'c3', plaintiffId: 'b', defendantIds: ['a2'], amount: '25' },
+      { id: 'c4', plaintiffId: 'b2', defendantIds: ['a2'], amount: '75' },
+    ];
     s.costs[0].counterRuleId = '반소';
     const before = calculate(s);
     const scope = stampScopes(s, parties, '신청인측').find(scope => scope.claim === '반소');
