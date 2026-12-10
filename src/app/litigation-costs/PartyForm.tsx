@@ -10,7 +10,7 @@ import { AppealValueSection, openAppealAllocation } from './AppealValueSection';
 import { expansionClaimKey, expansionParties } from './claimExpansions';
 
 import {
-  costOwnerIds,
+  claimPlaintiffs, costOwnerIds,
   expenseInputId,
   inferFirstStagePlaintiffSide,
   levels,
@@ -593,7 +593,7 @@ export default function PartyForm() {
   function partyLinks(s: Stage, id: string, removableOrder?: Rule) {
     return [
       ...(s.claimExpansions || []).flatMap(expansion => expansion.partyId === id ? [`${expansion.claim} 청구확장`] : []),
-      ...(s.claimRelations ?? []).flatMap((row, i) => row.plaintiffId === id || row.defendantIds.includes(id)
+      ...(s.claimRelations ?? []).flatMap((row, i) => claimPlaintiffs(row).includes(id) || row.defendantIds.includes(id)
         ? [`본소 청구 관계 ${i + 1}`] : []),
       ...(s.mainValues || []).flatMap((row, i) => row.ids.includes(id) ? [`공통소가 묶음 ${i + 1}`] : []),
       ...(s.counterValues || []).flatMap((row, i) => row.ids.includes(id) ? [`반소 소가 내역 ${i + 1}`] : []),
@@ -1964,8 +1964,9 @@ export default function PartyForm() {
               renderPartyValues={(people, isApplicantSide, claim) => renderSidePartySection(s, sLevel, people, isApplicantSide, claim)}
               counterSettings={renderCounterSettings(s, sLevel)}
               counterFeeSettings={renderCounterFeeSettings(s, sLevel)} />}
-            {(s.claimRelations?.length || showClaimRelations && (applicantPeople.length > 1 || opponentPeople.length > 1)) ? (
+            {(s.claimRelations?.length || showClaimRelations && (s.allocateToClaimOpponents || applicantPeople.length > 1 || opponentPeople.length > 1)) ? (
               <ClaimRelationInput stage={s} parties={people} label={label}
+                changeScope={allocateToClaimOpponents => patchStage(s.id, { allocateToClaimOpponents })}
                 change={claimRelations => patchStage(s.id, { claimRelations })} />
             ) : null}
             {!showClaimRelations && !s.counter && !reviewValues && (

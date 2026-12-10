@@ -4,10 +4,11 @@ import { isApplicantSideParty, type ClaimRelation, type Party, type Stage } from
 import { button, Field, Pick } from './formControls';
 import { claimRelationIssue } from './relationValues';
 
-export function ClaimRelationInput({ stage, parties, label, change }: {
+export function ClaimRelationInput({ stage, parties, label, change, changeScope }: {
   stage: Stage;
   parties: Party[];
   label: (party: Party) => string;
+  changeScope: (enabled: boolean) => void;
   change: (rows: ClaimRelation[]) => void;
 }) {
   const rows = stage.claimRelations ?? [];
@@ -26,15 +27,29 @@ export function ClaimRelationInput({ stage, parties, label, change }: {
       <legend className="px-1 text-sm font-semibold text-slate-900">본소 청구 관계별 소가 · 비용 안분용</legend>
       {stage.counter ? <p className="text-sm text-slate-700">본소만 있는 사건에 적용하는 안분 기준입니다. 반소를 해제하면 다시 적용됩니다.</p> :
       <p className="text-xs leading-relaxed text-slate-600">
-        공동 변호사보수 귀속과 상대방 비용 배분에 사용할 소가를 입력하세요. 피고를 여러 명 선택하면 공통 청구 한 건으로 기록합니다.
+        공동 변호사보수 귀속과 상대방 비용 배분에 사용할 소가를 입력하세요. 원고 또는 피고를 여러 명 선택하면 공통 청구 한 건으로 기록합니다.
         피고별 청구는 행을 각각 추가하세요. 변호사보수 한도에는 1심 전체 소가를 사용합니다.
       </p>}
+      {!stage.counter && (rows.length > 0 || stage.allocateToClaimOpponents) && <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={stage.allocateToClaimOpponents ?? false}
+          onChange={e => changeScope(e.currentTarget.checked)} />
+        1심 본안비용을 각 지출자의 청구 상대방에게만 배분
+      </label>}
       {!canAdd && <p className="text-sm text-slate-700">1심 원고 측과 양쪽 참여 당사자를 먼저 선택하세요.</p>}
       {rows.map((row, i) => (
         <fieldset key={row.id} className="grid items-start gap-3 rounded-md border border-slate-200 bg-white p-3 md:grid-cols-3">
           <legend className="px-1 text-xs font-semibold text-slate-700">청구 관계 {i + 1}</legend>
           <Pick label="원고" value={row.plaintiffId} options={plaintiffs.map(p => p.id)} names={names}
-            change={plaintiffId => update(row.id, { plaintiffId })} />
+            change={plaintiffId => update(row.id, { plaintiffId, additionalPlaintiffIds: plaintiffId ? row.additionalPlaintiffIds?.filter(id => id !== plaintiffId) : undefined })} />
+          {!!row.plaintiffId && plaintiffs.length > 1 && <fieldset className="min-w-0">
+            <legend className="text-sm font-medium">같은 청구의 공동 원고</legend>
+            {plaintiffs.filter(p => p.id !== row.plaintiffId).map(p => <label key={p.id} className="mr-3 inline-flex items-center gap-2">
+              <input type="checkbox" checked={row.additionalPlaintiffIds?.includes(p.id) ?? false}
+                onChange={e => update(row.id, { additionalPlaintiffIds: e.currentTarget.checked
+                  ? [...(row.additionalPlaintiffIds ?? []), p.id] : row.additionalPlaintiffIds?.filter(id => id !== p.id) })} />
+              {label(p)}
+            </label>)}
+          </fieldset>}
           <fieldset className="min-w-0">
             <legend className="text-sm font-medium text-slate-800">상대 피고</legend>
             <div className="mt-1 flex flex-wrap gap-2">

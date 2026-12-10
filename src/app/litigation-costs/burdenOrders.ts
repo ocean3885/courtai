@@ -1,3 +1,4 @@
+import { claimOpponentIds } from './relationValues';
 import { isApplicantSideParty, stageLevel, type AppealRole, type Party, type Rule, type Stage } from './caseInput';
 import { resolveRuleRoutes } from './costReview';
 import { appealPortionValue, isReviewBurdenMode, isUnchallengedCassationClaim, reviewBurdenBasis, reviewScopeValues, reviewTerms } from './appealValues';
@@ -153,6 +154,7 @@ export function summarizeOrders(stages: Stage[], parties: Party[]) {
       stages.slice(index).some(s => s.rules.some(r => r.claim === '본소' || r.claim === '반소'))
       ? stage.counter || !stages.slice(index + 1).some(isNewAppealCounter) ? ['본소', '반소'] : ['본소'] : [undefined];
     for (const owner of owners) {
+      const opponents = claimOpponentIds(stage, owner.id);
       for (const claim of claims) {
         if (isUnchallengedCassationClaim(stage, claim)) continue;
         if (claim === '반소' && newCounter && !appealCounterFilingIds(stage.appealCounterFiling).includes(owner.id)) continue;
@@ -168,6 +170,7 @@ export function summarizeOrders(stages: Stage[], parties: Party[]) {
         for (const appealPart of parts) {
           try {
             for (const route of resolveRuleRoutes(stages, index, owner.id, undefined, claim, appealPart)) {
+              if (opponents && !opponents.has(route.debtor)) continue;
               rows.push({ stage: index, owner: owner.id, opponent: route.debtor, source: route.source, rule: route.rule, claim, appealPart });
             }
           } catch (error) {

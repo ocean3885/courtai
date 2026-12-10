@@ -59,7 +59,8 @@ export function expenseRemark(expense: ReviewedExpense): string {
 }
 
 export function describeOrder(rule: Rule, parties: Party[], label: (p: Party) => string, stage?: Stage): string {
-  const names = (ids: string[]) => ids.map(id => { const p = parties.find(p => p.id === id); return p ? label(p) : '당사자 확인 필요'; }).join(', ');
+  const names = (ids: string[]) => [...parties.filter(p => ids.includes(p.id)).map(label),
+    ...ids.filter(id => !parties.some(p => p.id === id)).map(() => '당사자 확인 필요')].join(', ');
   const left = names(rule.left), right = names(rule.right);
   let content: string;
   try {

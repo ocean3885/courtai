@@ -26,6 +26,7 @@ function shares(ids: string[], method: string, values?: Record<string, string>):
 
 export type ApplicationLine = {
   costId: string; kind: string; owner: string; debtor: string; amount: Amount; formula: string; basis: string;
+  allocationBasis: string; burdenRate: Amount;
   exactAmount: Amount; steps: CalculationStep[];
 };
 
@@ -292,7 +293,9 @@ export function reviewApplicationCosts(costs: Cost[], parties: Party[], stages: 
           const basis = route ? stageLevel(stages[route.source], route.source) + ' · ' + route.rule.scope
             : c.application?.useManualAllocation ? `별도 부담률 입력 · 피신청인 ${formatApplicationRate({ n, d })}`
             : common ? '신청비용 공통 · 별도 기준' : '이 비용 개별 기준';
-          pending.push({ costId: c.id, kind: c.title || c.kind, owner, debtor, basis,
+          pending.push({ allocationBasis: allocation?.opponentMethod === '직접 비율'
+            ? `직접 비율 ${opponentShares[j].n}/${opponentShares[j].d}` : `피신청인 ${opponents.length}명 · 1/${opponents.length}`,
+            burdenRate: fraction(n, d), costId: c.id, kind: c.title || c.kind, owner, debtor, basis,
             ...calculation,
           });
         });

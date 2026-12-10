@@ -252,3 +252,57 @@ test('다수 당사자·본소·반소·각자의 상고 사건에서 소송목�
     assert(plain.includes('소송비용확정신청비용은 본안 주문에서'));
   }
 });
+
+test('저장된 1심 청구 관계의 소가와 직접 입력한 심급 소가를 화면과 인쇄에 표시한다', () => {
+  const f = dualSideFixture();
+  const s = f.stages[0];
+  const applicant = f.parties[0].id;
+  const defendants = f.parties.filter(p => p.group === '피신청인');
+  const d3 = { id: 'd3', name: '피고3', group: '피신청인' };
+  f.parties = [f.parties[0], ...defendants, d3];
+  const ids = [...defendants.map(p => p.id), d3.id];
+  s.members = Object.fromEntries(f.parties.map(p => [p.id, {}]));
+  s.value = '414141226';
+  s.rules = [{ ...s.rules[0], left: [applicant], right: ids, mode: '2측 전부 부담' }];
+  s.costs = [expense('stamp', applicant, '인지대', '120000')];
+  s.claimRelations = ids.map((id, i) => ({ id, plaintiffId: applicant, defendantIds: [id],
+    amount: ['207070613', '207070613', '123456789'][i] }));
+  f.applicationCosts = [];
+  const parse = load('src/lib/litigation-cost-validation.ts').parseLitigationCostCaseData;
+  for (const third of ['123456789', '500000000']) {
+    s.claimRelations[2].amount = third;
+    s.value = third === '500000000' ? third : '414141226';
+    const saved = parse(JSON.parse(JSON.stringify({ ...f, court: '', caseNumber: '', applicationDate: '' })));
+    assert(saved);
+    const calc = calculateLitigationCosts(saved.parties, saved.stages, []);
+    assert.deepEqual(calc.errors, []);
+    for (const type of [View, Statement]) {
+      const plain = text(renderMarkup(type, saved, { calculation: calc }));
+      assert(plain.includes('피고3' + Number(third).toLocaleString('ko-KR')));
+      assert(plain.includes('심급 전체 소가(직접 입력)'));
+    }
+  }
+});
+
+test('일부 항소인의 총비용 주문과 비항소인의 1심 배분 근거가 화면·인쇄에서 일치한다', () => {
+  const f = dualSideFixture();
+  const first = f.stages[0], d3 = { id: 'b3', group: '피신청인', name: '피고3' };
+  f.parties = [f.parties[0], ...f.parties.slice(2), d3];
+  first.members = Object.fromEntries(f.parties.map(p => [p.id, {}]));
+  first.claimRelations = ['b1', 'b2', 'b3'].map((id, i) => ({ id, plaintiffId: 'a1', defendantIds: [id],
+    amount: ['50000000', '30000000', '20000000'][i] }));
+  first.rules[0] = { ...first.rules[0], left: ['a1'], right: ['b3', 'b2', 'b1'], mode: '2측 전부 부담' };
+  first.costs = ['인지대', '변호사보수', '송달료'].map(kind => expense(kind, 'a1', kind, '120000'));
+  first.value = '80000000';
+  f.stages.push({ id: 'appeal', level: '항소심', value: '80000000', members: { a1: {}, b1: {}, b2: {} }, costs: [],
+    rules: [{ ...first.rules[0], id: 'appeal-order', right: ['b2', 'b1'], scope: '소송총비용', mode: '비율로 분담', n: '2', d: '5' }] });
+  f.applicationCosts = [expense('app', 'a1', '인지대', '30000')];
+  const calc = calculateLitigationCosts(f.parties, f.stages, f.applicationCosts);
+  assert.deepEqual(calc.errors, []);
+  assert.equal(calc.settlements.find(row => row.b.id === 'b3').payable.n, 98000n);
+  for (const type of [View, Statement]) {
+    const plain = text(renderMarkup(type, f, { calculation: calc }));
+    for (const value of ['항소 미참여', '소가 안분 20,000,000원 ÷ 100,000,000원', '상대방 3명 · 1/3',
+      '피신청인 3명 · 1/3', '부담률 100%', '상대방 측 60%', '98,000원']) assert(plain.includes(value), value);
+  }
+});

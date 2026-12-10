@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { expenseInputId, stageLevel, type Cost, type Party, type Stage } from './caseInput';
+import { expenseInputId, type Cost, type Party, type Stage } from './caseInput';
 import { money, type Amount, type ReviewedExpense } from './costReview';
 import { calculateLitigationCosts, describeOrder, type LitigationCalculation } from './litigationCalculation';
 import { isReviewBurdenMode, reviewScopeValues, reviewTerms } from './appealValues';
@@ -11,7 +11,7 @@ import { CostStatementModal } from './CostStatementModal';
 import { buildSettlementReport } from './settlementReport';
 import { CostAllocationSection } from './CostAllocationSection';
 import {
-  buildCourtFootnotes,
+  allocationDetails, appliedOrderSummary, pairDetails, buildCourtFootnotes,
   buildStageExpenseRows,
   buildValueSummaryTable,
   formatCourtExpenseRemark,
@@ -49,12 +49,13 @@ function readableWon(amount: Amount): string {
   return `약 ${wholeWon.toLocaleString('ko-KR')}원`;
 }
 
-function SettlementDetails({ rows, label }: { rows: Settlement[]; label: (p: Party) => string }) {
+function SettlementDetails({ rows, label, details }: { details: string[]; rows: Settlement[]; label: (p: Party) => string }) {
   const row = rows[0];
   const recipients = rows.map(item => label(item.receiver)).join(', ');
   return <details className="group text-left">
     <summary aria-label={rows.map(item => label(item.a) + ' · ' + label(item.b)).join(', ') + ' 계산 상세'} className="cursor-pointer whitespace-nowrap text-sm font-semibold text-blue-700 hover:text-blue-900">계산 상세</summary>
     {rows.length > 1 && <p className="mt-2 text-sm text-slate-600">아래 금액은 각 당사자 관계별 금액입니다.</p>}
+    <ul className="mt-2 space-y-1 text-sm">{details.map((detail, i) => <li key={i}>{detail}</li>)}</ul>
     <dl className="mt-2 space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">
       <div><dt>A · 피신청인이 신청인에게 부담할 본안비용</dt><dd className="mt-1 break-all font-medium tabular-nums">{readableWon(row.forward)}</dd></div>
       <div><dt>B · 신청인이 피신청인에게 부담할 본안비용</dt><dd className="mt-1 break-all font-medium tabular-nums">{readableWon(row.reverse)}{row.respondentRecoveryExcluded && ' (판결 주문상 상환 없음)'}</dd></div>
@@ -73,7 +74,7 @@ function ValueSummaryBlock({ table }: { table: ValueSummaryTable }) {
       <table className="w-full min-w-[460px] text-sm" aria-label="소송목적의 값">
         <thead className="bg-slate-50 text-slate-700">
           <tr>
-            <th scope="col" className="border-b border-slate-200 px-3 py-1.5 text-left">당사자</th>
+            <th scope="col" className="border-b border-slate-200 px-3 py-1.5 text-left">당사자 · 비용 안분용 소가(원)</th>
             {table.columns.map(col => (
               <th key={col.key} scope="col" className="border-b border-l border-slate-200 px-3 py-1.5 text-right">
                 {col.stageLabel} {col.claimLabel}
@@ -84,32 +85,27 @@ function ValueSummaryBlock({ table }: { table: ValueSummaryTable }) {
         <tbody>
           {table.rows.map(row => (
             <tr key={row.partyId} className="border-b border-slate-100">
-              <th scope="row" className="px-3 py-1.5 text-left font-medium text-slate-800">{row.roleLabel} {row.partyName}</th>
+              <th scope="row" className="px-3 py-1.5 text-left font-medium text-slate-800">{row.partyName}</th>
               {row.cells.map((val, i) => (
                 <td key={table.columns[i].key} className="border-l border-slate-100 px-3 py-1.5 text-right tabular-nums text-slate-700">
-                  {val === null ? '—' : num(val)}
+                  {val}
                 </td>
               ))}
             </tr>
           ))}
+          {table.claimTotals && <tr className="border-t text-right">
+            <th scope="row" className="px-2 text-left">청구별 사건 소가</th>
+            {table.claimTotals.map((value, i) => <td key={table.columns[i].key} className="px-2">
+              {value === null ? '미입력' : value.toLocaleString('ko-KR')}
+            </td>)}
+          </tr>}
           <tr className="bg-slate-50 font-semibold text-slate-900">
-            <th scope="row" className="px-3 py-1.5 text-left">합계(소가)</th>
-            {table.stageTotals.map((val, i) => (
-              <td key={table.columns[i].key} className="border-l border-slate-200 px-3 py-1.5 text-right tabular-nums">
-                {val === null ? '확인 필요' : num(val)}
-              </td>
-            ))}
+            <th scope="row" className="px-3 py-1.5 text-left">{table.totalLabel}</th>
+            {table.totals.map(total => <td key={total.key} colSpan={total.span} className="px-3 py-1.5 text-right tabular-nums">
+              {total.amount === null ? '확인 필요' : total.amount.toLocaleString('ko-KR')}
+              {total.direct && table.totalLabel === '심급 전체 소가' && ' (직접 입력)'}
+            </td>)}
           </tr>
-          {table.showAllocationTotal && (
-            <tr className="border-t border-slate-200 bg-slate-50 font-semibold text-slate-800">
-              <th scope="row" className="px-3 py-1.5 text-left">합계(안분소가)</th>
-              {table.allocationTotals.map((val, i) => (
-                <td key={table.columns[i].key} className="border-l border-slate-200 px-3 py-1.5 text-right tabular-nums">
-                  {val === null ? '—' : num(val)}
-                </td>
-              ))}
-            </tr>
-          )}
         </tbody>
       </table>
     </div>;
@@ -168,6 +164,7 @@ export function CostReview({ parties, stages, applicationCosts, applicationCaseN
     const party = parties.find(p => p.id === id);
     return party ? label(party) : id;
   };
+  const details = allocationDetails(calculation, partyName);
   const applicants = parties.filter(p => p.group === '신청인');
   const respondents = parties.filter(p => p.group === '피신청인');
   const others = parties.filter(p => p.group === '신청외');
@@ -363,9 +360,7 @@ export function CostReview({ parties, stages, applicationCosts, applicationCaseN
           </div>
           {stages.some(s => s.rules.length > 0) && (
             <ul className="space-y-0.5 pt-1 text-slate-700">
-              {stages.flatMap((s, idx) => s.rules.map((r, rIdx) => (
-                <li key={`${s.id}-${rIdx}`}>• {stageLevel(s, idx)} · {describeOrder(r, parties, label, s)}</li>
-              )))}
+              {appliedOrderSummary(stages, parties, label).map((summary, i) => <li key={i}>{summary}</li>)}
             </ul>
           )}
           {valueTable && <ValueSummaryBlock table={valueTable} />}
@@ -478,7 +473,7 @@ export function CostReview({ parties, stages, applicationCosts, applicationCaseN
                   상환액 산식 = {formula}
                 </p>
               )}
-              {!row.missing && <SettlementDetails rows={rows} label={label} />}
+              {!row.missing && <SettlementDetails rows={rows} label={label} details={pairDetails(details, rows)} />}
             </li>;
           })}
         </ol>

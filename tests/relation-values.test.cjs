@@ -160,3 +160,24 @@ test('공동 변호사보수 원고별 소가는 공통 청구를 한 번 합산
   s.claimRelations.forEach(row => { row.amount = '0'; });
   assert.throws(() => claimFeeOwnerAllocation(s, parties, owners), /소가 합계가 0원/);
 });
+
+test('공동 원고·공동 피고 청구와 지출자별 상대방 범위가 저장 후에도 유지된다', () => {
+  const s = fixture();
+  s.allocateToClaimOpponents = true;
+  s.claimRelations = [
+    { id: 'joint', plaintiffId: 'a', additionalPlaintiffIds: ['a2'], defendantIds: ['b'], amount: '3000' },
+    { id: 'separate', plaintiffId: 'a2', defendantIds: ['c'], amount: '2000' },
+  ];
+  s.costs = [{ ...expense('a', 100000), ids: ['a', 'a2'], shared: true, method: '균분' }];
+  const parse = load('src/lib/litigation-cost-validation.ts').parseLitigationCostCaseData;
+  const saved = parse(JSON.parse(JSON.stringify({ court: '', caseNumber: '', applicationDate: '', parties, stages: [s], applicationCosts: [] })));
+  assert(saved);
+  const r = reviewCosts(saved.stages, parties);
+  assert.deepEqual(r.errors, []);
+  assert.deepEqual(amounts(r), [['a', 'b', '50,000원'], ['a2', 'b', '30,000원'], ['a2', 'c', '20,000원']]);
+  s.rules[0].mode = '1측 전부 부담';
+  s.costs = [expense('b', 3000)];
+  assert.match(reviewCosts([s], parties).errors[0], /공통 청구/);
+  s.costs[0].opponentMethod = '균분';
+  assert.deepEqual(amounts(reviewCosts([s], parties)), [['b', 'a', '1,500원'], ['b', 'a2', '1,500원']]);
+});

@@ -126,3 +126,27 @@ test('상급심에 새 당사자가 추가되어 과거 비용 범위를 넓히�
   const appeal = stage(parties, [], [rule(['b', 'c', 'd'], { scope: '소송총비용' })], { id: 'appeal', level: '항소심' });
   assert.match(reviewCosts([first, appeal], parties).errors[0], /비용 발생 심급의 참여자/);
 });
+
+test('일부 피고만 항소한 경우 1심 보수·인지대는 소가 비율, 송달료는 균분이 기본이다', () => {
+  const kinds = ['변호사보수', '인지대', '송달료'];
+  const first = stage(parties, kinds.map(kind => cost('a', 120000, { id: kind, kind })), [rule(['b', 'c', 'd'])],
+    { useIndividualValues: true });
+  for (const [id, value] of Object.entries({ a: '100000000', b: '50000000', c: '30000000', d: '20000000' })) {
+    first.members[id].value = value;
+  }
+  const appeal = stage(parties.slice(0, 3), [], [rule(['b', 'c'], { scope: '소송총비용', mode: '비율로 분담', n: '2', d: '5' })],
+    { id: 'appeal', level: '항소심' });
+  function nonAppellantAmounts() {
+    const result = reviewCosts([first, appeal], parties);
+    assert.deepEqual(result.errors, []);
+    return result.lines.filter(line => line.debtor === 'd').map(line => money(line.amount));
+  }
+  assert.deepEqual(nonAppellantAmounts(), ['24,000원', '24,000원', '40,000원']);
+  first.mainValueTarget = '신청인측';
+  first.claimRelations = ['b', 'c', 'd'].map((id, i) => ({
+    id, plaintiffId: 'a', defendantIds: [id], amount: ['50000000', '40000000', '10000000'][i],
+  }));
+  assert.deepEqual(nonAppellantAmounts(), ['12,000원', '12,000원', '40,000원']);
+  first.costs[0].opponentMethod = '균분';
+  assert.deepEqual(nonAppellantAmounts(), ['40,000원', '12,000원', '40,000원']);
+});

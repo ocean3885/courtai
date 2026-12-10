@@ -1,4 +1,4 @@
-import { isApplicantSideParty, stageLevel, type Cost, type Member, type Party, type Rule, type Stage } from '@/app/litigation-costs/caseInput';
+import { claimPlaintiffs, isApplicantSideParty, stageLevel, type Cost, type Member, type Party, type Rule, type Stage } from '@/app/litigation-costs/caseInput';
 import { expansionParties } from '@/app/litigation-costs/claimExpansions';
 import { appealCounterFilingCandidates, isNewAppealCounter } from '@/app/litigation-costs/appealCounter';
 
@@ -95,12 +95,14 @@ function validStage(v: unknown): boolean {
       .every(key => optional(v[key], oneOf('합산', '흡수'))) ||
     !['applicantValueRelation', 'opponentValueRelation', 'counterValueRelation']
       .every(key => optional(v[key], oneOf('합산', '흡수', '기타'))) ||
-    !['useIndividualValues', 'useCounterIndividualValues', 'allocationByClaim'].every(key => optional(v[key], v => typeof v === 'boolean')) ||
+    !['useIndividualValues', 'useCounterIndividualValues', 'allocationByClaim', 'allocateToClaimOpponents'].every(key => optional(v[key], v => typeof v === 'boolean')) ||
     !optional(v.mainValueTarget, side) || !optional(v.appellantSelection, oneOf('신청인측', '피신청인측', '양측')) ||
     !optional(v.members, v => dictionary(v, validMember)) ||
     !['mainValues', 'counterValues'].every(key => optional(v[key], v => list(v, validRecordedValue))) ||
     !optional(v.claimRelations, rows => v.level === '1심' &&
       list(rows, row => record(row) && id(row.id) && (row.plaintiffId === '' || id(row.plaintiffId)) &&
+        optional(row.additionalPlaintiffIds, extra => ids(extra) && Array.isArray(extra) &&
+          (!extra.length || !!row.plaintiffId) && !extra.includes(row.plaintiffId)) &&
         ids(row.defendantIds) && amount(row.amount)) && unique(rows as unknown[])) ||
     !optional(v.costs, rows => list(rows, row => validCost(row) && record(row) &&
       (row.stampEntry !== 'cassation' && row.stampEntry !== 'cassation-total' || v.level === '상고심') &&
@@ -180,8 +182,8 @@ export function validateLitigationCostCaseData(v: unknown): boolean {
         (rule.targetStageIds || []).every(id => stageIds.has(id)) &&
         (rule.targetCostIds || []).every(id => costIds.has(id))) ||
       ![...(stage.mainValues || []), ...(stage.counterValues || [])].every(row => known(row.ids)) ||
-      !(stage.claimRelations || []).every(row => known([row.plaintiffId, ...row.defendantIds]) &&
-        [row.plaintiffId, ...row.defendantIds].every(id => !id || Object.hasOwn(stage.members || {}, id))) ||
+      !(stage.claimRelations || []).every(row => known([...claimPlaintiffs(row), ...row.defendantIds]) &&
+        [...claimPlaintiffs(row), ...row.defendantIds].every(id => !id || Object.hasOwn(stage.members || {}, id))) ||
       !Object.values(stage.members || {}).every(member => known([...Object.keys(member.relationValues || {}), ...Object.keys(member.counterRelationValues || {})])) ||
       ![stage.appealValues, stage.appealValuesDraft, stage.cassationValues, stage.cassationValuesDraft]
         .flatMap(scope => [scope?.main, scope?.counter])

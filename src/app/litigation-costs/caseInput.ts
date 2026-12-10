@@ -113,10 +113,15 @@ export type Rule = {
   rightWeights?: Record<string, string>;
 };
 export type RecordedValue = { id: string; side?: PartySide; ids: string[]; amount: string };
-export type ClaimRelation = { id: string; plaintiffId: string; defendantIds: string[]; amount: string };
+export type ClaimRelation = { id: string; plaintiffId: string; additionalPlaintiffIds?: string[]; defendantIds: string[]; amount: string };
+export function claimPlaintiffs(row: ClaimRelation): string[] {
+  return [row.plaintiffId, ...(row.additionalPlaintiffIds ?? [])].filter(Boolean);
+}
+
 export type PartialCounterParties = { counterPlaintiffIds: string[]; counterDefendantIds: string[] };
 export type Stage = {
   claimRelations?: ClaimRelation[];
+  allocateToClaimOpponents?: boolean;
   mainValues?: RecordedValue[];
   counterValues?: RecordedValue[];
   id: string;

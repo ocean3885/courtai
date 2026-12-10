@@ -152,7 +152,7 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
     ) || [];
   const opponentGroups = s ? opponentAllocationGroups(c, stages, stages.findIndex(v => v.id === s.id), parties) : [];
   const showOpponentAllocation = Boolean(c.opponentMethod || opponentGroups.some(g => g.ids.length > 1 &&
-    (claimRelations || g.multipleRules || g.laterOrder || s?.members[g.owner]?.relationValues || s?.members[g.owner]?.counterRelationValues)));
+    (g.method === '안분' || claimRelations || g.multipleRules || g.laterOrder || s?.members[g.owner]?.relationValues || s?.members[g.owner]?.counterRelationValues)));
   const selectedRuleId = (costClaim === '본소' ? c.mainRuleId : costClaim === '반소' ? c.counterRuleId : undefined) || c.ruleId || '';
   const showRuleSelection = showAllocation && s && !totalStamp && !(separateClaims && costClaim === '공통') &&
     !(directionalAppeal && !expansionCounterOrder && !c.stampEntry && (costClaim === '반소' || costClaim === '공통')) &&
