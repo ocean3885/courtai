@@ -52,9 +52,10 @@ function PrintableValueTable({ table }: { table: ValueSummaryTable }) {
     return <div className="mt-3">
       <div className="mb-1 text-xs font-semibold">1) 소송목적의 값</div>
       <table className="w-full border-collapse border border-black text-xs" aria-label="소송목적의 값">
+        {table.singlePartyValueNote && <caption className="caption-bottom py-1 text-left text-[11px] text-slate-600">{table.singlePartyValueNote}</caption>}
         <thead>
           <tr className="bg-slate-50">
-            <th className={cell + ' text-left'}>당사자 · 비용 안분용 소가(원)</th>
+            <th className={cell + ' text-left'}>당사자별 소가(원)</th>
             {table.columns.map(col => (
               <th key={col.key} className={cell + ' text-right'}>{col.stageLabel} {col.claimLabel}</th>
             ))}

@@ -198,6 +198,63 @@ test('결과에서 비고와 주석을 편집하고 저장한 뒤 화면과 인�
     { applicant: calc.totals.applicant + 1000n, respondent: calc.totals.respondent });
 });
 
+test('소가 표는 단독 당사자의 청구 소가와 신규 반소 참여자의 개별 입력액을 표시한다', () => {
+  const f = dualSideFixture();
+  f.parties = [f.parties[0], ...f.parties.slice(2),
+    { id: 'b3', group: '피신청인', name: '1심 확정 피신청인' },
+    { id: 'b4', group: '피신청인', name: '본소 항소 피신청인' }];
+  const first = f.stages[0];
+  first.value = '414141226';
+  first.members = { a1: {}, b1: { value: '207070613' }, b2: { value: '207070613' }, b3: { value: '186800000' } };
+  first.costs = [expense('first-stamp', 'a1', '인지대', '259000')];
+  first.rules = [{ ...first.rules[0], left: ['a1'], right: ['b1', 'b2', 'b3'], mode: '2측 전부 부담' }];
+  f.applicationCosts = [];
+  const appeal = {
+    id: 'appeal', level: '항소심', counter: '반소', appealCounterMode: 'new', counterFeeMode: '합산', mainValueTarget: '신청인측',
+    useIndividualValues: false, useCounterIndividualValues: true, costs: [], rules: [],
+    appealValues: { main: { appellantSide: '피고', plaintiff: { partyIds: [], amount: '' },
+      defendant: { partyIds: ['b1', 'b2', 'b4'], amount: '414141226' } } },
+    appealCounterFiling: { plaintiffIds: ['b1', 'b2'], defendantIds: ['a1'], value: '482420000', number: '' },
+    members: { a1: {}, b1: { counterValue: '180000000' }, b2: { counterValue: '302420000' }, b4: { counterValue: '999' } },
+  };
+  f.stages.push(appeal);
+  const calculation = calculateLitigationCosts(f.parties, f.stages, []);
+  assert.deepEqual(calculation.errors, []);
+  for (const type of [View, Statement]) {
+    const markup = renderMarkup(type, f, { calculation });
+    const table = markup.match(/<table[^>]*aria-label="소송목적의 값"[^>]*>[\s\S]*?<\/table>/)?.[0];
+    assert(table);
+    const rows = [...table.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)].map(row => text(row[1]));
+    assert.match(table, /당사자별 소가\(원\)/);
+    assert.match(table, /개별 입력이 없는 단독 당사자에게는 해당 청구의 전체 소가를 표시합니다/);
+    assert(rows.includes('박경임414,141,226414,141,226482,420,000'));
+    assert(rows.includes('박관수207,070,613균분 적용180,000,000'));
+    assert(rows.includes('이보순207,070,613균분 적용302,420,000'));
+    assert(rows.includes('1심 확정 피신청인186,800,000항소 미참여항소 미참여'));
+    assert(rows.includes('본소 항소 피신청인1심 미참여균분 적용반소 미참여'));
+    assert(rows.includes('청구별 사건 소가414,141,226414,141,226482,420,000'));
+  }
+  assert.deepEqual(appeal.members.a1, {});
+
+  const { buildValueSummaryTable } = load('src/app/litigation-costs/statementPresentation.ts');
+  appeal.useCounterClaimRelations = true;
+  appeal.counterClaimRelations = [
+    { id: 'claim-1', plaintiffId: 'b1', defendantIds: ['a1'], amount: '172000000' },
+    { id: 'claim-2', plaintiffId: 'b2', defendantIds: ['a1'], amount: '0' },
+  ];
+  const matrix = buildValueSummaryTable(f.stages, calculation.stageResults, f.parties, p => p.name);
+  assert.deepEqual(['a1', 'b1', 'b2', 'b4'].map(id => matrix.rows.find(row => row.partyId === id).cells[2]),
+    ['482,420,000', '172,000,000', '0', '반소 미참여']);
+  appeal.counterClaimRelations = appeal.counterClaimRelations.slice(1);
+  const singleRelation = buildValueSummaryTable(f.stages, calculation.stageResults, f.parties, p => p.name);
+  assert.deepEqual(['a1', 'b1', 'b2'].map(id => singleRelation.rows.find(row => row.partyId === id).cells[2]),
+    ['0', '청구 관계 없음', '0']);
+  appeal.useCounterClaimRelations = false;
+  appeal.members.b2.counterValue = '';
+  const incomplete = buildValueSummaryTable(f.stages, calculation.stageResults, f.parties, p => p.name);
+  assert.equal(incomplete.rows.find(row => row.partyId === 'b2').cells[2], '미입력');
+});
+
 test('화면과 인쇄의 소가 표에 양측의 합산·흡수 결과와 당사자별 입력액을 표시한다', () => {
   const f = dualSideFixture();
   const stage = f.stages[0];

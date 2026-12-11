@@ -1208,6 +1208,11 @@ test('항소심에서 단독 당사자 측은 비용 안분용 소가 입력 대
   const calc = calculateLitigationCosts(states[3], states[4], []);
   assert.deepEqual(calc.main.errors, []);
 
+  const { buildValueSummaryTable } = load('src/app/litigation-costs/statementPresentation.ts');
+  const table = buildValueSummaryTable(states[4], calc.stageResults, states[3], p => p.name);
+  assert.deepEqual(['a', 'b', 'b2'].map(id => table.rows.find(row => row.partyId === id).cells),
+    [['50,000,000', '40,000,000'], ['30,000,000', '30,000,000'], ['20,000,000', '10,000,000']]);
+
   // 피신청인 2명 본소 항소 + 피신청인 2명 신규 반소 제기 인지대 모두 위 비용 안분 기준 소가만 사용하고 중복 입력칸을 띄우지 않는다.
   const oppStamp = () => stampSection(f, '피신청인측');
   assert.equal(

@@ -1,4 +1,4 @@
-import { isNewAppealCounter } from './appealCounter';
+import { appealCounterFilingIds, isNewAppealCounter } from './appealCounter';
 import { usesClaimRelations, claimPlaintiffs, isApplicantSideParty, type ClaimRelation, type Party, type Stage } from './caseInput';
 
 export function stageClaimRelations(stage: Stage, claim: '본소' | '반소' = '본소'): ClaimRelation[] {
@@ -7,6 +7,15 @@ export function stageClaimRelations(stage: Stage, claim: '본소' | '반소' = '
 
 export function stageAllocateToClaimOpponents(stage: Stage, claim: '본소' | '반소' = '본소'): boolean {
   return claim === '반소' ? Boolean(stage.allocateToCounterClaimOpponents) : Boolean(stage.allocateToClaimOpponents);
+}
+
+export function claimAllocationParties(stage: Stage, parties: Party[], claim: '본소' | '반소'): Party[] {
+  const active = parties.filter(party => stage.members[party.id]);
+  if (claim === '본소') return active;
+  const ids = isNewAppealCounter(stage) ? appealCounterFilingIds(stage.appealCounterFiling)
+    : stage.partialCounter ? [...stage.partialCounter.counterPlaintiffIds, ...stage.partialCounter.counterDefendantIds]
+    : null;
+  return ids ? active.filter(party => ids.includes(party.id)) : active;
 }
 
 export function claimRelationParties(

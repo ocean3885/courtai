@@ -69,9 +69,12 @@ function ValueSummaryBlock({ table }: { table: ValueSummaryTable }) {
   if (table.mode === 'parties') {
     return <div className="mt-3 overflow-x-auto rounded-lg border border-slate-200">
       <table className="w-full min-w-[460px] text-sm" aria-label="소송목적의 값">
+        {table.singlePartyValueNote && <caption className="caption-bottom border-t border-slate-200 px-3 py-1.5 text-left text-xs text-slate-600">
+          {table.singlePartyValueNote}
+        </caption>}
         <thead className="bg-slate-50 text-slate-700">
           <tr>
-            <th scope="col" className="border-b border-slate-200 px-3 py-1.5 text-left">당사자 · 비용 안분용 소가(원)</th>
+            <th scope="col" className="border-b border-slate-200 px-3 py-1.5 text-left">당사자별 소가(원)</th>
             {table.columns.map(col => (
               <th key={col.key} scope="col" className="border-b border-l border-slate-200 px-3 py-1.5 text-right">
                 {col.stageLabel} {col.claimLabel}

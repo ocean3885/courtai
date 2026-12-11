@@ -1,11 +1,11 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { appealCounterFilingIds, isNewAppealCounter } from './appealCounter';
+import { isNewAppealCounter } from './appealCounter';
 import { costOwnerIds, isApplicantSideParty, usesClaimRelations, type Level, type Party, type Stage } from './caseInput';
 import { ClaimRelationInput } from './ClaimRelationInput';
 import { stageMemberValue } from './costReview';
-import { claimRelationIssue, stageClaimRelations } from './relationValues';
+import { claimAllocationParties, claimRelationIssue, stageClaimRelations } from './relationValues';
 
 export const allocationId = (stageId: string, claim: string) => `allocation-${stageId}-${claim}`;
 
@@ -28,17 +28,7 @@ type Props = {
 export function ClaimAllocationSection({ stage: s, level, claim, parties, label, patchStage, renderPartyValues }: Props) {
   const counter = claim === '반소';
   const newCounter = isNewAppealCounter(s);
-  const filingIds = new Set(appealCounterFilingIds(s.appealCounterFiling));
-  const partialIds = s.partialCounter
-    ? new Set([...s.partialCounter.counterPlaintiffIds, ...s.partialCounter.counterDefendantIds])
-    : null;
-  const people = parties.filter(p => {
-    if (!s.members[p.id]) return false;
-    if (!counter) return true;
-    if (newCounter) return filingIds.has(p.id);
-    if (partialIds) return partialIds.has(p.id);
-    return true;
-  });
+  const people = claimAllocationParties(s, parties, claim);
 
   const applicantPeople = people.filter(isApplicantSideParty);
   const opponentPeople = people.filter(p => !isApplicantSideParty(p));
