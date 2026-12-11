@@ -86,7 +86,7 @@ function dualSideFixture() {
 test('결과에서 비고와 주석을 편집하고 저장한 뒤 화면과 인쇄에 같은 문구를 표시한다', async () => {
   const f = dualSideFixture();
   const calc = calculateLitigationCosts(f.parties, f.stages, f.applicationCosts);
-  let scope, slot, statementNotes, editing;
+  let scope, slot, statementNotes;
   const state = new Map();
   const uiLoad = require('./load-ts.cjs')({ react: {
     useMemo: compute => compute(),
@@ -118,7 +118,6 @@ test('결과에서 비고와 주석을 편집하고 저장한 뒤 화면과 인�
   const page = () => render('review', CostReview, {
     ...f, label: p => p.name, statementNotes,
     onStatementNotesChange(notes) { statementNotes = notes; },
-    onStatementEditActive(active) { editing = active; },
   });
   const click = (tree, title) => {
     const button = find(tree, node => node.type === 'button' &&
@@ -127,7 +126,7 @@ test('결과에서 비고와 주석을 편집하고 저장한 뒤 화면과 인�
     assert(!button.props.disabled, title);
     button.props.onClick();
   };
-  function edit(title, value, action = '적용') {
+  function edit(title, value, action) {
     const editor = find(page(), node => typeof node.type === 'function' && node.props.title === title);
     assert(editor, title);
     const result = () => render(title, editor.type, editor.props);
@@ -135,15 +134,13 @@ test('결과에서 비고와 주석을 편집하고 저장한 뒤 화면과 인�
       const field = find(result(), node => node.type === 'textarea');
       field.props.onChange({ target: { value } });
     }
-    click(result(), action);
+    if (action) click(result(), action);
+    else result().props.onBlur({ currentTarget: { contains: () => false }, relatedTarget: null });
     state.delete(title);
   }
 
-  click(page(), '비고·주석 편집');
   click(page(), '1심 인지대 비고 편집');
-  assert.equal(editing, true);
   edit('1심 인지대 비고', '영수증 확인\n두 번째 줄');
-  assert.equal(editing, false);
   click(page(), '자동 주석 1 편집');
   edit('자동 주석 1', undefined, '숨기기');
   click(page(), '자동 주석 2 편집');
@@ -164,6 +161,10 @@ test('결과에서 비고와 주석을 편집하고 저장한 뒤 화면과 인�
     const markup = renderMarkup(type, f, { statementNotes: data.statementNotes, calculation: calc });
     assert.match(markup, /영수증 확인\n두 번째 줄/);
     assert.match(markup, /공동비용에 관한 수정 주석/);
+    const costTable = markup.match(/<table[^>]*aria-label="(?:심급·비목별 인정 비용|인정 비용 총액)"[^>]*>[\s\S]*?<\/table>/)?.[0];
+    assert(costTable);
+    assert.doesNotMatch(costTable, /판결 주문 자동 적용/);
+    assert.match(costTable, /기발생 12,273/);
     assert.match(markup, /사건 전용 &lt;주석&gt;/);
     assert.doesNotMatch(markup, /변호사보수액은 대법원규칙에 의하여/);
     assert.doesNotMatch(markup, /문구 확인 필요/);
@@ -182,7 +183,7 @@ test('결과에서 비고와 주석을 편집하고 저장한 뒤 화면과 인�
   assert.doesNotMatch(print.slice(print.indexOf('id="cost-statement-printable"')), /산출 근거가 바뀐 편집 문구가 있습니다/);
 
   click(page(), '1심 인지대 비고 편집');
-  edit('1심 인지대 비고', undefined);
+  edit('1심 인지대 비고', '영수증 재확인');
   assert.doesNotMatch(renderMarkup(View, f, { statementNotes }), /문구 확인 필요/);
   click(page(), '1심 인지대 비고 편집');
   edit('1심 인지대 비고', undefined, '자동 문구로 되돌리기');
@@ -191,7 +192,7 @@ test('결과에서 비고와 주석을 편집하고 저장한 뒤 화면과 인�
   click(page(), '직접 작성한 주석 1 편집');
   edit('직접 작성한 주석 1', undefined, '삭제');
   const reset = renderMarkup(View, f, { statementNotes });
-  assert.doesNotMatch(reset, /영수증 확인|사건 전용|문구 확인 필요/);
+  assert.doesNotMatch(reset, /영수증 재확인|사건 전용|문구 확인 필요/);
   assert.match(reset, /변호사보수액은 대법원규칙에 의하여/);
   assert.deepEqual(calculateLitigationCosts(f.parties, f.stages, f.applicationCosts).totals,
     { applicant: calc.totals.applicant + 1000n, respondent: calc.totals.respondent });

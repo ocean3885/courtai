@@ -62,18 +62,11 @@ export function buildStatementNotes(
     };
   }).filter(result => result.rows.length > 0);
 
-  const applicationBasisByCost = new Map<string, string[]>();
-  for (const line of calculation.application.lines) {
-    const lines = applicationBasisByCost.get(line.costId) ?? [];
-    lines.push(`${name(line.owner)} ↔ ${name(line.debtor)}: ${line.basis}`);
-    applicationBasisByCost.set(line.costId, lines);
-  }
   const applicationRows = calculation.application.expenses.map(expense => ({
     expense,
-    remark: remark(['application', expense.cost.id], [
-      ...formatExpenseRemarkLines({ applicant: expense }, parties, name, true),
-      ...(applicationBasisByCost.get(expense.cost.id) ?? []),
-    ], [expense.cost.title, expenseBasis(expense)]),
+    remark: remark(['application', expense.cost.id],
+      formatExpenseRemarkLines({ applicant: expense }, parties, name, true),
+      [expense.cost.title, expenseBasis(expense)]),
   }));
   const { mainSubtotalLines, grandTotalLines } = formatSubtotalRemarks(calculation, twoColumns);
   const mainSubtotal = remark(['main-total'], mainSubtotalLines,

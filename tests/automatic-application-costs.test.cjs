@@ -52,7 +52,10 @@ test('신청비용별·당사자 관계별 주문 지정을 저장하고 자동�
   const { CostStatementModal } = load('src/app/litigation-costs/CostStatementModal.tsx');
   const statement = renderToStaticMarkup(createElement(CostStatementModal, { ...restored, label: p => p.id }));
   const table = statement.match(/<table[^>]+aria-label="인정 비용 총액"[\s\S]*?<\/table>/)[0];
-  assert.match(table, /a ↔ c: 1심 주문 1 · 1심 비용 · 판결 주문 지정 · 피신청인 100%/);
+  assert.doesNotMatch(table, /판결 주문 (?:자동 적용|지정)|별도 부담률 입력/);
+  const { allocationDetails } = load('src/app/litigation-costs/statementPresentation.ts');
+  const details = [...allocationDetails({ main: { lines: [] }, application: result }, id => id).values()].flat();
+  assert(details.some(detail => /a 지출 → c 부담.*1심 주문 1 · 1심 비용 · 판결 주문 지정 · 피신청인 100%/.test(detail)));
 });
 
 test('미선택·삭제·적용 대상 변경이 있는 지정 주문은 자동으로 대체하지 않는다', () => {

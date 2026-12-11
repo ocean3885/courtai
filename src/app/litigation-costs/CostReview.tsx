@@ -29,7 +29,6 @@ type Props = {
   onGoToApplicationBasis: () => void;
   statementNotes?: StatementNotes;
   onStatementNotesChange?: (notes: StatementNotes) => void;
-  onStatementEditActive?: (active: boolean) => void;
 };
 
 const heading = 'mb-2 text-base font-bold text-slate-900';
@@ -144,30 +143,34 @@ function StatementTextEditor({ title, initialText, requireText = false, onApply,
   onApply: (text: string) => void; onCancel: () => void; onReset?: () => void; onHide?: () => void; onDelete?: () => void;
 }) {
   const [draft, setDraft] = useState(initialText);
-  const text = draft.trim();
-  return <div className="space-y-2">
+  return <div className="space-y-2 px-3 py-2" onBlur={event => {
+    if (event.currentTarget.contains(event.relatedTarget)) return;
+    const text = draft.trim();
+    if (draft === initialText || draft.length > statementTextLimit || (requireText && !text)) onCancel();
+    else onApply(text);
+  }}>
     <textarea aria-label={title} value={draft} onChange={event => setDraft(event.target.value)}
-      autoFocus rows={4} maxLength={statementTextLimit} className="block w-full rounded-md border border-slate-300 bg-white p-2 text-sm text-slate-900" />
-    <div className="flex flex-wrap items-center gap-3 text-xs font-semibold">
-      <button type="button" onClick={() => onApply(text)} disabled={draft.length > statementTextLimit || (requireText && !text)}
-        className="rounded-md bg-blue-700 px-2.5 py-1.5 text-white disabled:opacity-50">적용</button>
-      <button type="button" onClick={onCancel} className="text-slate-700">취소</button>
+      onKeyDown={event => {
+        if (event.nativeEvent.isComposing) return;
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          onCancel();
+        }
+      }}
+      autoFocus rows={3} maxLength={statementTextLimit} className="block w-full rounded-md border border-blue-400 bg-white p-2 text-sm text-slate-900" />
+    {(onReset || onHide || onDelete) && <div onMouseDown={event => event.preventDefault()}
+      className="flex flex-wrap items-center gap-3 text-xs font-semibold">
       {onReset && <button type="button" onClick={onReset} className="text-blue-700">자동 문구로 되돌리기</button>}
       {onHide && <button type="button" onClick={onHide} className="text-slate-700">숨기기</button>}
       {onDelete && <button type="button" onClick={onDelete} className="text-red-700">삭제</button>}
-    </div>
+    </div>}
   </div>;
 }
 
 export function CostReview({ parties, stages, applicationCosts, applicationCaseNumber, label, onGoToExpense,
-  onGoToOrders, onGoToApplication, onGoToApplicationBasis, statementNotes, onStatementNotesChange, onStatementEditActive }: Props) {
+  onGoToOrders, onGoToApplication, onGoToApplicationBasis, statementNotes, onStatementNotesChange }: Props) {
   const [showStatementModal, setShowStatementModal] = useState(false);
-  const [editingNotes, setEditingNotes] = useState(false);
-  const [activeEdit, setEditTarget] = useState<string | null>(null);
-  const setActiveEdit = (id: string | null) => {
-    setEditTarget(id);
-    onStatementEditActive?.(id !== null);
-  };
+  const [activeEdit, setActiveEdit] = useState<string | null>(null);
   const calculation = useMemo(() => calculateLitigationCosts(parties, stages, applicationCosts), [parties, stages, applicationCosts]);
   const statement = useMemo(() => buildStatementNotes(stages, parties, calculation, label, statementNotes),
     [stages, parties, calculation, label, statementNotes]);
@@ -218,19 +221,20 @@ export function CostReview({ parties, stages, applicationCosts, applicationCaseN
     onStatementNotesChange?.({ overrides: statementNotes?.overrides ?? {}, customFootnotes: notes });
     setActiveEdit(null);
   };
-  const editButton = (id: string, title: string) => editingNotes && (
-    <button type="button" aria-label={title + ' 편집'} disabled={activeEdit !== null} onClick={() => setActiveEdit(id)}
-      className="mt-1 block text-xs font-semibold text-blue-700 disabled:text-slate-400">편집</button>
-  );
+  const editableText = (id: string, title: string, text: string, fillCell = false) => onStatementNotesChange ? (
+    <button type="button" aria-label={title + ' 편집'} onClick={() => setActiveEdit(id)}
+      className={`block min-h-8 w-full cursor-text whitespace-pre-wrap break-words rounded-sm px-3 py-2 text-left hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-blue-500 ${fillCell ? 'after:absolute after:inset-0' : ''}`}>
+      {text}
+    </button>
+  ) : <div className="whitespace-pre-wrap break-words px-3 py-2">{text}</div>;
   const renderStatementText = (entry: StatementText, title: string, isFootnote = false) => {
-    if (editingNotes && activeEdit === entry.id) return <StatementTextEditor key={entry.id}
+    if (activeEdit === entry.id) return <StatementTextEditor key={entry.id}
       title={title} initialText={entry.text} onCancel={() => setActiveEdit(null)}
       onApply={text => updateOverride(entry, text)} onReset={entry.edited ? () => updateOverride(entry) : undefined}
       onHide={isFootnote && entry.text ? () => updateOverride(entry, '') : undefined} />;
     return <>
-      <div className="whitespace-pre-wrap break-words">{entry.text || (isFootnote ? '숨긴 주석' : '—')}</div>
-      {entry.needsReview && <p className="mt-1 text-xs font-medium text-amber-800">산출 근거 변경 · 문구 확인 필요</p>}
-      {editButton(entry.id, title)}
+      {editableText(entry.id, title, entry.text || (isFootnote ? '숨긴 주석' : '—'), !isFootnote)}
+      {entry.needsReview && <p className="px-3 pb-1 text-xs font-medium text-amber-800">산출 근거 변경 · 문구 확인 필요</p>}
     </>;
   };
 
@@ -243,7 +247,7 @@ export function CostReview({ parties, stages, applicationCosts, applicationCaseN
       </> : (
         <td className="whitespace-nowrap border-l border-slate-200 px-3 py-2 text-right tabular-nums">{invalid ? '확인 필요' : won(applicant)}</td>
       )}
-      <td className="border-l border-slate-200 px-3 py-2 text-sm font-normal text-slate-600">
+      <td className="relative border-l border-slate-200 p-0 text-sm font-normal text-slate-600">
         {renderStatementText(remark, title + ' 비고')}
       </td>
     </tr>
@@ -264,18 +268,10 @@ export function CostReview({ parties, stages, applicationCosts, applicationCaseN
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {onStatementNotesChange && (
-            <button type="button" aria-pressed={editingNotes} disabled={activeEdit !== null}
-              onClick={() => setEditingNotes(open => !open)}
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 disabled:opacity-50">
-              {editingNotes ? '비고·주석 편집 완료' : '비고·주석 편집'}
-            </button>
-          )}
           {(!!lines.length || !!application.lines.length) && (
             <button
               type="button"
               onClick={() => setShowStatementModal(true)}
-              disabled={activeEdit !== null}
               className="inline-flex items-center gap-1.5 rounded-lg border border-blue-600 bg-blue-50 px-4 py-2 text-sm font-semibold text-blue-700 shadow-xs hover:bg-blue-100 hover:text-blue-800 transition cursor-pointer disabled:opacity-50"
             >
               📄 소송비용계산서 양식 보기 / PDF 인쇄
@@ -283,7 +279,6 @@ export function CostReview({ parties, stages, applicationCosts, applicationCaseN
           )}
         </div>
       </div>
-      {editingNotes && <p className="text-sm text-slate-600">항목에서 변경 내용을 적용한 뒤 상단의 저장 버튼으로 사건 자료에 저장하세요.</p>}
 
       {/* 2. 오류 및 안내 메시지 */}
       {!lines.length && !errors.length && !application.lines.length && (
@@ -448,7 +443,7 @@ export function CostReview({ parties, stages, applicationCosts, applicationCaseN
                         {won((row.applicant ?? row.respondent)!.recognized)}
                       </td>
                     )}
-                    <td className="min-w-[260px] max-w-[460px] break-words border-l border-slate-200 px-3 py-2.5 text-sm leading-relaxed text-slate-600">
+                    <td className="relative min-w-[260px] max-w-[460px] break-words border-l border-slate-200 p-0 text-sm leading-relaxed text-slate-600">
                       {renderStatementText(row.remark, `${level} ${row.label} 비고`)}
                     </td>
                   </tr>
@@ -468,7 +463,7 @@ export function CostReview({ parties, stages, applicationCosts, applicationCaseN
                   </th>
                   <td className="whitespace-nowrap border-l border-slate-200 px-3 py-2.5 text-right tabular-nums">{won(expense.recognized)}</td>
                   {twoColumns && <td className="border-l border-slate-200 px-3 py-2.5 text-right text-slate-400">—</td>}
-                  <td className="min-w-[260px] max-w-[460px] break-words border-l border-slate-200 px-3 py-2.5 text-sm leading-relaxed text-slate-600">
+                  <td className="relative min-w-[260px] max-w-[460px] break-words border-l border-slate-200 p-0 text-sm leading-relaxed text-slate-600">
                     {renderStatementText(remark, `확정신청 ${expense.cost.title || expense.cost.kind} 비고`)}
                   </td>
                 </tr>
@@ -512,31 +507,28 @@ export function CostReview({ parties, stages, applicationCosts, applicationCaseN
         </ol>
       </div>}
 
-      {(editingNotes || footnotes.some(note => note.text || note.needsReview) || customFootnotes.length > 0) && (
+      {(onStatementNotesChange || footnotes.some(note => note.text || note.needsReview) || customFootnotes.length > 0) && (
         <section aria-label="주석" className="space-y-2 border-t border-slate-200 pt-3 text-[13px] leading-relaxed text-slate-600">
           <ol className="list-decimal space-y-2 pl-5">
-            {footnotes.filter(note => note.text || note.needsReview || editingNotes).map((note, index) => (
+            {footnotes.filter(note => note.text || note.needsReview || onStatementNotesChange).map((note, index) => (
               <li key={note.id}>{renderStatementText(note, `자동 주석 ${index + 1}`, true)}</li>
             ))}
             {customFootnotes.map((note, index) => {
               const id = 'custom:' + note.id;
               const title = `직접 작성한 주석 ${index + 1}`;
-              return <li key={id}>{editingNotes && activeEdit === id ? (
+              return <li key={id}>{activeEdit === id ? (
                 <StatementTextEditor title={title} initialText={note.text} requireText
                   onCancel={() => setActiveEdit(null)}
                   onApply={text => updateCustomFootnotes(customFootnotes.map(item => item.id === note.id ? { ...item, text } : item))}
                   onDelete={() => updateCustomFootnotes(customFootnotes.filter(item => item.id !== note.id))} />
-              ) : <>
-                <div className="whitespace-pre-wrap break-words">{note.text}</div>
-                {editButton(id, title)}
-              </>}</li>;
+              ) : editableText(id, title, note.text)}</li>;
             })}
           </ol>
-          {editingNotes && (activeEdit === 'new-footnote' ? (
+          {onStatementNotesChange && (activeEdit === 'new-footnote' ? (
             <StatementTextEditor title="새 주석" initialText="" requireText onCancel={() => setActiveEdit(null)}
               onApply={text => updateCustomFootnotes([...customFootnotes, { id: crypto.randomUUID(), text }])} />
           ) : customFootnotes.length < customFootnoteLimit && (
-            <button type="button" disabled={activeEdit !== null} onClick={() => setActiveEdit('new-footnote')}
+            <button type="button" onClick={() => setActiveEdit('new-footnote')}
               className="font-semibold text-blue-700 disabled:text-slate-400">주석 추가</button>
           ))}
         </section>

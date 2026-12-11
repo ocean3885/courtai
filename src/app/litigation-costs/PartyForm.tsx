@@ -277,7 +277,7 @@ export default function PartyForm() {
   const [mainSideChange, setMainSideChange] = useState<{ id: string; target: string } | null>(null);
   const [navigation, setNavigation] = useState<{ step: WorkflowStep; target?: string; fallback?: string }>({ step: 'cost-inputs' });
   const [statementNotes, setStatementNotes] = useState<StatementNotes>();
-  const [statementEditActive, setStatementEditActive] = useState(false);
+  const saveQueue = useRef<Promise<number | null> | null>(null);
   const caseOperationPending = isSaving || isLoadingSaved || deletingId !== null;
 
   function setNotice(message: string, autoDismiss = false) {
@@ -304,7 +304,6 @@ export default function PartyForm() {
   }, [navigation]);
 
   function goToStep(step: WorkflowStep, target: string = step, fallback?: string) {
-    if (step !== 'cost-results') setStatementEditActive(false);
     setNavigation({ step, target, fallback });
   }
 
@@ -375,8 +374,9 @@ export default function PartyForm() {
     }
   }
 
-  async function saveCurrentCase() {
-    if (caseOperationPending || statementEditActive) return;
+  async function saveCurrentCase(editedNotes?: StatementNotes) {
+    const previousSave = saveQueue.current;
+    if (isLoadingSaved || deletingId !== null || (!editedNotes && (previousSave || caseOperationPending))) return;
     setIsSaving(true);
     setNotice('');
     const data = { court, caseNumber, applicationDate, parties,
@@ -384,21 +384,44 @@ export default function PartyForm() {
         ...s,
         value: stageEffectiveValue(s)?.toString() || '',
         counterValue: s.counter ? counterEffectiveValue(s)?.toString() || '' : '',
-      } : s), applicationCosts, statementNotes };
-    try {
-      const result = await saveLitigationCase(recordId, data);
-      setRecordId(result.id);
-      setConfirmDeleteId(null);
-      setNotice(result.message || '저장되었습니다.', true);
+      } : s), applicationCosts, statementNotes: editedNotes ?? statementNotes };
+    let saveSucceeded = false;
+    const save = (previousSave ?? Promise.resolve(recordId)).then(async id => {
       try {
-        setSavedCases(await listSavedCases());
+        const result = await saveLitigationCase(id, data);
+        setRecordId(result.id);
+        setConfirmDeleteId(null);
+        saveSucceeded = true;
+        return result.id;
+      } catch (error) {
+        if (saveQueue.current === save) {
+          setNotice(error instanceof Error ? error.message : '저장 중 오류가 발생했습니다.');
+        }
+        return id;
+      }
+    });
+    saveQueue.current = save;
+    await save;
+    if (saveQueue.current !== save) return;
+    if (saveSucceeded) {
+      setNotice(editedNotes ? '비고·주석을 저장했습니다.' : '저장되었습니다.', true);
+      try {
+        const cases = await listSavedCases();
+        if (saveQueue.current !== save) return;
+        setSavedCases(cases);
         setSavedCasesError('');
-      } catch (error) { setSavedCasesError(error instanceof Error ? error.message : '목록을 갱신하지 못했습니다.'); }
-    } catch (error) {
-      setNotice(error instanceof Error ? error.message : '저장 중 오류가 발생했습니다.');
-    } finally {
-      setIsSaving(false);
+      } catch (error) {
+        if (saveQueue.current !== save) return;
+        setSavedCasesError(error instanceof Error ? error.message : '목록을 갱신하지 못했습니다.');
+      }
     }
+    saveQueue.current = null;
+    setIsSaving(false);
+  }
+
+  function saveStatementNotes(notes: StatementNotes) {
+    setStatementNotes(notes);
+    void saveCurrentCase(notes);
   }
 
   function resetCase() {
@@ -1189,8 +1212,7 @@ export default function PartyForm() {
             저장 자료 불러오기{savedCases.length > 0 ? ` (${savedCases.length})` : ''}
           </button>
           <button type="button" className={button} disabled={caseOperationPending} onClick={startNewCase}>새 자료</button>
-          <button type="button" className={button} disabled={caseOperationPending || statementEditActive}
-            title={statementEditActive ? '비고·주석의 변경 내용을 먼저 적용하거나 취소하세요.' : undefined}
+          <button type="button" className={button} disabled={caseOperationPending}
             onClick={() => void saveCurrentCase()}>
             {isSaving ? '저장 중...' : recordId ? '수정 저장' : '저장'}
           </button>
@@ -2136,7 +2158,7 @@ export default function PartyForm() {
         </div>
         <CostReview parties={parties} stages={stages} applicationCosts={applicationCosts}
           applicationCaseNumber={caseNumber} label={label} onGoToExpense={goToExpense}
-          statementNotes={statementNotes} onStatementNotesChange={setStatementNotes} onStatementEditActive={setStatementEditActive}
+          statementNotes={statementNotes} onStatementNotesChange={saveStatementNotes}
           onGoToOrders={() => goToStep('cost-orders')} onGoToApplication={() => goToStep('cost-inputs', 'cost-application')}
           onGoToApplicationBasis={() => goToStep('cost-orders', 'application-burden')} />
         {stages.some(stage => stage.rules.length > 0) && <details className="rounded-xl border border-slate-200 bg-white p-4">

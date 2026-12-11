@@ -161,6 +161,33 @@ function setup(counter = false) {
   return { parties, render, click, current: () => states[4][0] };
 }
 
+test('비고 연속 자동 저장은 첫 사건을 한 번만 만들고 같은 자료에 최신 변경을 저장한다', async t => {
+  const f = setup();
+  clickText(f.render(), '다음 · ② 부담주문 입력 →');
+  clickText(f.render(), '③ 계산 결과 확인 →');
+  cursor = 0;
+  const review = nodes(loaded.exports.default(), n => n.type?.name === 'CostReview')[0];
+  assert(review);
+  const requests = [];
+  let finishCreate;
+  const created = new Promise(resolve => { finishCreate = resolve; });
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (!options) return Response.json([]);
+    requests.push({ url, method: options.method, notes: JSON.parse(options.body).statementNotes });
+    if (options.method === 'POST') await created;
+    return Response.json({ id: 42 });
+  });
+  const notes = text => ({ overrides: {}, customFootnotes: [{ id: 'note', text }] });
+  review.props.onStatementNotesChange(notes('첫 비고'));
+  review.props.onStatementNotesChange(notes('최신 비고'));
+  await new Promise(setImmediate);
+  assert.deepEqual(requests, [{ url: '/api/litigation-costs', method: 'POST', notes: notes('첫 비고') }]);
+  finishCreate();
+  await new Promise(setImmediate);
+  assert.deepEqual(requests[1], { url: '/api/litigation-costs/42', method: 'PATCH', notes: notes('최신 비고') });
+  assert.equal(requests.length, 2);
+});
+
 test('상대방 배분 기준 누락 시 ③ 결과의 이동 링크로 ① 비용 카드 상세 배분 설정에서 수정하고 재계산한다', () => {
   const f = setup();
   const stage = f.current();
