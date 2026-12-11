@@ -25,6 +25,40 @@ test('별도 귀속·대상 선택 없이 신청인과 피신청인 균분 후 �
   assert.deepEqual(costs, before);
 });
 
+test('부분항소로 1심이 확정된 피신청인에게 보관된 1심 주문을 적용한다', () => {
+  const people = parties.filter(p => p.id !== 'a2');
+  const [first, appeal] = fixture().map(s => {
+    delete s.members.a2;
+    s.rules[0].left = ['a'];
+    return s;
+  });
+  first.omittedRules = first.rules;
+  first.rules = [];
+  first.orderInput = 'inherit';
+  first.costs = [{ ...cost('3000'), id: 'first-expense', payer: 'a', ids: ['a'] }];
+  const data = restoreLitigationCase(JSON.parse(JSON.stringify({
+    court: '', caseNumber: '', applicationDate: '', parties: people, stages: [first, appeal], applicationCosts: [cost('3000')],
+  })));
+  assert(data);
+  const { calculateLitigationCosts } = load('src/app/litigation-costs/litigationCalculation.ts');
+  const calculation = calculateLitigationCosts(data.parties, data.stages, data.applicationCosts);
+  assert.deepEqual(calculation.errors, []);
+  assert.deepEqual(amounts(calculation.application), [['a', 'b', '1,000원'], ['a', 'c', '600원'], ['a', 'd', '600원']]);
+  assert.match(calculation.application.lines[0].basis, /1심 주문 1.*피신청인 100%/);
+  assert(calculation.application.lines.slice(1).every(line => /항소심 주문 1.*피신청인 60%/.test(line.basis)));
+  assert.deepEqual(applicationOrderOptions(data.stages, data.parties, 'a', 'b').map(option => option.ruleId), ['r1']);
+  assert.deepEqual(data.stages[0].rules, []);
+
+  const { createElement } = require('react');
+  const { renderToStaticMarkup } = require('react-dom/server');
+  const { ApplicationBurdenSection } = load('src/app/litigation-costs/ApplicationBurdenSection.tsx');
+  const markup = renderToStaticMarkup(createElement(ApplicationBurdenSection, {
+    costs: data.applicationCosts, stages: data.stages, parties: data.parties, label: p => p.id,
+  }));
+  assert.match(markup, /b → a[\s\S]*?1심 주문 1[^<]*피신청인 100%/);
+  for (const id of ['c', 'd']) assert.match(markup, new RegExp(id + ' → a[\\s\\S]*?항소심 주문 1[^<]*피신청인 60%'));
+});
+
 test('신청비용별·당사자 관계별 주문 지정을 저장하고 자동·별도 부담률과 독립적으로 계산한다', () => {
   const stages = fixture();
   const first = { stageId: 'first', ruleId: 'r1' };

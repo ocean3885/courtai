@@ -6,6 +6,7 @@ import { isExpansionStampOrder } from './claimExpansions';
 import { isReviewBurdenMode } from './appealValues';
 import { relationKey } from './relationIndex';
 import { appealCounterFilingIds, isNewAppealCounter } from './appealCounter';
+import { preserveUncoveredOrders } from './orderInheritance';
 
 export const unallocatedApplicationNotice = '소송비용확정신청비용은 지출 내역에 표시됩니다. 항소·상고로 인한 부분을 각자 부담하는 주문에서 단일 부담률을 산정할 수 없는 신청비용은 상환액에 반영하지 않았습니다.';
 
@@ -128,7 +129,7 @@ export function applicationOrderReference(references: ApplicationOrderReferences
 }
 
 export function applicationOrderOptions(stages: Stage[], parties: Party[], owner: string, debtor: string) {
-  return stages.flatMap((stage, index) => stage.rules.flatMap(rule => {
+  return preserveUncoveredOrders(stages).flatMap((stage, index) => stage.rules.flatMap(rule => {
     if (!matchesApplicationOrder(stage, rule, owner, debtor)) return [];
     const selection = { stage, index, rules: [rule] };
     try {
@@ -145,6 +146,11 @@ export function applicationOrderOptions(stages: Stage[], parties: Party[], owner
 // undefined means automatic; null means the user chose order linking but has not selected this pair yet.
 export function applicationOrderBasis(stages: Stage[], parties: Party[], owner: string, debtor: string,
   reference?: ApplicationOrderReference | null) {
+  return resolveApplicationOrderBasis(preserveUncoveredOrders(stages), parties, owner, debtor, reference);
+}
+
+function resolveApplicationOrderBasis(stages: Stage[], parties: Party[], owner: string, debtor: string,
+  reference?: ApplicationOrderReference | null) {
   if (reference === null) throw Error('연결할 판결 주문을 선택하세요.');
   let selection: ApplicationOrderSelection | undefined;
   if (reference) {
@@ -156,7 +162,12 @@ export function applicationOrderBasis(stages: Stage[], parties: Party[], owner: 
     selection = { stage, index, rules: [rule] };
   } else {
     selection = findAutomaticApplicationOrders(stages, owner, debtor);
-    if (!selection) throw Error('당사자 사이의 부담 내용이 없습니다. 판결 주문 입력에서 보완하세요.');
+    if (!selection) {
+      const pending = stages.findIndex(stage => stage.members[owner] && stage.members[debtor] && !stage.rules.length);
+      const hint = pending >= 0 ? ` ${stageLevel(stages[pending], pending)} 판결 주문 입력에서 이 관계의 부담 내용을 확인하세요.`
+        : ' 판결 주문 입력에서 보완하세요.';
+      throw Error('당사자 사이의 부담 내용이 없습니다.' + hint);
+    }
   }
   const decision = resolveApplicationOrderRate(selection, owner, parties);
   const order = describeApplicationOrders(selection);
@@ -167,7 +178,8 @@ export function applicationOrderBasis(stages: Stage[], parties: Party[], owner: 
   return { ...decision, basis: `${order} · ${reference ? '판결 주문 지정' : '판결 주문 자동 적용'} · 피신청인 ${formatApplicationRate(decision.rate)}` };
 }
 
-export function reviewAutomaticApplicationCosts(costs: Cost[], parties: Party[], stages: Stage[]): ApplicationReview {
+export function reviewAutomaticApplicationCosts(costs: Cost[], parties: Party[], inputStages: Stage[]): ApplicationReview {
+  const stages = preserveUncoveredOrders(inputStages);
   const unsupported = calculationSupportIssues(stages);
   if (unsupported.length) return { lines: [], errors: unsupported, ownerTotals: new Map(), expenses: [] };
   const automaticCosts: Cost[] = [], linkedCosts: Cost[] = [], manualCosts: Cost[] = [];
@@ -210,10 +222,10 @@ function reviewApplicationCostsByOrder(costs: Cost[], parties: Party[], stages: 
       rates[owner] = Object.create(null);
       for (const [j, respondent] of respondents.entries()) {
         const debtor = respondent.id;
-        let decision: ReturnType<typeof applicationOrderBasis>;
+        let decision: ReturnType<typeof resolveApplicationOrderBasis>;
         try {
           const reference = references ? applicationOrderReference(references, owner, debtor) ?? null : undefined;
-          decision = applicationOrderBasis(stages, parties, owner, debtor, reference);
+          decision = resolveApplicationOrderBasis(stages, parties, owner, debtor, reference);
         } catch (error) {
           const relation = `신청인 ${i + 1}${applicant.name ? ` ${applicant.name}` : ''}–피신청인 ${j + 1}${respondent.name ? ` ${respondent.name}` : ''}`;
           throw Error(`${relation} · ${(error as Error).message}`);

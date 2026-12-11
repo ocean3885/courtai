@@ -6,12 +6,14 @@ import { ordinaryFeeFormula } from './ordinaryFee';
 import { calculationSupportIssues } from './calculationSupport';
 import { isReviewBurdenMode, reviewBurdenBasis, reviewBurdenDescription } from './appealValues';
 import { isNewAppealCounter } from './appealCounter';
+import { preserveUncoveredOrders } from './orderInheritance';
 
 const sum = (expenses: ReviewedExpense[]) => expenses.reduce((total, e) => total + e.recognized, BigInt(0));
 
 // Recognition totals are before ownership allocation, burden rates and rounding.
 // Recovery and settlement amounts are kept separately in main/application/settlements.
-export function calculateLitigationCosts(parties: Party[], stages: Stage[], costs: Cost[]) {
+export function calculateLitigationCosts(parties: Party[], inputStages: Stage[], costs: Cost[]) {
+  const stages = preserveUncoveredOrders(inputStages);
   const main = reviewCosts(stages, parties);
   const application = reviewAutomaticApplicationCosts(costs, parties, stages);
   const sideTotals = (expenses: ReviewedExpense[]) => ({

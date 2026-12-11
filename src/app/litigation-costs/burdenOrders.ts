@@ -4,6 +4,7 @@ import { resolveRuleRoutes } from './costReview';
 import { appealPortionValue, isReviewBurdenMode, isUnchallengedCassationClaim, reviewBurdenBasis, reviewScopeValues, reviewTerms } from './appealValues';
 import { isExpansionStampOrder } from './claimExpansions';
 import { appealCounterFilingIds, isNewAppealCounter } from './appealCounter';
+import { preserveUncoveredOrders } from './orderInheritance';
 
 export function suggestedOrder(stage: Stage, parties: Party[], index: number, id: string): Rule {
   const people = parties.filter(p => stage.members[p.id]);
@@ -142,7 +143,8 @@ export type OrderSummaryRow = {
 // Use the calculation engine's routing so the preview and actual calculation agree.
 // Earlier relationships remain intact as the allocation denominator even after
 // a later total-cost order replaces only some opponents' burden ratios.
-export function summarizeOrders(stages: Stage[], parties: Party[]) {
+export function summarizeOrders(inputStages: Stage[], parties: Party[]) {
+  const stages = preserveUncoveredOrders(inputStages);
   const rows: OrderSummaryRow[] = [];
   const issues = new Set<string>();
   stages.forEach((stage, index) => {

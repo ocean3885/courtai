@@ -9,6 +9,7 @@ import { canSelectOrderParty, conflictingOrderPairs, orderDescription, orderIssu
 import { calculationSupportIssues } from './calculationSupport';
 import { isExpansionStampOrder } from './claimExpansions';
 import { stampCostLabel } from './stampCosts';
+import { preserveUncoveredOrders } from './orderInheritance';
 
 type Props = {
   stages: Stage[];
@@ -250,6 +251,7 @@ function OrderShare({ rule, owner, applicant }: { rule: Rule; owner: string; app
 export function BurdenOrderSection({ stages, parties, label, onUpdateStageRules, stageId, summaryOnly, showSummary = true, omittedOrdersRef }: Props) {
   const localOmittedOrders = useRef<Record<string, Rule[]>>({});
   const omittedOrders = omittedOrdersRef || localOmittedOrders;
+  const appliedStages = preserveUncoveredOrders(stages);
   const unsupported = calculationSupportIssues(stages);
   const summary = !showSummary ? { rows: [], issues: [] } : unsupported.length ? { rows: [], issues: unsupported } : summarizeOrders(stages, parties);
   const partyName = (id: string) => {
@@ -297,6 +299,7 @@ export function BurdenOrderSection({ stages, parties, label, onUpdateStageRules,
           </label>}
           {omitted && <p className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-xs text-blue-900">
             {level} 참여자·지출 비용은 유지됩니다. 해당 관계를 포괄하는 상급심의 &lsquo;소송총비용&rsquo; 주문을 적용합니다.
+            {appliedStages[index].rules.length > 0 && ` 상급심 주문이 포함하지 않는 관계에는 보관된 ${level} 주문을 적용합니다.`}
             {!!stage.omittedRules?.length && ` 기존 주문 ${stage.omittedRules.length}건은 보관되며, 생략을 해제하면 복원됩니다.`}
           </p>}
           {!omitted && orders.map((rule, orderIndex) => <div key={rule.id} className="space-y-3 border-t border-slate-200 pt-3">
