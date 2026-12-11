@@ -71,10 +71,16 @@ test('항소심에서 처음 제기한 반소는 항소인·불복금액·인지
   assert.equal(reviewBurdenBasis(expandedMain, s.rules[0]).total, 100000000n);
   assert.throws(() => reviewBurdenBasis(s, { ...s.rules[0], claim: '본소와 반소' }), /신규 반소의 부담/);
 
-  for (const id of ['main-fee', 'counter-fee']) {
-    const entry = createStageCost(s, parties, 'opponent', '변호사보수', id);
-    s.costs.push({ ...entry, paid: '1000000' });
-  }
+  const firstFee = createStageCost(s, parties, 'opponent', '변호사보수', 'main-fee');
+  assert.equal(firstFee.claim, '공통');
+  assert.deepEqual(firstFee.ids, ['b']);
+  assert.equal(resolveFeeBasisValue(firstFee, s), 150000000n);
+  s.costs.push({ ...firstFee, claim: '본소', paid: '1000000' });
+  const secondFee = createStageCost(s, parties, 'opponent', '변호사보수', 'counter-fee');
+  assert.equal(secondFee.claim, '공통');
+  assert.equal(secondFee.payer, '');
+  assert.deepEqual(secondFee.ids, []);
+  s.costs.push({ ...secondFee, claim: '반소', payer: 'b', ids: ['b'], paid: '1000000' });
   s.costs.push(cost('filing-stamp', 'b', '인지대', 250000, { stampEntry: 'counter-filing', claim: '반소', refund: '20000' }));
   s.costs.push(cost('appeal-stamp', 'a', '인지대', 400000, { stampEntry: 'appeal-total', claim: '공통' }));
   const data = { court: '', caseNumber: '', applicationDate: '', parties, stages: [s], applicationCosts: [] };

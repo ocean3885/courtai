@@ -18,8 +18,7 @@ export function createStageCost(stage: Stage, parties: Party[], side: 'applicant
   const people = parties.filter(party => stage.members[party.id] &&
     isApplicantSideParty(party) === (side === 'applicant') &&
     (!scope || scope.ownerIds.includes(party.id)));
-  const claim = kind === '변호사보수' && isNewAppealCounter(stage)
-    ? availableFeeParties(stage, people, '본소').length ? '본소' : '반소' : undefined;
+  const claim = kind === '변호사보수' && isNewAppealCounter(stage) ? '공통' : undefined;
   const candidates = kind === '변호사보수' ? availableFeeParties(stage, people, claim) : people;
   const payer = candidates.length === 1 ? candidates[0].id : '';
   const method = kind === '변호사보수' || kind === '인지대' ? '안분' : '균분';
