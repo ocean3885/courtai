@@ -16,6 +16,7 @@ import {
   levels,
   stageLevel,
   isApplicantSideParty,
+  sideValueRelation,
   isApplicantCost,
   type Level,
   type RecordedValue,
@@ -28,6 +29,7 @@ import {
   type Party,
   type Member,
   type Stage,
+  type StatementNotes,
   type Cost,
 } from './caseInput';
 import { CostReview } from './CostReview';
@@ -274,6 +276,8 @@ export default function PartyForm() {
   const omittedOrdersRef = useRef<Record<string, Rule[]>>({});
   const [mainSideChange, setMainSideChange] = useState<{ id: string; target: string } | null>(null);
   const [navigation, setNavigation] = useState<{ step: WorkflowStep; target?: string; fallback?: string }>({ step: 'cost-inputs' });
+  const [statementNotes, setStatementNotes] = useState<StatementNotes>();
+  const [statementEditActive, setStatementEditActive] = useState(false);
   const caseOperationPending = isSaving || isLoadingSaved || deletingId !== null;
 
   function setNotice(message: string, autoDismiss = false) {
@@ -300,6 +304,7 @@ export default function PartyForm() {
   }, [navigation]);
 
   function goToStep(step: WorkflowStep, target: string = step, fallback?: string) {
+    if (step !== 'cost-results') setStatementEditActive(false);
     setNavigation({ step, target, fallback });
   }
 
@@ -331,6 +336,7 @@ export default function PartyForm() {
       setParties(data.parties);
       setStages(data.stages);
       setApplicationCosts(data.applicationCosts);
+      setStatementNotes(data.statementNotes);
       setRecordId(result.id);
       setConfirmDeleteId(null);
       setSavedModalOpen(false);
@@ -370,7 +376,7 @@ export default function PartyForm() {
   }
 
   async function saveCurrentCase() {
-    if (caseOperationPending) return;
+    if (caseOperationPending || statementEditActive) return;
     setIsSaving(true);
     setNotice('');
     const data = { court, caseNumber, applicationDate, parties,
@@ -378,7 +384,7 @@ export default function PartyForm() {
         ...s,
         value: stageEffectiveValue(s)?.toString() || '',
         counterValue: s.counter ? counterEffectiveValue(s)?.toString() || '' : '',
-      } : s), applicationCosts };
+      } : s), applicationCosts, statementNotes };
     try {
       const result = await saveLitigationCase(recordId, data);
       setRecordId(result.id);
@@ -404,6 +410,7 @@ export default function PartyForm() {
     setActiveStageLevel('1심');
     setShowAllStages(false);
     setApplicationCosts([]);
+    setStatementNotes(undefined);
     setRecordId(null);
     setConfirmDeleteId(null);
     goToStep('cost-inputs');
@@ -703,7 +710,7 @@ export default function PartyForm() {
     const hasCounterValue = claim === '반소';
     const claimName = hasCounterValue ? '반소 당사자별 소가 · 비용 안분용' : '본소 당사자별 소가 · 비용 안분용';
     const relationKey = hasCounterValue ? 'counterValueRelation' : isAppSide ? 'applicantValueRelation' : 'opponentValueRelation';
-    const currentRelation = s[relationKey] ?? (hasCounterValue ? s.counterValueMode : isAppSide ? s.applicantValueMode : s.opponentValueMode) ?? s.valueMode ?? '합산';
+    const currentRelation = sideValueRelation(s, isAppSide, hasCounterValue);
     const bundleKey = hasCounterValue ? 'counterValues' : 'mainValues';
     const allBundles = s[bundleKey] || [];
     const sideBundles = allBundles.filter((row) => isApplicantBundle(row) === isAppSide);
@@ -1182,7 +1189,9 @@ export default function PartyForm() {
             저장 자료 불러오기{savedCases.length > 0 ? ` (${savedCases.length})` : ''}
           </button>
           <button type="button" className={button} disabled={caseOperationPending} onClick={startNewCase}>새 자료</button>
-          <button type="button" className={button} disabled={caseOperationPending} onClick={() => void saveCurrentCase()}>
+          <button type="button" className={button} disabled={caseOperationPending || statementEditActive}
+            title={statementEditActive ? '비고·주석의 변경 내용을 먼저 적용하거나 취소하세요.' : undefined}
+            onClick={() => void saveCurrentCase()}>
             {isSaving ? '저장 중...' : recordId ? '수정 저장' : '저장'}
           </button>
           {recordId !== null && (
@@ -2127,6 +2136,7 @@ export default function PartyForm() {
         </div>
         <CostReview parties={parties} stages={stages} applicationCosts={applicationCosts}
           applicationCaseNumber={caseNumber} label={label} onGoToExpense={goToExpense}
+          statementNotes={statementNotes} onStatementNotesChange={setStatementNotes} onStatementEditActive={setStatementEditActive}
           onGoToOrders={() => goToStep('cost-orders')} onGoToApplication={() => goToStep('cost-inputs', 'cost-application')}
           onGoToApplicationBasis={() => goToStep('cost-orders', 'application-burden')} />
         {stages.some(stage => stage.rules.length > 0) && <details className="rounded-xl border border-slate-200 bg-white p-4">

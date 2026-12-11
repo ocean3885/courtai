@@ -24,6 +24,13 @@ export type ClaimExpansion = {
   stampCredit?: string; // Legacy saved reference input; new estimates use the before value.
 };
 export type Party = { id: string; group: Group; side?: PartySide; name: string };
+export const statementTextLimit = 5000;
+export const customFootnoteLimit = 100;
+export type StatementNotes = {
+  overrides: Record<string, { text: string; basis: string }>;
+  customFootnotes: { id: string; text: string }[];
+};
+
 export type Member = {
   role: string;
   number: string;
@@ -195,6 +202,12 @@ export function inferFirstStagePlaintiffSide(s: Stage, parties: Party[]): PartyS
 export function isApplicantSideParty(p: Party): boolean {
   if (p.side) return p.side === '신청인측';
   return p.group === '신청인';
+}
+
+export function sideValueRelation(stage: Stage, applicant: boolean, counter: boolean): ValueRelation {
+  if (counter) return stage.counterValueRelation ?? stage.counterValueMode ?? stage.valueMode ?? '합산';
+  if (applicant) return stage.applicantValueRelation ?? stage.applicantValueMode ?? stage.valueMode ?? '합산';
+  return stage.opponentValueRelation ?? stage.opponentValueMode ?? stage.valueMode ?? '합산';
 }
 
 export type CostOwnership = { type: 'individual'; partyId: string } |

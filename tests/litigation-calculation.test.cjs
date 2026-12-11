@@ -122,9 +122,9 @@ test('35081: 인정액 합계와 관계별 상계액을 구분하고 독립 검�
   }
   const markup = html(Statement, f, { calculation: r });
   const rows = tableRows(markup);
-  assert(rows.includes('본안비용소계9,152,2337,600,000[신청인] 1심 9,152,233[피신청인] 1심 7,600,000'));
+  assert(rows.includes('본안비용소계9,152,2337,600,000'));
   assert(rows.includes('신청비용소계233,2270'));
-  assert(rows.includes('합계9,385,4607,600,000[신청인] 본안비용 9,152,233 ＋ 신청비용 233,227[피신청인] 본안비용 7,600,000'));
+  assert(rows.includes('합계9,385,4607,600,000[신청인] 본안비용 9,152,233 ＋ 신청비용 233,227'));
   assert.match(text(markup), /신청인 : 박경임, 박경순/);
   assert.match(text(markup), /피신청인 : 박관수, 이보순/);
   assert.match(text(markup), /박경임, 박경순 1\/3 부담 · 박관수, 이보순 2\/3 부담/);
@@ -141,8 +141,8 @@ test('공통 결과를 전달받은 인쇄는 입력 비용을 별도로 재계�
   f.stages[0].costs[0].paid = '1';
   f.applicationCosts[2].paid = '0';
   const rows = tableRows(html(Statement, f, { calculation: result }));
-  assert(rows.includes('본안비용소계9,152,2337,600,000[신청인] 1심 9,152,233[피신청인] 1심 7,600,000'));
-  assert(rows.includes('합계9,385,4607,600,000[신청인] 본안비용 9,152,233 ＋ 신청비용 233,227[피신청인] 본안비용 7,600,000'));
+  assert(rows.includes('본안비용소계9,152,2337,600,000'));
+  assert(rows.includes('합계9,385,4607,600,000[신청인] 본안비용 9,152,233 ＋ 신청비용 233,227'));
 });
 
 test('청구별 항소 인지대의 명칭·귀속·인정액을 화면과 PDF에 같은 결과로 표시', () => {

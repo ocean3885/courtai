@@ -5,20 +5,18 @@ import {
   type Cost,
   type Party,
   type Stage,
+  type StatementNotes,
 } from './caseInput';
 import { reviewScopeValues } from './appealValues';
 import { isNewAppealCounter } from './appealCounter';
-import { money, type Amount, type ReviewedExpense } from './costReview';
+import { money, type Amount } from './costReview';
 import { calculateLitigationCosts, type LitigationCalculation } from './litigationCalculation';
 import { unallocatedApplicationNotice } from './applicationCosts';
 import { buildSettlementReport } from './settlementReport';
+import { buildStatementNotes, type StatementText } from './statementNotes';
 import {
-  allocationDetails, appliedOrderSummary, pairDetails, buildCourtFootnotes,
-  buildStageExpenseRows,
+  allocationDetails, appliedOrderSummary, pairDetails,
   buildValueSummaryTable,
-  formatCourtExpenseRemark,
-  formatSubtotalRemarks,
-  hasRespondentColumn,
   settlementSectionTitle,
   subjectParticle,
   type ValueSummaryTable,
@@ -32,6 +30,7 @@ type Props = {
   label: (p: Party) => string;
   onClose: () => void;
   calculation?: LitigationCalculation;
+  statementNotes?: StatementNotes;
 };
 
 function formatWon(n: bigint | number): string {
@@ -63,8 +62,9 @@ function PrintableValueTable({ table }: { table: ValueSummaryTable }) {
         </thead>
         <tbody>
           {table.rows.map(row => (
-            <tr key={row.partyId}>
-              <td className={cell}>{row.partyName}</td>
+            <tr key={row.sideSummary ? `side:${row.partyId}` : `party:${row.partyId}`}
+              className={row.sideSummary ? 'bg-slate-50 font-bold' : undefined}>
+              <th scope="row" className={cell + (row.sideSummary ? ' text-left' : ' text-left font-normal')}>{row.partyName}</th>
               {row.cells.map((val, i) => (
                 <td key={table.columns[i].key} className={cell + ' text-right tabular-nums'}>
                   {val}
@@ -123,6 +123,7 @@ export function CostStatementModal({
   label,
   onClose,
   calculation: suppliedCalculation,
+  statementNotes,
 }: Props) {
   const [caseNumberOverride, setCaseNumber] = useState<string | null>(null);
   const caseNumber = caseNumberOverride ?? applicationCaseNumber ?? '';
@@ -139,58 +140,21 @@ export function CostStatementModal({
   const respondents = parties.filter(p => p.group === '피신청인');
   const others = parties.filter(p => p.group === '신청외');
   const name = (id: string) => { const p = parties.find(p => p.id === id); return p ? label(p) : '당사자 확인 필요'; };
-  const applicationBasisByCost = new Map<string, string[]>();
-  for (const line of application.lines) {
-    const entry = `${name(line.owner)} ↔ ${name(line.debtor)}: ${line.basis}`;
-    const entries = applicationBasisByCost.get(line.costId);
-    if (entries) entries.push(entry); else applicationBasisByCost.set(line.costId, [entry]);
-  }
-
   const invalid = calculation.errors.length > 0;
   const printBlocked = invalid || !settlements.length || settlements.some(row => row.missing);
   const applicationUnallocated = Boolean(application.unallocatedRelations?.size);
-  const twoColumns = hasRespondentColumn(calculation, parties);
-  const stageRows = stageResults
-    .map(result => ({ ...result, rows: buildStageExpenseRows(result.expenses, parties, twoColumns) }))
-    .filter(result => result.rows.length > 0);
-  const { mainSubtotalLines, grandTotalLines } = formatSubtotalRemarks(calculation, twoColumns);
+  const statement = buildStatementNotes(stages, parties, calculation, label, statementNotes);
+  const { twoColumns, stageRows, applicationRows } = statement;
   const valueTable = buildValueSummaryTable(stages, stageResults, parties, label);
   const details = allocationDetails(calculation, name);
   const report = buildSettlementReport(calculation);
-  const footnotes = buildCourtFootnotes(stages, parties, calculation);
-
-  const ownerNamesFor = (expense: ReviewedExpense) => {
-    const isApp = applicants.some(p => expense.owners.includes(p.id));
-    const sideCount = isApp ? applicants.length : respondents.length;
-    if (sideCount <= 1 && expense.owners.length <= 1) return undefined;
-    return expense.owners.map(name).join(', ');
-  };
-
-  const renderRemarks = (applicant?: ReviewedExpense, respondent?: ReviewedExpense, extraLines: string[] = [], isApplication = false) => {
-    const items: string[] = [];
-    if (applicant) {
-      const text = formatCourtExpenseRemark(applicant, {
-        sideTag: applicant && respondent ? '신청인' : undefined,
-        ownerNames: ownerNamesFor(applicant),
-        isApplication,
-      });
-      if (text) items.push(text);
-    }
-    if (respondent) {
-      const text = formatCourtExpenseRemark(respondent, {
-        sideTag: applicant && respondent ? '피신청인' : undefined,
-        ownerNames: ownerNamesFor(respondent),
-        isApplication,
-      });
-      if (text) items.push(text);
-    }
-    items.push(...extraLines);
-    return items.map((line, i) => <div key={i}>{line}</div>);
-  };
+  const footnotes = [...statement.footnotes.filter(note => note.text),
+    ...statement.customFootnotes.map(note => ({ ...note, id: 'custom:' + note.id }))];
+  const renderRemarks = (remark: StatementText) => <div className="whitespace-pre-wrap break-words">{remark.text}</div>;
 
   const cell = 'border border-black p-1.5';
-  const totalRow = (title: string, applicant: bigint, respondent: bigint, remarkLines: string[] = [], key = title) => (
-    <tr key={key} className="bg-slate-50 font-bold">
+  const totalRow = (title: string, applicant: bigint, respondent: bigint, remark: StatementText) => (
+    <tr key={remark.id} className="bg-slate-50 font-bold">
       <td colSpan={2} className={cell}>{title}</td>
       {twoColumns ? <>
         <td className={cell + ' text-right tabular-nums'}>{invalid ? '확인 필요' : formatWon(applicant)}</td>
@@ -199,7 +163,7 @@ export function CostStatementModal({
         <td className={cell + ' text-right tabular-nums'}>{invalid ? '확인 필요' : formatWon(applicant)}</td>
       )}
       <td className={cell + ' text-xs font-normal'}>
-        {remarkLines.map((line, i) => <div key={i}>{line}</div>)}
+        {renderRemarks(remark)}
       </td>
     </tr>
   );
@@ -298,6 +262,9 @@ export function CostStatementModal({
           <span>인쇄 대화상자에서 대상 프린터를 <strong>&apos;PDF로 저장&apos;</strong>으로 선택하시면 실제 법원 소송비용계산서 PDF 파일로 다운로드됩니다.</span>
           <span className="text-slate-500 font-normal">A4 기준</span>
         </div>
+        {statement.needsReview && <p role="status" className="no-print border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900">
+          산출 근거가 바뀐 편집 문구가 있습니다. 계산 결과 화면에서 해당 문구를 확인할 수 있습니다.
+        </p>}
 
         {/* 문서 본문 영역 (출력 대상) */}
         <div className="flex-1 overflow-y-auto bg-slate-100/50 p-3 sm:p-6 md:p-10">
@@ -427,7 +394,7 @@ export function CostStatementModal({
                     )}
                   </thead>
                   <tbody>
-                    {stageRows.map(({ stage, level, rows, totals }) => <Fragment key={stage.id}>
+                    {stageRows.map(({ stage, level, rows, totals, subtotal }) => <Fragment key={stage.id}>
                       {rows.map((row, index) => (
                         <tr key={`${stage.id}:${row.key}:${index}`}>
                           {index === 0 && <td rowSpan={rows.length} className={cell + ' text-center font-semibold'}>{level}</td>}
@@ -438,13 +405,13 @@ export function CostStatementModal({
                           </> : (
                             <td className={cell + ' text-right tabular-nums'}>{formatWon((row.applicant ?? row.respondent)!.recognized)}</td>
                           )}
-                          <td className={cell}>{renderRemarks(row.applicant, row.respondent)}</td>
+                          <td className={cell}>{renderRemarks(row.remark)}</td>
                         </tr>
                       ))}
-                      {totalRow(`${level} 소계`, totals.applicant, totals.respondent, [], `${stage.id}:subtotal`)}
+                      {totalRow(`${level} 소계`, totals.applicant, totals.respondent, subtotal)}
                     </Fragment>)}
-                    {stageRows.length > 0 && totalRow('본안비용소계', calculation.mainTotals.applicant, calculation.mainTotals.respondent, mainSubtotalLines)}
-                    {application.expenses.map((expense, index) => (
+                    {stageRows.length > 0 && totalRow('본안비용소계', calculation.mainTotals.applicant, calculation.mainTotals.respondent, statement.mainSubtotal)}
+                    {applicationRows.map(({ expense, remark }, index) => (
                       <tr key={`app:${expense.cost.id}:${index}`}>
                         {index === 0 && (
                           <td rowSpan={application.expenses.length} className={cell + ' text-center font-semibold'}>소송비용<br />확정신청</td>
@@ -453,12 +420,12 @@ export function CostStatementModal({
                         <td className={cell + ' text-right tabular-nums'}>{formatWon(expense.recognized)}</td>
                         {twoColumns && <td className={cell + ' text-right'}>-</td>}
                         <td className={cell}>
-                          {renderRemarks(expense, undefined, applicationBasisByCost.get(expense.cost.id) || [], true)}
+                          {renderRemarks(remark)}
                         </td>
                       </tr>
                     ))}
-                    {application.expenses.length > 0 && totalRow('신청비용소계', calculation.applicationTotal, BigInt(0))}
-                    {totalRow('합계', calculation.totals.applicant, calculation.totals.respondent, grandTotalLines)}
+                    {applicationRows.length > 0 && totalRow('신청비용소계', calculation.applicationTotal, 0n, statement.applicationSubtotal)}
+                    {totalRow('합계', calculation.totals.applicant, calculation.totals.respondent, statement.grandTotal)}
                   </tbody>
                 </table>
               </div>
@@ -508,7 +475,7 @@ export function CostStatementModal({
             {/* 4. 각주 (Footnotes) */}
             {footnotes.length > 0 && (
               <div className="border-t border-slate-300 pt-3 text-[11px] text-slate-600 leading-relaxed space-y-1">
-                {footnotes.map((note, idx) => <div key={idx}>{idx + 1}) {note}</div>)}
+                {footnotes.map((note, idx) => <div key={note.id} className="whitespace-pre-wrap break-words">{idx + 1}) {note.text}</div>)}
               </div>
             )}
           </div>

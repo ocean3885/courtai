@@ -83,8 +83,155 @@ function dualSideFixture() {
   };
 }
 
+test('결과에서 비고와 주석을 편집하고 저장한 뒤 화면과 인쇄에 같은 문구를 표시한다', async () => {
+  const f = dualSideFixture();
+  const calc = calculateLitigationCosts(f.parties, f.stages, f.applicationCosts);
+  let scope, slot, statementNotes, editing;
+  const state = new Map();
+  const uiLoad = require('./load-ts.cjs')({ react: {
+    useMemo: compute => compute(),
+    useState(initial) {
+      const index = slot++, current = scope;
+      if (!(index in current)) current[index] = initial;
+      return [current[index], value => { current[index] = typeof value === 'function' ? value(current[index]) : value; }];
+    },
+  } });
+  const { CostReview } = uiLoad('src/app/litigation-costs/CostReview.tsx');
+  const render = (key, component, props) => {
+    if (!state.has(key)) state.set(key, []);
+    scope = state.get(key);
+    slot = 0;
+    return component(props);
+  };
+  function find(node, predicate) {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      for (const child of node) {
+        const result = find(child, predicate);
+        if (result) return result;
+      }
+    } else {
+      if (predicate(node)) return node;
+      return find(node.props?.children, predicate);
+    }
+  }
+  const page = () => render('review', CostReview, {
+    ...f, label: p => p.name, statementNotes,
+    onStatementNotesChange(notes) { statementNotes = notes; },
+    onStatementEditActive(active) { editing = active; },
+  });
+  const click = (tree, title) => {
+    const button = find(tree, node => node.type === 'button' &&
+      (node.props['aria-label'] === title || node.props.children === title));
+    assert(button, title);
+    assert(!button.props.disabled, title);
+    button.props.onClick();
+  };
+  function edit(title, value, action = '적용') {
+    const editor = find(page(), node => typeof node.type === 'function' && node.props.title === title);
+    assert(editor, title);
+    const result = () => render(title, editor.type, editor.props);
+    if (value !== undefined) {
+      const field = find(result(), node => node.type === 'textarea');
+      field.props.onChange({ target: { value } });
+    }
+    click(result(), action);
+    state.delete(title);
+  }
+
+  click(page(), '비고·주석 편집');
+  click(page(), '1심 인지대 비고 편집');
+  assert.equal(editing, true);
+  edit('1심 인지대 비고', '영수증 확인\n두 번째 줄');
+  assert.equal(editing, false);
+  click(page(), '자동 주석 1 편집');
+  edit('자동 주석 1', undefined, '숨기기');
+  click(page(), '자동 주석 2 편집');
+  edit('자동 주석 2', '공동비용에 관한 수정 주석');
+  click(page(), '주석 추가');
+  edit('새 주석', '사건 전용 <주석>');
+
+  const { saveLitigationCase, loadLitigationCase } = load('src/app/litigation-costs/caseRepository.ts');
+  let stored;
+  await saveLitigationCase(8, { ...f, court: '', caseNumber: '', applicationDate: '', statementNotes }, async (_url, options) => {
+    stored = JSON.parse(options.body);
+    return new Response(JSON.stringify({ id: 8 }));
+  });
+  const { data } = await loadLitigationCase('8', async () => new Response(JSON.stringify({ id: 8, data: stored })));
+  assert.deepEqual(data.statementNotes, statementNotes);
+
+  for (const type of [View, Statement]) {
+    const markup = renderMarkup(type, f, { statementNotes: data.statementNotes, calculation: calc });
+    assert.match(markup, /영수증 확인\n두 번째 줄/);
+    assert.match(markup, /공동비용에 관한 수정 주석/);
+    assert.match(markup, /사건 전용 &lt;주석&gt;/);
+    assert.doesNotMatch(markup, /변호사보수액은 대법원규칙에 의하여/);
+    assert.doesNotMatch(markup, /문구 확인 필요/);
+  }
+
+  f.stages[0].costs.reverse();
+  const reordered = renderMarkup(View, f, { statementNotes });
+  assert.match(reordered, /영수증 확인/);
+  assert.doesNotMatch(reordered, /문구 확인 필요/);
+  f.stages[0].costs.find(cost => cost.id === 'stamp-a').paid = '260000';
+  const changed = renderMarkup(View, f, { statementNotes });
+  assert.match(changed, /영수증 확인/);
+  assert.match(changed, /산출 근거 변경 · 문구 확인 필요/);
+  const print = renderMarkup(Statement, f, { statementNotes });
+  assert.match(print, /산출 근거가 바뀐 편집 문구가 있습니다/);
+  assert.doesNotMatch(print.slice(print.indexOf('id="cost-statement-printable"')), /산출 근거가 바뀐 편집 문구가 있습니다/);
+
+  click(page(), '1심 인지대 비고 편집');
+  edit('1심 인지대 비고', undefined);
+  assert.doesNotMatch(renderMarkup(View, f, { statementNotes }), /문구 확인 필요/);
+  click(page(), '1심 인지대 비고 편집');
+  edit('1심 인지대 비고', undefined, '자동 문구로 되돌리기');
+  click(page(), '자동 주석 1 편집');
+  edit('자동 주석 1', undefined, '자동 문구로 되돌리기');
+  click(page(), '직접 작성한 주석 1 편집');
+  edit('직접 작성한 주석 1', undefined, '삭제');
+  const reset = renderMarkup(View, f, { statementNotes });
+  assert.doesNotMatch(reset, /영수증 확인|사건 전용|문구 확인 필요/);
+  assert.match(reset, /변호사보수액은 대법원규칙에 의하여/);
+  assert.deepEqual(calculateLitigationCosts(f.parties, f.stages, f.applicationCosts).totals,
+    { applicant: calc.totals.applicant + 1000n, respondent: calc.totals.respondent });
+});
+
+test('화면과 인쇄의 소가 표에 양측의 합산·흡수 결과와 당사자별 입력액을 표시한다', () => {
+  const f = dualSideFixture();
+  const stage = f.stages[0];
+  const before = calculateLitigationCosts(f.parties, f.stages, f.applicationCosts);
+  stage.opponentValueRelation = '흡수';
+  const calculation = calculateLitigationCosts(f.parties, f.stages, f.applicationCosts);
+  assert.deepEqual(calculation, before);
+
+  for (const type of [View, Statement]) {
+    const markup = renderMarkup(type, f, { calculation });
+    const table = markup.match(/<table[^>]*aria-label="소송목적의 값"[^>]*>([\s\S]*?)<\/table>/)?.[1];
+    assert(table);
+    const rows = [...table.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)].map(row => text(row[1]));
+    assert.deepEqual(rows.slice(1), [
+      '신청인 측합산 · 52,680,899 + 52,680,899 = 105,361,798',
+      '박경임52,680,899',
+      '박경순52,680,899',
+      '피신청인 측흡수 · 최댓값 105,361,798',
+      '박관수105,361,798',
+      '이보순57,144,171',
+      '심급 전체 소가(직접 입력)105,361,798',
+    ]);
+  }
+
+  const { buildValueSummaryTable } = load('src/app/litigation-costs/statementPresentation.ts');
+  stage.mainValues = [{ id: 'common', ids: ['a1', 'a2'], amount: '52680899' }];
+  stage.opponentValueRelation = '기타';
+  const table = buildValueSummaryTable(f.stages, calculation.stageResults, f.parties, p => p.name);
+  assert.deepEqual(table.rows.filter(row => row.sideSummary).map(row => row.cells), [['합산 · 52,680,899'], ['기타']]);
+});
+
 test('동일 심급·비목의 신청인/피신청인 비용을 1행으로 병합하고 심급 셀을 rowSpan 병합하며 실무형 비고를 표시한다', () => {
   const f = dualSideFixture();
+  Object.assign(f.stages[0].costs.find(cost => cost.id === 'stamp-a'), { shared: false, ids: ['a1'] });
+  f.stages[0].costs.find(cost => cost.id === 'fee-b').evidence = '보수계약서';
   const calc = calculateLitigationCosts(f.parties, f.stages, f.applicationCosts);
   assert.deepEqual(calc.errors, []);
 
@@ -103,18 +250,20 @@ test('동일 심급·비목의 신청인/피신청인 비용을 1행으로 병�
     assert.match(table, /rowSpan="3"[^>]*>1심</i);
     assert.match(table, /rowSpan="2"[^>]*>소송비용<br\s*\/>확정신청</i);
 
-    // 동일 비목(변호사보수, 송달료)이 1행으로 통합되어 [신청인]/[피신청인] 비고가 한 행에 함께 출력됨
+    // 양측의 공통 산식은 한 번만 표시하고 개별 증빙과 환급액은 해당 측에 표시한다.
     const trs = [...table.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)].map(m => text(m[1]));
     const feeRow = trs.find(r => r.includes('변호사보수'));
     assert(feeRow, 'merged 변호사보수 row missing');
-    assert(feeRow.includes('[신청인: 박경임, 박경순]') && feeRow.includes('[피신청인: 박관수, 이보순]'));
-    assert(feeRow.includes('변호사보수의 소송비용산입에 관한 규칙 제3조에 의거 산정하면'));
-    assert(feeRow.includes('실제 지급한 변호사보수를 소송비용으로 산입함'));
+    assert.match(feeRow, /\[양측 공통\] 변호사보수의 소송비용산입에 관한 규칙 제3조에 의거 산정하면/);
+    assert.equal(feeRow.match(/규칙 제3조/g)?.length, 1);
+    assert.equal(feeRow.match(/실제 지급한 변호사보수를 소송비용으로 산입함/g)?.length, 1);
+    assert.match(feeRow, /\[피신청인\] 보수계약서/);
+    assert.doesNotMatch(feeRow, /박경임|박경순|박관수|이보순/);
 
     const delivRow = trs.find(r => r.includes('송달료') && r.includes('140,867'));
     assert(delivRow, 'merged 송달료 row missing');
-    assert(delivRow.includes('[신청인: 박경임, 박경순]') && delivRow.includes('[피신청인: 박관수, 이보순]'));
-    assert(delivRow.includes('환급액 140,867 제외') && delivRow.includes('환급액 20,000 제외'));
+    assert(delivRow.includes('[신청인] 환급액 140,867 제외') && delivRow.includes('[피신청인] 환급액 20,000 제외'));
+    assert(trs.some(row => row.includes('인지대259,000') && row.includes('[박경임]')));
 
     // 확정신청 송달료 세부내역 + 잔액 환급 안내
     const appDelivRow = trs.find(r => r.includes('기발생 12,273 + 모바일단문메시지 54'));

@@ -1,4 +1,4 @@
-import { claimPlaintiffs, isApplicantSideParty, stageLevel, type Cost, type Member, type Party, type Rule, type Stage } from '@/app/litigation-costs/caseInput';
+import { claimPlaintiffs, customFootnoteLimit, isApplicantSideParty, stageLevel, statementTextLimit, type Cost, type Member, type Party, type Rule, type Stage, type StatementNotes } from '@/app/litigation-costs/caseInput';
 import { expansionParties } from '@/app/litigation-costs/claimExpansions';
 import { appealCounterFilingCandidates, isNewAppealCounter } from '@/app/litigation-costs/appealCounter';
 
@@ -10,6 +10,7 @@ export type LitigationCostCaseData = {
   parties: Party[];
   stages: Stage[];
   applicationCosts: Cost[];
+  statementNotes?: StatementNotes;
 };
 
 type RecordValue = Record<string, unknown>;
@@ -24,6 +25,17 @@ const dictionary = (v: unknown, check: (v: unknown) => boolean) => record(v) && 
 const side = oneOf('신청인측', '피신청인측');
 const list = (v: unknown, check: (v: unknown) => boolean, max = 500) => Array.isArray(v) && v.length <= max && v.every(check);
 const unique = (rows: unknown[]) => new Set(rows.map(row => (row as RecordValue).id)).size === rows.length;
+
+function validStatementNotes(v: unknown): boolean {
+  if (!record(v) || !record(v.overrides)) return false;
+  const entries = Object.entries(v.overrides);
+  return entries.length <= 11000 && entries.every(([key, entry]) =>
+    key.length <= 2048 && (key.startsWith('remark:') || key.startsWith('footnote:')) &&
+    record(entry) && text(entry.text, statementTextLimit) && typeof entry.basis === 'string' &&
+    /^[0-9a-f]{16}$/.test(entry.basis)) &&
+    list(v.customFootnotes, note => record(note) && id(note.id) && text(note.text, statementTextLimit) &&
+      (note.text as string).trim().length > 0, customFootnoteLimit) && unique(v.customFootnotes as unknown[]);
+}
 
 function validMember(v: unknown): boolean {
   return record(v) && ['role', 'counterRole', 'number'].every(key => optional(v[key], text)) &&
@@ -135,7 +147,8 @@ export function validateLitigationCostCaseData(v: unknown): boolean {
     !list(v.parties, p => record(p) && id(p.id) && text(p.name) &&
       oneOf('신청인', '피신청인', '신청외')(p.group) && optional(p.side, side)) ||
     !unique(v.parties as unknown[]) || !list(v.stages, validStage, 20) || !unique(v.stages as unknown[]) ||
-    !list(v.applicationCosts, validCost) || !unique(v.applicationCosts as unknown[])) return false;
+    !list(v.applicationCosts, validCost) || !unique(v.applicationCosts as unknown[]) ||
+    !optional(v.statementNotes, validStatementNotes)) return false;
   const parties = v.parties as Party[];
   const partyById = new Map(parties.map(party => [party.id, party]));
   const stages = v.stages as Stage[];
@@ -212,5 +225,6 @@ export function parseLitigationCostCaseData(value: unknown): LitigationCostCaseD
       costs: (stage.costs || []).map(normalizeCost),
       rules: (stage.rules || []).map(rule => ({ ...rule, mode: rule.mode ?? '', n: rule.n ?? '', d: rule.d ?? '',
         scope: rule.scope ?? '', claim: rule.claim ?? '', leftMethod: rule.leftMethod ?? '', rightMethod: rule.rightMethod ?? '' } as Rule)),
-    })), applicationCosts: (v.applicationCosts as unknown[]).map(normalizeCost) };
+    })), applicationCosts: (v.applicationCosts as unknown[]).map(normalizeCost),
+    ...(v.statementNotes ? { statementNotes: v.statementNotes as StatementNotes } : {}) };
 }
