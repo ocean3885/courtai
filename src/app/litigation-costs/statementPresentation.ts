@@ -1,11 +1,11 @@
 import { summarizeOrders } from './burdenOrders';
-import { describeOrder, type LitigationCalculation } from './litigationCalculation';
+import type { LitigationCalculation } from './litigationCalculation';
 import { relationKey } from './relationIndex';
 import { claimAllocationParties, stageClaimRelations } from './relationValues';
 import { claimPlaintiffs, sideValueRelation, stageLevel, usesClaimRelations, isApplicantSideParty, type Cost, type Party, type Stage } from './caseInput';
 import { claimExpansionIncreaseTotal, expansionIncrease } from './claimExpansions';
 import { ordinaryFeeFormula } from './ordinaryFee';
-import { isReviewBurdenMode, reviewScopeValues } from './appealValues';
+import { isReviewBurdenMode, reviewBurdenBasis, reviewBurdenDescription, reviewScopeValues } from './appealValues';
 import { isNewAppealCounter } from './appealCounter';
 import { burden, combinePartyValues, combineStageMemberValues, type Amount, stageMemberValue, type ReviewedExpense } from './costReview';
 import type { buildSettlementReport } from './settlementReport';
@@ -14,36 +14,206 @@ const won = (amount: bigint) => `${amount.toLocaleString('ko-KR')}원`;
 const num = (amount: bigint) => amount.toLocaleString('ko-KR');
 
 function rateText({ n, d }: Amount) {
-  return n * 100n % d === 0n ? `${n * 100n / d}%` : `${n}/${d}`;
+  return n * 100n % d === 0n ? `${n * 100n / d}%` : `${num(n)}/${num(d)}`;
 }
 
-export function appliedOrderSummary(stages: Stage[], parties: Party[], label: (p: Party) => string) {
+export type AppliedOrderSummaryRow = {
+  key: string;
+  target: string;
+  leftParties: string;
+  rightParties: string;
+  orderSource: string;
+  orderScope?: string;
+  applicantRate?: string;
+  opponentRate?: string;
+  burdenText: string;
+};
+
+function formatStageTargets(
+  stages: Stage[],
+  stageTargets: Map<number, { claim?: string; appealPart?: string }[]>,
+): string {
+  const claimOrder = (c?: string) => c === '본소' ? 0 : c === '반소' ? 1 : 2;
+  const partOrder = (p?: string) => p === '원고' ? 0 : p === '피고' ? 1 : 2;
+  return [...stageTargets.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([stageIndex, items]) => {
+      const level = stageLevel(stages[stageIndex], stageIndex);
+      const unique = [...new Map(items.map(item => [`${item.claim ?? ''}:${item.appealPart ?? ''}`, item])).values()]
+        .sort((a, b) => claimOrder(a.claim) - claimOrder(b.claim) || partOrder(a.appealPart) - partOrder(b.appealPart));
+      if (unique.every(item => !item.claim && !item.appealPart)) return level;
+
+      const byClaim = new Map<string, Set<string>>();
+      for (const item of unique) {
+        const key = item.claim ?? '';
+        const parts = byClaim.get(key) ?? new Set<string>();
+        if (item.appealPart) parts.add(item.appealPart);
+        byClaim.set(key, parts);
+      }
+      const labels = [...byClaim.entries()].map(([claim, parts]) => {
+        const partList = [...parts].sort((a, b) => partOrder(a) - partOrder(b));
+        const partLabel = partList.length ? `${partList.join('·')} 불복분` : '';
+        return [claim, partLabel].filter(Boolean).join(' ');
+      }).filter(Boolean);
+      return labels.length ? `${level} (${labels.join('·')})` : level;
+    })
+    .join(' · ');
+}
+
+export function buildAppliedOrderSummary(
+  stages: Stage[],
+  parties: Party[],
+  label: (p: Party) => string,
+): AppliedOrderSummaryRow[] {
   const { rows, issues } = summarizeOrders(stages, parties);
-  if ((stages.length === 1 && !stages[0].allocateToClaimOpponents && !stages[0].allocateToCounterClaimOpponents) || issues.length || !rows.length || stages.some(s => s.rules.some(r => isReviewBurdenMode(r.mode))))
-    return stages.flatMap((stage, i) => stage.rules.map(rule =>
-      stageLevel(stage, i) + ' · ' + describeOrder(rule, parties, label, stage)));
-  const summaries = new Map<string, { owner: Party; context: string; order: string; opponents: Set<string> }>();
+  const useFallback =
+    (stages.length === 1 && !stages[0].allocateToClaimOpponents && !stages[0].allocateToCounterClaimOpponents) ||
+    issues.length > 0 ||
+    !rows.length ||
+    stages.some(s => s.rules.some(r => isReviewBurdenMode(r.mode)));
+
+  if (useFallback) {
+    const names = (ids: string[]) => [
+      ...parties.filter(p => ids.includes(p.id)).map(label),
+      ...ids.filter(id => !parties.some(p => p.id === id)).map(() => '당사자 확인 필요'),
+    ].join(', ');
+    return stages.flatMap((stage, i) => stage.rules.map((rule, ruleIdx) => {
+      const level = stageLevel(stage, i);
+      const leftParties = names(rule.left);
+      const rightParties = names(rule.right);
+      const detailParts = [rule.claim, rule.appealPart && `${rule.appealPart} 불복분`].filter(Boolean);
+      const target = detailParts.length ? `${level} (${detailParts.join(' · ')})` : level;
+      const orderSource = `${level} 주문`;
+      const orderScope = rule.scope && rule.scope !== `${level} 비용` ? rule.scope : undefined;
+      let burdenText: string;
+      try {
+        if (isReviewBurdenMode(rule.mode)) {
+          burdenText = `${rule.mode} (인지대 각자 부담 · 변호사보수 불복금액 비율 · 송달료 양측 균분) · ${reviewBurdenDescription(reviewBurdenBasis(stage, rule))}`;
+        } else if (rule.mode === '각자 부담') {
+          burdenText = '각자 부담';
+        } else {
+          const leftRate = burden(rule, false);
+          const rightRate = burden(rule, true);
+          burdenText = `${leftParties} ${leftRate.n}/${leftRate.d} 부담 · ${rightParties} ${rightRate.n}/${rightRate.d} 부담`;
+        }
+      } catch {
+        burdenText = '부담 내용 입력 확인 필요';
+      }
+      return {
+        key: `fallback:${stage.id}:${rule.id}:${ruleIdx}`,
+        target,
+        leftParties,
+        rightParties,
+        orderSource,
+        orderScope,
+        burdenText,
+      };
+    }));
+  }
+
   const position = new Map(parties.map((party, i) => [party.id, i]));
   rows.sort((a, b) => a.stage - b.stage || position.get(a.owner)! - position.get(b.owner)! ||
     position.get(a.opponent)! - position.get(b.opponent)!);
+
+  // 1) Collect opponents for each (owner, stage, source, rule, claim, appealPart, rates)
+  const step1 = new Map<string, {
+    owner: Party; stage: number; source: number; rule: typeof rows[number]['rule'];
+    claim?: string; appealPart?: string;
+    applicantRate?: string; opponentRate?: string; burdenText: string;
+    opponents: Set<string>;
+  }>();
   for (const row of rows) {
     const owner = parties.find(p => p.id === row.owner)!;
     const rule = row.rule;
     const ownerOnLeft = rule.left.includes(row.owner);
-    const rates = rule.mode === '비율로 분담' || rule.mode === '1측 전부 부담' || rule.mode === '2측 전부 부담'
-      ? `신청인 측 ${rateText(burden(rule, !ownerOnLeft))} · 상대방 측 ${rateText(burden(rule, ownerOnLeft))}` : rule.mode;
-    const key = JSON.stringify([owner.id, row.stage, row.source, rule.id, row.claim, row.appealPart, rates]);
-    const group = summaries.get(key) ?? {
-      owner, opponents: new Set<string>(), context: stageLevel(stages[row.stage], row.stage) + ' 비용',
-      order: [stageLevel(stages[row.source], row.source) + ' 주문', rule.scope, row.claim,
-        row.appealPart && row.appealPart + ' 불복분', rates].filter(Boolean).join(' · '),
+    const hasRates = rule.mode === '비율로 분담' || rule.mode === '1측 전부 부담' || rule.mode === '2측 전부 부담';
+    const applicantRate = hasRates ? rateText(burden(rule, !ownerOnLeft)) : undefined;
+    const opponentRate = hasRates ? rateText(burden(rule, ownerOnLeft)) : undefined;
+    const burdenText = hasRates ? `신청인 측 ${applicantRate} · 상대방 측 ${opponentRate}` : rule.mode;
+    const key = JSON.stringify([owner.id, row.stage, row.source, rule.id, row.claim, row.appealPart, burdenText]);
+    const group = step1.get(key) ?? {
+      owner, stage: row.stage, source: row.source, rule, claim: row.claim, appealPart: row.appealPart,
+      applicantRate, opponentRate, burdenText, opponents: new Set<string>(),
     };
     group.opponents.add(row.opponent);
-    summaries.set(key, group);
+    step1.set(key, group);
   }
-  return Array.from(summaries.values(), group =>
-    group.context + ' · ' + label(group.owner) + ' ↔ ' + parties.filter(p => group.opponents.has(p.id)).map(label).join(', ') +
-    ' · ' + group.order);
+
+  // 2) Merge identical (owner, opponents, source, rule, burden) across stages and claims
+  const step2 = new Map<string, {
+    owner: Party; opponents: Party[]; opponentsKey: string;
+    source: number; rule: typeof rows[number]['rule'];
+    applicantRate?: string; opponentRate?: string; burdenText: string;
+    stageTargets: Map<number, { claim?: string; appealPart?: string }[]>;
+    firstStage: number;
+  }>();
+  for (const entry of step1.values()) {
+    const opponents = parties.filter(p => entry.opponents.has(p.id));
+    const opponentsKey = opponents.map(p => p.id).join(',');
+    const key = JSON.stringify([entry.owner.id, opponentsKey, entry.source, entry.rule.id, entry.burdenText]);
+    const merged = step2.get(key) ?? {
+      owner: entry.owner, opponents, opponentsKey,
+      source: entry.source, rule: entry.rule,
+      applicantRate: entry.applicantRate, opponentRate: entry.opponentRate, burdenText: entry.burdenText,
+      stageTargets: new Map<number, { claim?: string; appealPart?: string }[]>(),
+      firstStage: entry.stage,
+    };
+    merged.firstStage = Math.min(merged.firstStage, entry.stage);
+    const list = merged.stageTargets.get(entry.stage) ?? [];
+    list.push({ claim: entry.claim, appealPart: entry.appealPart });
+    merged.stageTargets.set(entry.stage, list);
+    step2.set(key, merged);
+  }
+
+  // 3) Merge owners that share the exact same targets, opponents, order, and burden
+  const step3 = new Map<string, {
+    owners: Party[]; opponents: Party[];
+    target: string; source: number; rule: typeof rows[number]['rule'];
+    applicantRate?: string; opponentRate?: string; burdenText: string;
+    firstStage: number;
+  }>();
+  for (const entry of step2.values()) {
+    const target = formatStageTargets(stages, entry.stageTargets);
+    const key = JSON.stringify([target, entry.opponentsKey, entry.source, entry.rule.id, entry.burdenText]);
+    const merged = step3.get(key) ?? {
+      owners: [], opponents: entry.opponents,
+      target, source: entry.source, rule: entry.rule,
+      applicantRate: entry.applicantRate, opponentRate: entry.opponentRate, burdenText: entry.burdenText,
+      firstStage: entry.firstStage,
+    };
+    if (!merged.owners.some(o => o.id === entry.owner.id)) merged.owners.push(entry.owner);
+    step3.set(key, merged);
+  }
+
+  return [...step3.values()]
+    .sort((a, b) =>
+      a.firstStage - b.firstStage ||
+      (position.get(a.owners[0].id) ?? 0) - (position.get(b.owners[0].id) ?? 0) ||
+      (position.get(a.opponents[0]?.id ?? '') ?? 0) - (position.get(b.opponents[0]?.id ?? '') ?? 0),
+    )
+    .map((group, idx) => {
+      const owners = [...group.owners].sort((a, b) => (position.get(a.id) ?? 0) - (position.get(b.id) ?? 0));
+      const sourceLevel = stageLevel(stages[group.source], group.source);
+      const orderSource = `${sourceLevel} 주문`;
+      const orderScope = group.rule.scope && group.rule.scope !== `${sourceLevel} 비용` ? group.rule.scope : undefined;
+      return {
+        key: `applied:${group.source}:${group.rule.id}:${idx}`,
+        target: group.target,
+        leftParties: owners.map(label).join(', '),
+        rightParties: group.opponents.map(label).join(', '),
+        orderSource,
+        orderScope,
+        applicantRate: group.applicantRate,
+        opponentRate: group.opponentRate,
+        burdenText: group.burdenText,
+      };
+    });
+}
+
+export function appliedOrderSummary(stages: Stage[], parties: Party[], label: (p: Party) => string) {
+  return buildAppliedOrderSummary(stages, parties, label).map(row =>
+    [row.target, `${row.leftParties} ↔ ${row.rightParties}`, [row.orderSource, row.orderScope].filter(Boolean).join(' · '), row.burdenText].join(' · '),
+  );
 }
 
 export function pairDetails(details: Map<string, string[]>, rows: LitigationCalculation['settlements']) {
@@ -66,6 +236,116 @@ export function allocationDetails(calculation: LitigationCalculation, name: (id:
     details.set(key, texts);
   }
   return details;
+}
+
+export type SettlementDetailItem = {
+  key: string;
+  stage: string;
+  kind: string;
+  inputAmount: bigint;
+  allocationParts: string[];
+  burdenRate: string;
+  orderBasis: string;
+  amount: Amount;
+};
+
+export type SettlementDetailGroup = {
+  id: 'forward' | 'reverse' | 'application';
+  code: 'A' | 'B' | 'C';
+  sign: '+' | '−';
+  title: string;
+  direction: string;
+  items: SettlementDetailItem[];
+  subtotal: Amount;
+};
+
+function stripRedundantBurdenSuffix(basis: string, rate: string): string {
+  const suffixes = [` · 피신청인 ${rate}`, ` · 신청인 ${rate}`];
+  for (const suffix of suffixes) {
+    if (basis.endsWith(suffix)) return basis.slice(0, -suffix.length);
+  }
+  return basis;
+}
+
+function toDetailItem(
+  line: LitigationCalculation['main']['lines'][number] | LitigationCalculation['application']['lines'][number],
+  index: number,
+): SettlementDetailItem {
+  const main = 'stage' in line;
+  const input = line.steps[0]?.input ?? line.amount;
+  const portion = line.steps
+    .filter(s => s.label === '공동비용 귀속' || s.label === '본소·반소 배분')
+    .map(s => `${s.label} ${rateText(s.factor)}`);
+  const allocationParts = [
+    ...portion,
+    ...(line.allocationBasis && line.allocationBasis !== '상대방 1명 · 1/1' ? [line.allocationBasis] : []),
+  ];
+  const burdenRate = rateText(line.burdenRate);
+  const orderBasis = main ? line.order : stripRedundantBurdenSuffix(line.basis, burdenRate);
+  return {
+    key: `${main ? line.stageId : 'app'}:${line.costId}:${index}`,
+    stage: main ? line.stage : '확정신청',
+    kind: line.kind,
+    inputAmount: input.n / input.d,
+    allocationParts,
+    burdenRate,
+    orderBasis,
+    amount: line.amount,
+  };
+}
+
+export function buildSettlementDetailGroups(
+  calculation: LitigationCalculation,
+  rows: LitigationCalculation['settlements'],
+  label: (p: Party) => string,
+): SettlementDetailGroup[] {
+  const row = rows[0];
+  if (!row) return [];
+  const forwardItems = calculation.main.lines
+    .filter(line => line.owner === row.a.id && line.debtor === row.b.id)
+    .map(toDetailItem);
+  const reverseItems = calculation.main.lines
+    .filter(line => line.owner === row.b.id && line.debtor === row.a.id)
+    .map(toDetailItem);
+  const applicationItems = calculation.application.lines
+    .filter(line => line.owner === row.a.id && line.debtor === row.b.id)
+    .map(toDetailItem);
+
+  const groups: SettlementDetailGroup[] = [];
+  if (forwardItems.length) {
+    groups.push({
+      id: 'forward',
+      code: 'A',
+      sign: '+',
+      title: '피신청인이 부담할 본안비용',
+      direction: `${label(row.a)} 지출 → ${label(row.b)} 부담`,
+      items: forwardItems,
+      subtotal: row.forward,
+    });
+  }
+  if (reverseItems.length) {
+    groups.push({
+      id: 'reverse',
+      code: 'B',
+      sign: '−',
+      title: '신청인이 부담할 본안비용 (상계)',
+      direction: `${label(row.b)} 지출 → ${label(row.a)} 부담`,
+      items: reverseItems,
+      subtotal: row.reverse,
+    });
+  }
+  if (applicationItems.length) {
+    groups.push({
+      id: 'application',
+      code: 'C',
+      sign: '+',
+      title: row.applicationUnallocated ? '확정신청비용 중 산출된 부담액' : '확정신청비용 중 피신청인 부담액',
+      direction: `${label(row.a)} 지출 → ${label(row.b)} 부담`,
+      items: applicationItems,
+      subtotal: row.applicationAmount,
+    });
+  }
+  return groups;
 }
 
 export function isApplicantExpense(expense: ReviewedExpense, parties: Party[]): boolean {
@@ -211,23 +491,34 @@ export function formatSubtotalRemarks(calculation: LitigationCalculation, twoCol
   return { mainSubtotalLines, grandTotalLines };
 }
 
-type PartyValueRow = { partyId: string; partyName: string; cells: string[]; sideSummary?: true };
+type PartyValueRow = { partyId: string; partyName: string; cells: string[]; sideSummary?: true; indented?: true };
+
+export type PartyValueSummaryTable = {
+  mode: 'parties';
+  columns: { key: string; stageLabel: string; claimLabel: string }[];
+  rows: PartyValueRow[];
+  totals: { key: string; span: number; direct: boolean; amount: bigint | null; combineMode?: '합산' | '흡수' }[];
+  totalLabel: string;
+  claimTotals?: (bigint | null)[];
+  singlePartyValueNote?: string;
+};
 
 export type ValueSummaryTable =
-  | {
-      mode: 'parties';
-      columns: { key: string; stageLabel: string; claimLabel: string }[];
-      rows: PartyValueRow[];
-      totals: { key: string; span: number; direct: boolean; amount: bigint | null }[];
-      totalLabel: string;
-      claimTotals?: (bigint | null)[];
-      singlePartyValueNote?: string;
-    }
+  | PartyValueSummaryTable
   | {
       mode: 'stages';
       columns: { key: string; label: string }[];
       rows: { label: string; cells: (bigint | null)[] }[];
     };
+
+export function groupValueSummaryColumns(table: PartyValueSummaryTable) {
+  let offset = 0;
+  return table.totals.map(total => {
+    const cols = table.columns.slice(offset, offset + total.span);
+    offset += total.span;
+    return { total, cols, stageLabel: cols[0]?.stageLabel ?? '' };
+  });
+}
 
 function sideValueSummary(stage: Stage, side: Party[], applicant: boolean, counter: boolean): string {
   const claim = counter ? '반소' : '본소';
@@ -248,7 +539,7 @@ function sideValueSummary(stage: Stage, side: Party[], applicant: boolean, count
   const entered = [...values.values()].filter(value => value !== null);
   if (!entered.length) return '—';
   const relation = sideValueRelation(stage, applicant, counter);
-  if (relation === '기타') return relation;
+  if (relation === '기타') return '기타 · 별도 산정';
   if (entered.length !== values.size) return `${relation} · 미입력`;
 
   const savedRelation = applicant ? stage.applicantValueRelation : stage.opponentValueRelation;
@@ -258,7 +549,7 @@ function sideValueSummary(stage: Stage, side: Party[], applicant: boolean, count
   }
   const total = num(combinePartyValues(entered, relation));
   if (relation === '흡수') return `흡수 · 최댓값 ${total}`;
-  return entered.length > 1 ? `합산 · ${entered.map(num).join(' + ')} = ${total}` : `합산 · ${total}`;
+  return `합산 · ${total}`;
 }
 
 type PartyValueColumn = {
@@ -453,11 +744,23 @@ export function buildValueSummaryTable(
         cells,
         sideSummary: true,
       };
-      return { summary, rows: rows.slice(0, activeParties.length).filter(row => sideIds.has(row.partyId)) };
+      return { applicant, summary, rows: rows.slice(0, activeParties.length).filter(row => sideIds.has(row.partyId)) };
     });
     const hasSideSummary = sides.some(({ summary }) => summary.cells.some(cell => cell !== '—'));
-    const groupedRows = hasSideSummary ? [
-      ...sides.flatMap(side => side.rows.length ? [side.summary, ...side.rows] : []),
+    const groupedRows: PartyValueRow[] = hasSideSummary ? [
+      ...sides.flatMap(({ applicant, summary, rows: sideRows }) => {
+        if (!sideRows.length) return [];
+        const formattedSummary: PartyValueRow = {
+          ...summary,
+          cells: summary.cells.map((cell, i) => {
+            if (cell !== '—') return cell;
+            const col = columns[i];
+            if (col.expansionClaim) return '—';
+            return (applicant ? col.applicants : col.respondents).length === 1 ? '단독' : '—';
+          }),
+        };
+        return [formattedSummary, ...sideRows.map(row => ({ ...row, indented: true as const }))];
+      }),
       ...rows.slice(activeParties.length),
     ] : rows;
 
@@ -468,6 +771,7 @@ export function buildValueSummaryTable(
         span: (stage.counter ? 2 : 1) + expCount,
         direct: !stage.counter && !reviewScopeValues(stage),
         amount: value,
+        ...(stage.counter && stage.counterFeeMode && !expCount ? { combineMode: stage.counterFeeMode } : {}),
       };
     });
     const totalLabel = stages.every(stage => !stage.counter && !reviewScopeValues(stage))

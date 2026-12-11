@@ -263,10 +263,11 @@ test('각자의 상고로 인한 비용은 인정 보수에 상대방 불복비�
   assert.equal(result.main.expenses.find(e => e.cost.id === 'as').recognized, 290_000n);
   assert.deepEqual([result.settlements[0].payer.id, result.settlements[0].payable.n], ['b', 620_000n]);
   const html = renderToStaticMarkup(createElement(CostStatementModal, { ...restored, label: p => p.id, onClose() {} }));
-  assert.match(html, /신청인 측 불복금액 60,000,000원 · 피신청인 측 불복금액 40,000,000원 · 전체 상고심 소가 100,000,000원/);
   assert.match(html, /620,000원/);
-  assert.match(html, /송달료 양측 균분/);
+  assert.doesNotMatch(html, /aria-label="적용 부담주문"/);
   const resultsHtml = renderToStaticMarkup(createElement(CostReview, { ...restored, label: p => p.id }));
+  assert.match(resultsHtml, /신청인 측 불복금액 60,000,000원 · 피신청인 측 불복금액 40,000,000원 · 전체 상고심 소가 100,000,000원/);
+  assert.match(resultsHtml, /송달료 양측 균분/);
   assert.match(resultsHtml, /620,000원/);
   assert.doesNotMatch(resultsHtml, /배분·적용 주문 상세 조정/);
 

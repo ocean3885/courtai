@@ -127,7 +127,8 @@ test('35081: 인정액 합계와 관계별 상계액을 구분하고 독립 검�
   assert(rows.includes('합계9,385,4607,600,000[신청인] 본안비용 9,152,233 ＋ 신청비용 233,227'));
   assert.match(text(markup), /신청인 : 박경임, 박경순/);
   assert.match(text(markup), /피신청인 : 박관수, 이보순/);
-  assert.match(text(markup), /박경임, 박경순 1\/3 부담 · 박관수, 이보순 2\/3 부담/);
+  assert.match(text(html(View, f, { calculation: r })), /박경임, 박경순 1\/3 부담 · 박관수, 이보순 2\/3 부담/);
+  assert.doesNotMatch(markup, /aria-label="적용 부담주문"/);
   assert.match(text(markup), /변호사보수의 소송비용산입에 관한 규칙 제3조에 의거 산정하면 7,400,000＋\(105,361,798－100,000,000\)×0\.04=7,614,471원/);
   assert.match(text(markup), /절사액/);
   // Original PDF is not an oracle: its 9,165,460 total omits the 220,000
