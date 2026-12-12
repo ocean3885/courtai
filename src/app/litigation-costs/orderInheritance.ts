@@ -1,4 +1,4 @@
-import type { Stage } from './caseInput';
+import { orderCoversPriorStage, type Stage } from './caseInput';
 
 // A partial total-cost order replaces rates for covered relationships. Keep
 // the earlier order as a whole so its original allocation denominator survives.
@@ -8,7 +8,7 @@ export function preserveUncoveredOrders(stages: Stage[]): Stage[] {
   return stages.map((stage, index) => {
     if (stage.orderInput !== 'inherit' || stage.rules.length || !stage.omittedRules?.length) return stage;
     const laterOrders = stages.slice(index + 1).flatMap(later => later.rules
-      .filter(rule => rule.scope === '소송총비용' && rule.mode !== '원문만 기록')
+      .filter(rule => orderCoversPriorStage(rule, stage, index) && rule.mode !== '원문만 기록')
       .map(rule => ({ later, rule })));
     if (!laterOrders.length) return stage;
 

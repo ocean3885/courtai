@@ -76,12 +76,21 @@ test('입력 비용에 판결 비율을 적용한 뒤 양측 회수액을 자동
   }
 });
 
-test('명시적 0원은 정산 완료, 비용 미입력 및 빈 금액은 화면과 계산서 최종 금액 차단', () => {
+test('피신청인 비용 미입력은 0원으로 자동 계산하고, 신청인 미입력 및 빈 금액은 차단한다', () => {
   const zero = fixture('1000', '0');
   assert.equal(settle(zero)[0].missing, '');
+  assert.equal(settle(zero)[0].respondentAssumedZero, false);
   assert.equal(money(settle(zero)[0].payable), '500원');
   for (const type of [View, Statement]) assert.match(render(type, zero), type === View ? /상대방\s*→\s*신청인/ : /상환하여야 할 소송비용액/);
-  for (const f of [fixture('1000', null), fixture(null, '200'), fixture('1000', '')]) {
+
+  const omittedResp = fixture('1000', null);
+  assert.equal(settle(omittedResp)[0].missing, '');
+  assert.equal(settle(omittedResp)[0].respondentAssumedZero, true);
+  assert.equal(money(settle(omittedResp)[0].payable), '500원');
+  assert.match(render(View, omittedResp), /피신청인 지출 비용 미입력 \(0원 반영\)/);
+  assert.doesNotMatch(render(Statement, omittedResp), /피신청인 지출 비용 미입력/);
+
+  for (const f of [fixture(null, '200'), fixture('1000', '')]) {
     assert(settle(f).every(r => r.missing));
     for (const type of [View, Statement]) {
       assert.doesNotMatch(render(type, f), /에게 (지급할|상환하여야 할 소송비용액 금)/);
@@ -127,17 +136,20 @@ test('신청비용 오류가 있으면 본안 계산이 되어도 최종 금액�
   for (const type of [View, Statement]) assert.doesNotMatch(render(type, f), /에게 (지급할|상환하여야 할 소송비용액 금)/);
 });
 
-test('여러 상대방의 0원과 미입력 여부 및 정산액을 각각 유지', () => {
+test('여러 상대방의 0원·미입력 자동 0원 반영 및 정산액을 각각 유지', () => {
   const f = fixture('1200', '0');
   f.parties = [...parties, { id: 'c', name: '상대방2', group: '피신청인' }];
   f.stages[0].members.c = {};
   f.stages[0].rules[0].right.push('c');
   let rows = settle(f);
   assert.equal(rows[0].missing, '');
-  assert.match(rows[1].missing, /피신청인 지출 비용/);
+  assert.equal(rows[0].respondentAssumedZero, false);
+  assert.equal(rows[1].missing, '');
+  assert.equal(rows[1].respondentAssumedZero, true);
+  assert.equal(money(rows[1].payable), '300원');
   f.stages[0].costs.push(expense('c', '400'));
   rows = settle(f);
-  assert(rows.every(r => !r.missing));
+  assert(rows.every(r => !r.missing && !r.respondentAssumedZero));
   assert.deepEqual(rows.map(r => [r.b.id, money(r.payable)]), [['b', '300원'], ['c', '100원']]);
 });
 
@@ -163,21 +175,22 @@ test('상대방 전부 부담이면 상대방 지출 미입력 그대로 원문 
   assert.equal(f.stages[0].costs.length, 1);
 });
 
-test('비율 부담·누락 주문·일부 심급의 역방향 부담은 비용 미입력 확인 유지', () => {
+test('비율 부담·누락 주문·일부 심급의 역방향 부담은 판결 주문상 상환 없음과 미입력 0원 반영을 구분한다', () => {
   const f = fixture('1000', null);
   assert.equal(settle(f)[0].respondentRecoveryExcluded, false);
-  assert.match(settle(f)[0].missing, /피신청인 지출 비용/);
+  assert.equal(settle(f)[0].respondentAssumedZero, true);
   f.stages.push({ ...f.stages[0], id: 'appeal', level: '항소심', costs: [], rules: [{ ...f.stages[0].rules[0], id: 'r2', mode: '2측 전부 부담', scope: '항소심 비용' }] });
   assert.equal(settle(f)[0].respondentRecoveryExcluded, false);
   // Total-cost zero-recovery order replaces the earlier positive recovery too.
   f.stages[1].rules[0].scope = '소송총비용';
   assert.equal(settle(f)[0].respondentRecoveryExcluded, true);
+  assert.equal(settle(f)[0].respondentAssumedZero, false);
   f.stages[1].rules = [];
   f.stages[0].rules = [];
   assert(settle(f).every(r => !r.respondentRecoveryExcluded));
 });
 
-test('본소는 상대방 전부 부담이어도 반소에서 회수 가능하면 미입력 상태로 유지', () => {
+test('본소는 상대방 전부 부담이어도 반소에서 회수 가능하면 상환 제외가 아닌 미입력 0원 반영으로 구분한다', () => {
   const f = fixture('1000', null);
   f.applicationCosts = [];
   const s = f.stages[0];
@@ -187,7 +200,8 @@ test('본소는 상대방 전부 부담이어도 반소에서 회수 가능하�
   s.rules[0].claim = '본소';
   s.rules.push({ ...s.rules[0], id: 'counter', claim: '반소', mode: '1측 전부 부담' });
   assert.equal(settle(f)[0].respondentRecoveryExcluded, false);
-  assert.match(settle(f)[0].missing, /피신청인 지출 비용/);
+  assert.equal(settle(f)[0].respondentAssumedZero, true);
+  assert.equal(settle(f)[0].missing, '');
 });
 
 test('인쇄 사건번호는 폼 값을 사용하고 미입력 시 임의의 연도·사건번호를 만들지 않음', () => {
@@ -242,7 +256,7 @@ test('항소심 계산서는 본소·반소 양측 불복분과 각 청구 소�
   assert.match(printed, /반소 원고 불복분 15,000,000원 \+ 반소 피고 불복분 10,000,000원/);
 });
 
-test('신청인 2명·피신청인 3명의 상환액 보고서는 역방향·0원·미입력을 구분', () => {
+test('신청인 2명·피신청인 3명의 상환액 보고서는 역방향·0원·미입력 자동 0원 반영을 구분', () => {
   const f = fixture();
   f.parties = ['a', 'a2', 'b', 'c', 'd'].map((id, index) => ({ id, name: id, group: index < 2 ? '신청인' : '피신청인' }));
   const s = f.stages[0];
@@ -255,17 +269,23 @@ test('신청인 2명·피신청인 3명의 상환액 보고서는 역방향·0�
   const headings = [...report.matchAll(/<h4[^>]*>(.*?)<\/h4>/gs)]
     .map(match => match[1].replace(/<[^>]*>/g, '').replace(/^.\. /, ''));
   assert.deepEqual(headings, [
-    'b → a에게 200원', 'c → a에게 50원', 'd · a 계산 미완료',
-    'b · a2 지급할 금액 없음', 'a2 → c에게 150원', 'd · a2 계산 미완료',
+    'b → a에게 200원', 'c → a에게 50원', 'd → a에게 200원',
+    'b · a2 지급할 금액 없음', 'a2 → c에게 150원', 'd · a2 지급할 금액 없음',
   ]);
-  assert.equal((markup.match(/>계산 상세<\/summary>/g) || []).length, 4);
-  assert([...report.matchAll(/<li[^>]*>(.*?)<\/li>/gs)]
-    .filter(match => match[1].includes('계산 미완료'))
-    .every(match => !match[1].includes('계산 상세')), '미완료 관계에 부분 계산값을 표시하지 않아야 함');
+  assert.equal((markup.match(/>계산 상세<\/summary>/g) || []).length, 6);
+  assert.match(markup, /피신청인 지출 비용 미입력 \(0원 반영\)/);
   assert(!markup.includes('당사자별 상환 및 상계 정산 내역'));
   assert(markup.indexOf('사건 및 부담주문 요약') < markup.indexOf('인정 비용 총액'));
   assert(markup.indexOf('인정 비용 총액') < markup.indexOf('최종 상환액 및 계산 내역'));
   assert(!/<details[^>]*\bopen\b/.test(markup), '계산 상세는 기본 접힘');
+
+  // 신청인 비용이 미입력이면 해당 관계는 계산 미완료로 유지하고 상세 계산값을 숨긴다.
+  s.costs = [expense('a', '1200'), expense('b', '0'), expense('c', '600')];
+  const incompleteMarkup = renderToStaticMarkup(React.createElement(View, f));
+  const incompleteReport = incompleteMarkup.match(/<ol[^>]*>(.*?)<\/ol>/s)[1];
+  assert([...incompleteReport.matchAll(/<li[^>]*>(.*?)<\/li>/gs)]
+    .filter(match => match[1].includes('계산 미완료'))
+    .every(match => !match[1].includes('계산 상세')), '미완료 관계에 부분 계산값을 표시하지 않아야 함');
 });
 
 test('신청인 2명·피신청인 2명의 관계별 상환액이 모두 다르면 네 금액을 따로 표시', () => {

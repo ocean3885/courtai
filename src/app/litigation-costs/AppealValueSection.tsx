@@ -7,7 +7,7 @@ import { type AppealValues, type ClaimExpansion, type Party, type Stage } from '
 import { ClaimAllocationSection, openStageAllocation } from './ClaimAllocationSection';
 import { ClaimExpansionInput } from './ClaimExpansionInput';
 import { appealCounterFilingCandidates, appealCounterFilingIssue, hasCounterAppeal, isNewAppealCounter } from './appealCounter';
-import { combinePartyValues, counterEffectiveValue, stageClaimValueWithExpansion, stageEffectiveValue } from './costReview';
+import { combineCounterStageValue, counterEffectiveValue, stageClaimValueWithExpansion, stageEffectiveValue } from './costReview';
 import { Field } from './formControls';
 
 type Claim = ClaimExpansion['claim'];
@@ -24,14 +24,22 @@ function renderAppealValueTotal(s: Stage) {
   const mainTotal = stageClaimValueWithExpansion(s, '본소'), counterTotal = stageClaimValueWithExpansion(s, '반소');
   const mode = s.counterFeeMode;
   let content;
-  if (main === null || counter === null) {
+  if (mode === '직접 입력') {
+    const total = combineCounterStageValue(s, mainTotal, counterTotal);
+    content = total === null
+      ? <p>보수 산정 설정에서 전체 소가를 입력하세요.</p>
+      : <>
+          <p className="text-lg font-bold tabular-nums text-blue-950">{won(total)}</p>
+          <p className="break-words text-xs leading-relaxed">직접 입력 · 본소·반소 전체 소가</p>
+        </>;
+  } else if (main === null || counter === null) {
     content = <p>본소·반소의 {level} 소가를 확인하세요.</p>;
   } else if (mainTotal === null || counterTotal === null) {
     content = <p>청구확장의 변경 전·후 청구액을 확인하세요.</p>;
   } else if (!mode) {
-    content = <p>보수 산정 설정에서 합산 또는 흡수를 선택하세요.</p>;
+    content = <p>보수 산정 설정에서 합산, 흡수 또는 직접 입력을 선택하세요.</p>;
   } else {
-    const total = combinePartyValues([mainTotal, counterTotal], mode);
+    const total = combineCounterStageValue(s, mainTotal, counterTotal)!;
     content = <>
       <p className="text-lg font-bold tabular-nums text-blue-950">{won(total)}</p>
       <p className="break-words text-xs leading-relaxed">

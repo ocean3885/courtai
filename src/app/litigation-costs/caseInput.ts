@@ -1,6 +1,7 @@
 export const levels = ['1심', '항소심', '상고심'] as const;
 export type Level = (typeof levels)[number];
 export type ValueMode = '합산' | '흡수';
+export type CounterFeeMode = ValueMode | '직접 입력';
 export type ValueRelation = ValueMode | '기타';
 export type CostClaim = '본소' | '반소' | '공통';
 export type ClaimSplit = '소가 비율' | '균분';
@@ -47,6 +48,10 @@ export type DeliveryDetail = {
 };
 export type ApplicationOrderReference = { stageId: string; ruleId: string };
 export type ApplicationOrderReferences = Record<string, Record<string, ApplicationOrderReference>>;
+export type FeeReduction = {
+  beforeValue?: string;
+  discretionaryRate?: { n: string; d: string };
+};
 export type Cost = {
   application?: {
     useManualAllocation?: boolean;
@@ -65,6 +70,7 @@ export type Cost = {
   kind: string;
   paid: string;
   recognized?: string;
+  feeReduction?: FeeReduction;
   ruleId?: string;
   claim?: CostClaim;
   stampEntry?: 'claim' | 'appeal' | 'appeal-total' | 'cassation' | 'cassation-total' | 'expansion' | 'counter-filing';
@@ -164,7 +170,8 @@ export type Stage = {
   counterValue: string;
   useCounterIndividualValues?: boolean;
   counterValueMode?: ValueMode;
-  counterFeeMode?: ValueMode;
+  counterFeeMode?: CounterFeeMode;
+  counterCombinedValue?: string;
   counterNumber?: string;
   costs: Cost[];
   rules: Rule[];
@@ -175,6 +182,16 @@ export type Stage = {
 export function stageLevel(s: { level?: string }, index: number): Level {
   if (s.level === '1심' || s.level === '항소심' || s.level === '상고심') return s.level;
   return levels[index] || '1심';
+}
+
+export function isTotalCostScope(scope: string): boolean {
+  return scope === '소송총비용' || scope === '항소 이후 총비용';
+}
+
+export function orderCoversPriorStage(rule: Pick<Rule, 'scope'>, targetStage: { level?: string }, targetIndex: number): boolean {
+  if (rule.scope === '소송총비용') return true;
+  if (rule.scope === '항소 이후 총비용') return stageLevel(targetStage, targetIndex) !== '1심';
+  return false;
 }
 
 export function expenseInputId(stageId: string | undefined, costId: string): string {

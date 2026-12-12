@@ -2,7 +2,7 @@ import { summarizeOrders } from './burdenOrders';
 import type { LitigationCalculation } from './litigationCalculation';
 import { relationKey } from './relationIndex';
 import { claimAllocationParties, stageClaimRelations } from './relationValues';
-import { claimPlaintiffs, sideValueRelation, stageLevel, usesClaimRelations, isApplicantSideParty, type Cost, type Party, type Stage } from './caseInput';
+import { claimPlaintiffs, sideValueRelation, stageLevel, usesClaimRelations, isApplicantSideParty, type Cost, type CounterFeeMode, type Party, type Stage } from './caseInput';
 import { claimExpansionIncreaseTotal, expansionIncrease } from './claimExpansions';
 import { ordinaryFeeFormula } from './ordinaryFee';
 import { isReviewBurdenMode, reviewBurdenBasis, reviewBurdenDescription, reviewScopeValues } from './appealValues';
@@ -410,11 +410,22 @@ function deliveryBreakdown(cost: Cost): string {
 }
 
 function expenseRemarkParts(expense: ReviewedExpense, isApplication: boolean): string[] {
-  const { cost, feeBasis, feeLimit, net, recognized, refund } = expense;
+  const { cost, feeBasis, feeLimit, feeLimitDetail, net, recognized, refund } = expense;
   const parts: string[] = [];
   if (cost.kind === '변호사보수') {
     if (feeBasis !== null && feeLimit !== null) {
-      parts.push(`변호사보수의 소송비용산입에 관한 규칙 제3조에 의거 산정하면 ${ordinaryFeeFormula(feeBasis)}=${won(feeLimit)}`);
+      const rateSuffix = feeLimitDetail?.discretionaryRate
+        ? `, 재량감액(${feeLimitDetail.discretionaryRate.n}/${feeLimitDetail.discretionaryRate.d}) 적용 시 ${won(feeLimit)}`
+        : '';
+      if (feeLimitDetail?.beforeValue !== undefined && feeLimitDetail.beforeLimit !== undefined && feeLimitDetail.afterLimit !== undefined) {
+        parts.push(
+          `청구감축 전 한도 ${won(feeLimitDetail.beforeLimit)}(${ordinaryFeeFormula(feeLimitDetail.beforeValue)}) − 감축 후 한도 ${won(feeLimitDetail.afterLimit)} = ${won(feeLimitDetail.baseLimit)}${rateSuffix}`,
+        );
+      } else {
+        parts.push(
+          `변호사보수의 소송비용산입에 관한 규칙 제3조에 의거 산정하면 ${ordinaryFeeFormula(feeBasis)}=${won(feeLimitDetail?.baseLimit ?? feeLimit)}${rateSuffix}`,
+        );
+      }
       if (recognized !== net && recognized !== feeLimit) {
         parts.push(`실제 지급액 ${won(net)} 중 검토 인정액 ${won(recognized)}을 소송비용으로 산입함`);
       } else if (recognized < feeLimit) {
@@ -497,7 +508,7 @@ export type PartyValueSummaryTable = {
   mode: 'parties';
   columns: { key: string; stageLabel: string; claimLabel: string }[];
   rows: PartyValueRow[];
-  totals: { key: string; span: number; direct: boolean; amount: bigint | null; combineMode?: '합산' | '흡수' }[];
+  totals: { key: string; span: number; direct: boolean; amount: bigint | null; combineMode?: CounterFeeMode }[];
   totalLabel: string;
   claimTotals?: (bigint | null)[];
   singlePartyValueNote?: string;

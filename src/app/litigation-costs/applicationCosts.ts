@@ -1,4 +1,4 @@
-import { costOwnerIds, stageLevel, type ApplicationOrderReference, type ApplicationOrderReferences, type ApplicationPolicy, type Cost, type Party, type Rule, type Stage } from './caseInput';
+import { costOwnerIds, isTotalCostScope, stageLevel, type ApplicationOrderReference, type ApplicationOrderReferences, type ApplicationPolicy, type Cost, type Party, type Rule, type Stage } from './caseInput';
 import { add, burden, calculateSteps, expenseNet, fraction, nothing, product, resolveRuleRoutes, type Amount, type CalculationStep, type ReviewedExpense } from './costReview';
 import { orderIssues } from './burdenOrders';
 import { calculationSupportIssues } from './calculationSupport';
@@ -78,7 +78,7 @@ function findAutomaticApplicationOrders(stages: Stage[], owner: string, debtor: 
     const stage = stages[index];
     const rules = stage.rules.filter(rule => matchesApplicationOrder(stage, rule, owner, debtor));
     if (!rules.length) continue;
-    if (rules.some(rule => rule.scope === '소송총비용')) return { stage, index, rules };
+    if (rules.some(rule => isTotalCostScope(rule.scope))) return { stage, index, rules };
     fallback ??= { stage, index, rules };
   }
   return fallback;

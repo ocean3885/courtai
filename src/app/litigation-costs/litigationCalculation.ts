@@ -1,5 +1,5 @@
 import { isApplicantSideParty, stageLevel, type Cost, type Party, type Rule, type Stage } from './caseInput';
-import { reviewCosts, stageEffectiveValue, stageClaimValueWithExpansion, counterEffectiveValue, combinePartyValues, burden, type ReviewedExpense } from './costReview';
+import { reviewCosts, stageEffectiveValue, stageClaimValueWithExpansion, counterEffectiveValue, combineCounterStageValue, burden, type ReviewedExpense } from './costReview';
 import { reviewAutomaticApplicationCosts } from './applicationCosts';
 import { settleCosts } from './settlements';
 import { ordinaryFeeFormula } from './ordinaryFee';
@@ -26,8 +26,7 @@ export function calculateLitigationCosts(parties: Party[], inputStages: Stage[],
     const mainBasis = isNewAppealCounter(stage) ? stageClaimValueWithExpansion(stage, '본소') : mainValue;
     const counterValue = stage.counter ? counterEffectiveValue(stage) : null;
     const value = stage.counter
-      ? mainBasis !== null && counterValue !== null && stage.counterFeeMode
-        ? combinePartyValues([mainBasis, counterValue], stage.counterFeeMode) : null
+      ? combineCounterStageValue(stage, mainBasis, counterValue)
       : mainValue;
     return { stage, level: stageLevel(stage, index), expenses, totals: sideTotals(expenses), mainValue, counterValue, value };
   });

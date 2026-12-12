@@ -1,11 +1,11 @@
 'use client';
 import type { ReactNode } from 'react';
-import { ordinaryFeeFormula, ordinaryFeeLimit } from './ordinaryFee';
-import { costOwnerIds, expenseInputId, isApplicantCost, isApplicantSideParty, stageLevel, usesClaimRelations, type Cost, type CostClaim, type ClaimSplit, type Party, type Stage } from './caseInput';
+import { ordinaryFeeFormula } from './ordinaryFee';
+import { costOwnerIds, expenseInputId, isApplicantCost, isApplicantSideParty, stageLevel, usesClaimRelations, type Cost, type CostClaim, type ClaimSplit, type FeeReduction, type Party, type Stage } from './caseInput';
 import { Field, Pick, input, button, box, small } from './formControls';
 import { reviewScopeValues } from './appealValues';
 import { allocationMemberValue, claimFeeOwnerAllocation, fraction, inferredCostClaim, inferredCostAppealPart, needsClaimAllocation,
-  needsAppealPartAllocation, opponentAllocationGroups, product, recognizedExpenseAmount, resolveFeeBasisValue, type Amount } from './costReview';
+  needsAppealPartAllocation, opponentAllocationGroups, product, recognizedExpenseAmount, resolveFeeBasisValue, resolveFeeLimit, type Amount, type FeeLimitDetail } from './costReview';
 import { isTotalStamp, stampCostLabel, stampScopeIssue, stampScopes } from './stampCosts';
 import { expansionClaimKey, expansionFeeClaims, isExpansionStampOrder } from './claimExpansions';
 import { availableFeeParties, isNewAppealCounter } from './appealCounter';
@@ -102,10 +102,18 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
   });
   const sum = weights.reduce<bigint>((total, w) => total + (w ?? BigInt(0)), BigInt(0));
   const feeBasis = s && c.kind === '변호사보수' ? resolveFeeBasisValue(c, s) : null;
-  const feeLimit = feeBasis === null ? null : ordinaryFeeLimit(feeBasis);
+  let feeLimitDetail: FeeLimitDetail | null = null;
   let recognizedFee: bigint | null = null;
   let recognizedFeeIssue = '';
-  if (showExpense && s && c.kind === '변호사보수' && net !== null && (feeLimit !== null || c.recognized)) {
+  if (showExpense && s && c.kind === '변호사보수') {
+    try {
+      feeLimitDetail = resolveFeeLimit(c, feeBasis);
+    } catch (error) {
+      recognizedFeeIssue = (error as Error).message;
+    }
+  }
+  const feeLimit = feeLimitDetail?.limit ?? null;
+  if (showExpense && s && c.kind === '변호사보수' && !recognizedFeeIssue && net !== null && (feeLimit !== null || c.recognized)) {
     try {
       recognizedFee = recognizedExpenseAmount(c, net, feeLimit);
     } catch (error) {
@@ -543,6 +551,146 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
           />
         )}
       </div>
+      {s && c.kind === '변호사보수' && (() => {
+        const fr = c.feeReduction;
+        const rate = fr?.discretionaryRate;
+        const isHalf = Boolean(rate && rate.n === '1' && rate.d === '2');
+        const isCustomRate = Boolean(rate && !isHalf);
+        const hasAdjust = Boolean(fr?.beforeValue || rate || c.recognized);
+        const patchReduction = (patch: Partial<FeeReduction>) => {
+          const next: FeeReduction = { ...fr, ...patch };
+          if (!next.beforeValue) delete next.beforeValue;
+          if (!next.discretionaryRate) delete next.discretionaryRate;
+          update({ feeReduction: next.beforeValue || next.discretionaryRate ? next : undefined });
+        };
+        const summaryParts = [
+          fr?.beforeValue ? `감축 전 ${natural(fr.beforeValue) !== null ? won(natural(fr.beforeValue)!) : fr.beforeValue}` : '',
+          rate ? `재량감액 ${rate.n || '?'}/${rate.d || '?'}` : '',
+          c.recognized ? `인정액 ${natural(c.recognized) !== null ? won(natural(c.recognized)!) : c.recognized}` : '',
+        ].filter(Boolean);
+        return (
+          <details open={hasAdjust || undefined} className="pt-0.5">
+            <summary className="cursor-pointer select-none text-xs font-medium text-slate-500 hover:text-slate-800">
+              감축 · 인정액 조정{summaryParts.length ? ` · ${summaryParts.join(' · ')}` : ''}
+            </summary>
+            <div className="mt-2 space-y-2.5 rounded-md border border-slate-200 bg-slate-50/70 p-2.5">
+              <Field
+                numeric
+                compact
+                label="감축 전 소가 (원)"
+                value={fr?.beforeValue || ''}
+                change={(beforeValue) => patchReduction({ beforeValue: beforeValue || undefined })}
+              />
+              <div className="space-y-1.5">
+                <span className="block text-xs font-medium text-slate-700">재량감액</span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    aria-pressed={!rate}
+                    className={`rounded-md border px-2.5 py-1 text-xs font-medium ${!rate ? 'border-blue-600 bg-blue-50 text-blue-900' : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'}`}
+                    onClick={() => patchReduction({ discretionaryRate: undefined })}
+                  >
+                    없음
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={isHalf}
+                    className={`rounded-md border px-2.5 py-1 text-xs font-medium ${isHalf ? 'border-blue-600 bg-blue-50 text-blue-900' : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'}`}
+                    onClick={() => patchReduction({ discretionaryRate: { n: '1', d: '2' } })}
+                  >
+                    1/2
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={isCustomRate}
+                    className={`rounded-md border px-2.5 py-1 text-xs font-medium ${isCustomRate ? 'border-blue-600 bg-blue-50 text-blue-900' : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'}`}
+                    onClick={() => patchReduction({ discretionaryRate: isCustomRate ? rate : { n: '1', d: '3' } })}
+                  >
+                    직접 비율
+                  </button>
+                  {isCustomRate && rate && (
+                    <span className="inline-flex items-center gap-1 text-xs text-slate-700">
+                      <input
+                        aria-label="재량감액 분자"
+                        inputMode="numeric"
+                        className={input + ' w-14 py-1 text-right tabular-nums'}
+                        value={rate.n}
+                        onChange={e => patchReduction({ discretionaryRate: { n: e.target.value.replace(/\D/g, ''), d: rate.d } })}
+                      />
+                      <span>/</span>
+                      <input
+                        aria-label="재량감액 분모"
+                        inputMode="numeric"
+                        className={input + ' w-14 py-1 text-right tabular-nums'}
+                        value={rate.d}
+                        onChange={e => patchReduction({ discretionaryRate: { n: rate.n, d: e.target.value.replace(/\D/g, '') } })}
+                      />
+                    </span>
+                  )}
+                </div>
+              </div>
+              <div className="flex flex-wrap items-end gap-2">
+                <div className="min-w-[160px] flex-1">
+                  <Field
+                    numeric
+                    compact
+                    label="인정액 (원)"
+                    value={c.recognized || ''}
+                    change={(recognized) => update({ recognized: recognized === '' ? undefined : recognized })}
+                  />
+                </div>
+                {hasAdjust && (
+                  <button
+                    type="button"
+                    className={button}
+                    onClick={() => update({ feeReduction: undefined, recognized: undefined })}
+                  >
+                    해제
+                  </button>
+                )}
+              </div>
+              <p className="text-[11px] text-slate-500">
+                청구감축 시 심급 소가에 감축 후 소가를 적고, 감축 전 소가·재량감액을 입력하세요.
+              </p>
+            </div>
+          </details>
+        );
+      })()}
+      {s && c.kind !== '변호사보수' && (
+        <details open={Boolean(c.recognized) || undefined} className="pt-0.5">
+          <summary className="cursor-pointer select-none text-xs font-medium text-slate-500 hover:text-slate-800">
+            인정액 직접 입력{c.recognized ? ` · ${natural(c.recognized) !== null ? won(natural(c.recognized)!) : c.recognized}` : ''}
+          </summary>
+          <div className="mt-2 flex flex-wrap items-end gap-2 rounded-md border border-slate-200 bg-slate-50/70 p-2.5">
+            <div className="min-w-[160px] flex-1">
+              <Field
+                numeric
+                compact
+                label="인정액 (원)"
+                value={c.recognized || ''}
+                change={(recognized) => update({ recognized: recognized === '' ? undefined : recognized })}
+              />
+            </div>
+            {c.recognized && (
+              <button
+                type="button"
+                className={button}
+                onClick={() => update({ recognized: undefined })}
+              >
+                해제
+              </button>
+            )}
+            <p className="w-full text-[11px] text-slate-500">
+              감액·불산입 시 입력 (비우면 자동 계산)
+            </p>
+            {c.recognized && net !== null && natural(c.recognized) !== null && natural(c.recognized)! > net && (
+              <p role="status" className="w-full text-xs text-amber-800">
+                검토 인정액이 실지출액을 초과합니다.
+              </p>
+            )}
+          </div>
+        </details>
+      )}
       </div>}
 
       {showExpense && appealDelivery && showClaim && <details open={savedDeliveryScope}
@@ -585,22 +733,45 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
           <p className="text-sm font-semibold text-blue-950">소가 기준 보수 한도 계산</p>
           <p className="text-xs leading-relaxed text-slate-600">변호사보수의 소송비용 산입에 관한 규칙 별표 기준</p>
           {recognizedFeeIssue && <p role="status" className="text-xs text-amber-800">{recognizedFeeIssue}</p>}
-          {feeBasis !== null && feeLimit !== null ? (
+          {feeBasis !== null && feeLimit !== null && feeLimitDetail ? (
             <div className="space-y-2 text-sm text-slate-800">
-              <p className="break-words">
-                적용 소가 <strong className="tabular-nums">{won(feeBasis)}</strong>
-                <span className="ml-1 text-xs text-slate-600">
-                  ({!s.counter ? '본소' : (c.claim || '공통') === '공통' ? `본소·반소 ${s.counterFeeMode}` : c.claim})
-                </span>
-              </p>
-              <p className="break-words text-xs leading-relaxed tabular-nums">
-                한도 계산식: {ordinaryFeeFormula(feeBasis)} = <strong>{won(feeLimit)}</strong>
-              </p>
-              {feeBasis <= BigInt(3000000) && <p className="text-xs text-slate-600">소가 300만원 이하 구간의 보수 한도는 30만원입니다.</p>}
+              {feeLimitDetail.beforeValue !== undefined && feeLimitDetail.beforeLimit !== undefined && feeLimitDetail.afterLimit !== undefined ? (
+                <>
+                  <p className="break-words">
+                    감축 전 <strong className="tabular-nums">{won(feeLimitDetail.beforeValue)}</strong> → 감축 후 <strong className="tabular-nums">{won(feeBasis)}</strong>
+                  </p>
+                  <p className="break-words text-xs leading-relaxed tabular-nums">
+                    감축분 한도: {won(feeLimitDetail.beforeLimit)} − {won(feeLimitDetail.afterLimit)} = <strong>{won(feeLimitDetail.baseLimit)}</strong>
+                  </p>
+                  {feeLimitDetail.discretionaryRate && (
+                    <p className="break-words text-xs leading-relaxed tabular-nums">
+                      재량감액 ({feeLimitDetail.discretionaryRate.n.toString()}/{feeLimitDetail.discretionaryRate.d.toString()}) 적용 한도: <strong>{won(feeLimit)}</strong>
+                    </p>
+                  )}
+                </>
+              ) : (
+                <>
+                  <p className="break-words">
+                    적용 소가 <strong className="tabular-nums">{won(feeBasis)}</strong>
+                    <span className="ml-1 text-xs text-slate-600">
+                      ({!s.counter ? '본소' : (c.claim || '공통') === '공통' ? `본소·반소 ${s.counterFeeMode}` : c.claim})
+                    </span>
+                  </p>
+                  <p className="break-words text-xs leading-relaxed tabular-nums">
+                    한도 계산식: {ordinaryFeeFormula(feeBasis)} = <strong>{won(feeLimitDetail.baseLimit)}</strong>
+                  </p>
+                  {feeLimitDetail.discretionaryRate && (
+                    <p className="break-words text-xs leading-relaxed tabular-nums">
+                      재량감액 ({feeLimitDetail.discretionaryRate.n.toString()}/{feeLimitDetail.discretionaryRate.d.toString()}) 적용 한도: <strong>{won(feeLimit)}</strong>
+                    </p>
+                  )}
+                  {feeBasis <= BigInt(3000000) && <p className="text-xs text-slate-600">소가 300만원 이하 구간의 보수 한도는 30만원입니다.</p>}
+                </>
+              )}
               <div className="border-t border-blue-200 pt-2">
                 {recognizedFee !== null && net !== null ? (
                   <>
-                    <p className="break-words text-xs leading-relaxed">{c.recognized ? '검토 인정액 적용' : <>입력 보수 {won(net)}와 규칙상 한도 {won(feeLimit)} 중 작은 금액 적용</>}</p>
+                    <p className="break-words text-xs leading-relaxed">{c.recognized ? '검토 인정액 적용' : <>입력 보수 {won(net)}와 적용 한도 {won(feeLimit)} 중 작은 금액 적용</>}</p>
                     <p className="mt-1 font-semibold text-blue-950">소송비용 산입액 <span className="tabular-nums">{won(recognizedFee)}</span></p>
                   </>
                 ) : (

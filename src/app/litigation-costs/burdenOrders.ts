@@ -1,5 +1,5 @@
 import { claimOpponentIds } from './relationValues';
-import { isApplicantSideParty, stageLevel, type AppealRole, type Party, type Rule, type Stage } from './caseInput';
+import { isApplicantSideParty, orderCoversPriorStage, stageLevel, type AppealRole, type Party, type Rule, type Stage } from './caseInput';
 import { resolveRuleRoutes } from './costReview';
 import { appealPortionValue, isReviewBurdenMode, isUnchallengedCassationClaim, reviewBurdenBasis, reviewScopeValues, reviewTerms } from './appealValues';
 import { isExpansionStampOrder } from './claimExpansions';
@@ -162,7 +162,7 @@ export function summarizeOrders(inputStages: Stage[], parties: Party[]) {
         const effectiveClaim = claim ?? (!stage.counter ? '본소' : undefined);
         const opponents = effectiveClaim ? claimOpponentIds(stage, owner.id, parties, effectiveClaim) : undefined;
         const directionStage = claim === '반소' ? stages.slice(index).find((s, offset) => reviewScopeValues(s)?.counter &&
-          s.rules.some(r => (offset === 0 || r.scope === '소송총비용') && r.claim === '반소' && r.appealPart)) : undefined;
+          s.rules.some(r => (offset === 0 || orderCoversPriorStage(r, stage, index)) && r.claim === '반소' && r.appealPart)) : undefined;
         const counter = directionStage && reviewScopeValues(directionStage)?.counter;
         const parts: (AppealRole | undefined)[] = counter
           ? (['원고', '피고'] as const).filter(role => {

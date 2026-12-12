@@ -388,7 +388,7 @@ export function CostStatementModal({
                       {s.counter && (
                         <span className="text-xs text-slate-600">
                           {' '}(본소 {soga === null ? '미입력' : formatWon(soga)} / {isNewAppealCounter(s) ? '신규 반소' : '반소'} {counterSoga === null ? '미입력' : formatWon(counterSoga)}
-                          {s.counterFeeMode && ` · ${s.counterFeeMode === '흡수' ? '흡수' : '합산'}`})
+                          {s.counterFeeMode && ` · ${s.counterFeeMode}`})
                         </span>
                       )}
                       {scope && <span className="text-xs text-slate-600">

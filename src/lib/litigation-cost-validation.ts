@@ -81,6 +81,10 @@ function validCost(v: unknown): boolean {
       v.claimSplit === undefined && v.application === undefined)) &&
     ['expansionFeeValues', 'expansionAllocationValues'].every(key => optional(v[key], values =>
       v.kind === '변호사보수' && record(values) && optional(values.main, amount) && optional(values.counter, amount))) &&
+    optional(v.feeReduction, fr =>
+      v.kind === '변호사보수' && record(fr) &&
+      optional(fr.beforeValue, amount) &&
+      optional(fr.discretionaryRate, rate => record(rate) && amount(rate.n) && amount(rate.d))) &&
     optional(v.application, validApplication) && optional(v.deliveryDetail, v => record(v) &&
       ['incurred', 'decision', 'mobile'].every(key => optional(v[key], amount)));
 }
@@ -100,10 +104,11 @@ function validRecordedValue(v: unknown): boolean {
 function validStage(v: unknown): boolean {
   if (!record(v) || !id(v.id)) return false;
   if (!optional(v.level, oneOf('1심', '항소심', '상고심')) ||
-    !['value', 'counterValue'].every(key => optional(v[key], amount)) ||
+    !['value', 'counterValue', 'counterCombinedValue'].every(key => optional(v[key], amount)) ||
     !['number', 'counterNumber', 'counter'].every(key => optional(v[key], text)) ||
-    !['valueMode', 'applicantValueMode', 'opponentValueMode', 'counterValueMode', 'counterFeeMode']
+    !['valueMode', 'applicantValueMode', 'opponentValueMode', 'counterValueMode']
       .every(key => optional(v[key], oneOf('합산', '흡수'))) ||
+    !optional(v.counterFeeMode, oneOf('합산', '흡수', '직접 입력')) ||
     !['applicantValueRelation', 'opponentValueRelation', 'counterValueRelation']
       .every(key => optional(v[key], oneOf('합산', '흡수', '기타'))) ||
     !['useIndividualValues', 'useCounterIndividualValues', 'allocationByClaim', 'useClaimRelations', 'useCounterClaimRelations', 'allocateToClaimOpponents', 'allocateToCounterClaimOpponents'].every(key => optional(v[key], v => typeof v === 'boolean')) ||
@@ -202,7 +207,7 @@ export function validateLitigationCostCaseData(v: unknown): boolean {
       (stage.partialCounter && !known([...stage.partialCounter.counterPlaintiffIds, ...stage.partialCounter.counterDefendantIds]))) return false;
   }
   return (v.applicationCosts as Cost[]).every(cost => !['expansion', 'cassation', 'cassation-total', 'counter-filing'].includes(cost.stampEntry || '') && !cost.expansionFeeValues &&
-    !cost.expansionAllocationValues && costReferences(cost)) &&
+    !cost.expansionAllocationValues && !cost.feeReduction && costReferences(cost)) &&
     new TextEncoder().encode(JSON.stringify(v)).byteLength <= 1_000_000;
 }
 

@@ -3,6 +3,7 @@ import {
   costOwnerIds,
   isApplicantCost,
   isApplicantSideParty,
+  orderCoversPriorStage,
   stageLevel,
   usesClaimRelations,
   type AppealRole,
@@ -204,6 +205,13 @@ function costCounterValue(cost: Cost, stage: Stage): bigint | null {
   return counterEffectiveValue(stage);
 }
 
+export function combineCounterStageValue(s: Stage, main: bigint | null, counter: bigint | null): bigint | null {
+  if (!s.counterFeeMode) return null;
+  if (s.counterFeeMode === '직접 입력') return parseNatural(s.counterCombinedValue || '');
+  if (main === null || counter === null) return null;
+  return combinePartyValues([main, counter], s.counterFeeMode);
+}
+
 export function resolveFeeBasisValue(cost: Cost, s: Stage): bigint | null {
   const affectedClaims = expansionFeeClaims(cost, s);
   const expandedBasis = (claim: SpecificClaim) => {
@@ -216,8 +224,7 @@ export function resolveFeeBasisValue(cost: Cost, s: Stage): bigint | null {
   if (claim === '본소') return main;
   const counter = affectedClaims.includes('반소') ? expandedBasis('반소') : costCounterValue(cost, s);
   if (claim === '반소') return counter;
-  if (main === null || counter === null || !s.counterFeeMode) return null;
-  return combinePartyValues([main, counter], s.counterFeeMode);
+  return combineCounterStageValue(s, main, counter);
 }
 
 export function expenseNet(c: Cost) {
@@ -225,6 +232,52 @@ export function expenseNet(c: Cost) {
   if (net < zero) throw Error('환급액이 납부액을 초과합니다.');
   return net;
 }
+export type FeeLimitDetail = {
+  limit: bigint;
+  baseLimit: bigint;
+  beforeValue?: bigint;
+  beforeLimit?: bigint;
+  afterLimit?: bigint;
+  discretionaryRate?: { n: bigint; d: bigint };
+};
+
+export function resolveFeeLimit(cost: Cost, feeBasis: bigint | null): FeeLimitDetail | null {
+  if (feeBasis === null) return null;
+  const afterLimit = ordinaryFeeLimit(feeBasis);
+  const fr = cost.feeReduction;
+  let beforeValue: bigint | undefined;
+  let beforeLimit: bigint | undefined;
+  let baseLimit = afterLimit;
+
+  if (fr?.beforeValue) {
+    beforeValue = integer(fr.beforeValue, '감축 전 소가');
+    if (beforeValue <= feeBasis) {
+      throw Error('감축 전 소가는 현재 심급 소가(감축 후)보다 커야 합니다.');
+    }
+    beforeLimit = ordinaryFeeLimit(beforeValue);
+    baseLimit = beforeLimit - afterLimit;
+  }
+
+  let discretionaryRate: { n: bigint; d: bigint } | undefined;
+  let limit = baseLimit;
+  if (fr?.discretionaryRate) {
+    const n = integer(fr.discretionaryRate.n, '재량감액 분자');
+    const d = integer(fr.discretionaryRate.d, '재량감액 분모');
+    if (d <= zero || n <= zero || n > d) {
+      throw Error('재량감액 비율은 0보다 크고 1 이하로 입력하세요.');
+    }
+    discretionaryRate = { n, d };
+    limit = (baseLimit * n) / d;
+  }
+
+  return {
+    limit,
+    baseLimit,
+    ...(beforeValue !== undefined ? { beforeValue, beforeLimit, afterLimit } : {}),
+    ...(discretionaryRate ? { discretionaryRate } : {}),
+  };
+}
+
 export type ReviewedExpense = {
   cost: Cost;
   displayName?: string;
@@ -235,6 +288,7 @@ export type ReviewedExpense = {
   recognized: bigint;
   feeBasis: bigint | null;
   feeLimit: bigint | null;
+  feeLimitDetail?: FeeLimitDetail | null;
 };
 
 export function recognizedExpenseAmount(cost: Cost, net: bigint, feeLimit: bigint | null): bigint {
@@ -253,7 +307,8 @@ export function recognizedExpenseAmount(cost: Cost, net: bigint, feeLimit: bigin
 function reviewExpense(cost: Cost, s: Stage, parties: Party[]): ReviewedExpense {
   const net = expenseNet(cost);
   const feeBasis = cost.kind === '변호사보수' ? resolveFeeBasisValue(cost, s) : null;
-  const feeLimit = feeBasis === null ? null : ordinaryFeeLimit(feeBasis);
+  const feeLimitDetail = cost.kind === '변호사보수' ? resolveFeeLimit(cost, feeBasis) : null;
+  const feeLimit = feeLimitDetail?.limit ?? null;
   if (cost.kind === '변호사보수' && feeBasis === null && expansionFeeClaims(cost, s).length)
     throw Error('변호사보수 산정에 적용할 항소심 소가와 청구확장 금액, 보수 대리 범위를 확인하세요.');
   if (cost.kind === '변호사보수' && s.counter && (s.counterFeeMode || cost.claim) && feeBasis === null)
@@ -262,7 +317,7 @@ function reviewExpense(cost: Cost, s: Stage, parties: Party[]): ReviewedExpense 
   return { cost, displayName: cost.kind === '인지대'
     ? stampCostLabel(cost, s, inferredCostClaim(cost, s, parties), inferredCostAppealPart(cost, s)) : undefined,
     owners: costOwnerIds(cost),
-    paid: BigInt(cost.paid), refund: BigInt(cost.refund), net, recognized, feeBasis, feeLimit };
+    paid: BigInt(cost.paid), refund: BigInt(cost.refund), net, recognized, feeBasis, feeLimit, feeLimitDetail };
 }
 function allocationValues(ids: string[], method: string, s: Stage, parties: Party[], claim?: '본소' | '반소') {
   if (!ids.length || ids.some((id) => !s.members[id])) throw Error('해당 심급의 대상 당사자를 확인하세요.');
@@ -363,7 +418,7 @@ export function needsClaimAllocation(stages: Stage[], index: number, ownerIds?: 
   if (stages[index] && isNewAppealCounter(stages[index])) return true;
   const counterLimit = counterOrderLimit(stages, index);
   return stages.some((s, i) => i >= index && s.rules.some(r =>
-    (i === index || r.scope === '소송총비용') && !isExpansionStampOrder(s, r) && (r.claim === '본소' || r.claim === '반소') &&
+    (i === index || orderCoversPriorStage(r, stages[index], index)) && !isExpansionStampOrder(s, r) && (r.claim === '본소' || r.claim === '반소') &&
     (r.claim !== '반소' || i < counterLimit) &&
     (!ownerIds?.length || ownerIds.some(id => includesOwner(r, id)))
   ));
@@ -417,7 +472,7 @@ type ClaimPortion = { claim?: SpecificClaim; appealPart?: AppealRole; weight: Am
 export function needsAppealPartAllocation(stages: Stage[], index: number, ownerIds: string[]): boolean {
   const counterLimit = counterOrderLimit(stages, index);
   return stages.some((stage, i) => i >= index && i < counterLimit && stage.rules.some(rule =>
-    (i === index || rule.scope === '소송총비용') && rule.claim === '반소' && rule.appealPart &&
+    (i === index || orderCoversPriorStage(rule, stages[index], index)) && rule.claim === '반소' && rule.appealPart &&
     ownerIds.some(id => includesOwner(rule, id))));
 }
 
@@ -471,7 +526,7 @@ function claimPortions(c: Cost, stages: Stage[], index: number, parties: Party[]
     return portions;
   }
   const source = stages.slice(index, counterOrderLimit(stages, index)).find((stage, offset) => reviewScopeValues(stage)?.counter &&
-    stage.rules.some(rule => (offset === 0 || rule.scope === '소송총비용') && rule.claim === '반소' && rule.appealPart));
+    stage.rules.some(rule => (offset === 0 || orderCoversPriorStage(rule, stages[index], index)) && rule.claim === '반소' && rule.appealPart));
   const counterValues = source && reviewScopeValues(source)?.counter;
   if (!counterValues) throw Error('반소 불복 부분별 주문을 적용하려면 해당 심급의 반소 불복분을 입력하세요.');
   const plaintiff = appealPortionValue(counterValues, '원고');
@@ -532,7 +587,7 @@ export function resolveRuleRoutes(stages: Stage[], index: number, id: string, se
     if (stages[index].orderInput === 'pending')
       throw Error('부담주문이 미입력 상태입니다. ②에서 주문을 입력하거나 상급심 주문 적용을 선택하세요.');
     for (let i = index + 1; i < limit; i++) {
-      const later = stages[i].rules.filter(r => r.scope === '소송총비용' && matches(r, stages[i]));
+      const later = stages[i].rules.filter(r => orderCoversPriorStage(r, stage, index) && matches(r, stages[i]));
       if (!later.length) continue;
       const covered = new Set(later.flatMap(r => [...r.left, ...r.right]).filter(id => !filingIds || filingIds.includes(id)));
       if (covered.size !== claimMembers.length || claimMembers.some(id => !covered.has(id)))
@@ -563,7 +618,7 @@ export function resolveRuleRoutes(stages: Stage[], index: number, id: string, se
   }
   if (filingIds && !routes.size) throw Error('신규 반소 당사자 사이에 적용할 부담 주문을 입력하세요.');
   for (let i = baseSource + 1; i < limit; i++) {
-    const later = stages[i].rules.filter(r => r.scope === '소송총비용' && matches(r, stages[i]));
+    const later = stages[i].rules.filter(r => orderCoversPriorStage(r, stage, index) && matches(r, stages[i]));
     const seen = new Set<string>();
     for (const rule of later) {
       for (const debtor of validate(rule, i)) {

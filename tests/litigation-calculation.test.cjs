@@ -91,7 +91,7 @@ test('상환액 보고서는 반대 지급 방향·0원·미완료 상태를 구
 
   f.stages[0].costs[1].paid = '0';
   assert(text(html(View, f)).includes('지급할 금액 없음'));
-  f.stages[0].costs.pop();
+  f.stages[0].costs = [expense('b', 'b', '기타 비용', '900')];
   result = calculate(f);
   assert(buildSettlementReport(result)[0].rows[0].missing);
   assert.equal(buildSettlementReport(result)[0].formula, '');

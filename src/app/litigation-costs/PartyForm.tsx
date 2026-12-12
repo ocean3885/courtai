@@ -39,7 +39,7 @@ import { ApplicationBurdenSection } from './ApplicationBurdenSection';
 import { commonApplicationBasis } from './applicationCosts';
 import { orderReferenceLinks } from './orderReferences';
 import {
-  combinePartyValues,
+  combineCounterStageValue,
   counterEffectiveValue,
   stageClaimValueWithExpansion,
   stageEffectiveValue,
@@ -1058,8 +1058,8 @@ export default function PartyForm() {
       <fieldset className="min-w-0 space-y-3 rounded-lg border border-blue-200 bg-white p-3.5">
         <legend className="px-1 text-sm font-semibold text-slate-900">보수 산정 시 본소·반소 소가 적용</legend>
         <p className="text-xs text-slate-600">본소·반소를 함께 대리한 양측 보수에 적용합니다. 대리 범위가 다르면 각 보수 항목에서 지정하세요.</p>
-        <div className="grid gap-2 sm:grid-cols-2">
-          {(['합산', '흡수'] as const).map((mode) => (
+        <div className="grid gap-2 sm:grid-cols-3">
+          {(['합산', '흡수', '직접 입력'] as const).map((mode) => (
             <label
               key={mode}
               className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-blue-600 ${
@@ -1078,32 +1078,46 @@ export default function PartyForm() {
               />
               <span className="min-w-0">
                 <span className="block text-sm font-semibold">{mode}</span>
-                <span className="mt-0.5 block text-xs">{mode === '합산' ? '본소 소가 + 반소 소가' : '본소·반소 중 큰 소가'}</span>
+                <span className="mt-0.5 block text-xs">
+                  {mode === '합산' ? '본소 + 반소' : mode === '흡수' ? '본소·반소 중 큰 소가' : '부분 흡수 등 직접 산정'}
+                </span>
               </span>
             </label>
           ))}
         </div>
+        {s.counterFeeMode === '직접 입력' && (
+          <Field
+            numeric
+            label="전체 소가 (원)"
+            value={s.counterCombinedValue || ''}
+            change={(counterCombinedValue) => patchStage(s.id, { counterCombinedValue })}
+          />
+        )}
         <div className={`rounded-lg border p-3 text-sm text-slate-800 ${emphasizeBasis ? 'border-blue-200 bg-blue-50/50' : 'border-slate-200 bg-slate-50'}`}
           role="status" aria-live="polite" aria-atomic="true">
           {(() => {
-            if (reviewScopeValues(s) && appealValueIssues(s, parties).length)
+            if (s.counterFeeMode !== '직접 입력' && reviewScopeValues(s) && appealValueIssues(s, parties).length)
               return <p className="text-slate-600">청구별 {reviewTerms(s).action} 범위와 불복 금액을 완료하면 보수 한도를 계산합니다.</p>;
             const main = stageClaimValueWithExpansion(s, '본소'), counter = stageClaimValueWithExpansion(s, '반소');
-            if (s.claimExpansions?.length && (main === null || counter === null) &&
+            if (s.counterFeeMode !== '직접 입력' && s.claimExpansions?.length && (main === null || counter === null) &&
               stageEffectiveValue(s) !== null && counterEffectiveValue(s) !== null)
               return <p className="text-slate-600">청구확장의 변경 전·후 청구액을 확인하세요.</p>;
-            const issues = [
-              main === null ? (s.value ? '본소 소가를 올바른 금액으로 입력하세요.' : '본소 소가를 입력하세요.') : '',
-              counter === null ? (s.counterValue ? '반소 전체 소가를 올바른 금액으로 입력하세요.' : '반소 전체 소가를 입력하세요.') : '',
-              !s.counterFeeMode ? '합산 또는 흡수를 선택하세요.' : '',
-            ].filter(Boolean);
-            if (main === null || counter === null || !s.counterFeeMode) {
+            const basis = combineCounterStageValue(s, main, counter);
+            const issues = s.counterFeeMode === '직접 입력'
+              ? [basis === null ? (s.counterCombinedValue ? '전체 소가를 올바른 금액으로 입력하세요.' : '전체 소가를 입력하세요.') : ''].filter(Boolean)
+              : [
+                  main === null ? (s.value ? '본소 소가를 올바른 금액으로 입력하세요.' : '본소 소가를 입력하세요.') : '',
+                  counter === null ? (s.counterValue ? '반소 전체 소가를 올바른 금액으로 입력하세요.' : '반소 전체 소가를 입력하세요.') : '',
+                  !s.counterFeeMode ? '합산, 흡수 또는 직접 입력을 선택하세요.' : '',
+                ].filter(Boolean);
+            if (basis === null || !s.counterFeeMode) {
               return <div className="space-y-1 text-slate-600">{issues.map((issue) => <p key={issue}>{issue}</p>)}</div>;
             }
-            const basis = combinePartyValues([main, counter], s.counterFeeMode);
-            const calculation = s.counterFeeMode === '합산'
-              ? `본소 ${won(main)} + 반소 ${won(counter)}`
-              : `본소 ${won(main)} · 반소 ${won(counter)} 중 큰 금액`;
+            const calculation = s.counterFeeMode === '직접 입력'
+              ? '직접 입력한 본소·반소 전체 소가 적용'
+              : s.counterFeeMode === '합산'
+                ? `본소 ${won(main!)} + 반소 ${won(counter!)}`
+                : `본소 ${won(main!)} · 반소 ${won(counter!)} 중 큰 금액`;
             return (
               <div className="space-y-3">
                 <p className="break-words text-xs leading-relaxed text-slate-600">
@@ -1900,7 +1914,7 @@ export default function PartyForm() {
                           ...(savedReviewValues ? { [scopeKeys.draft]: { ...savedReviewValues, counter: blankAppealClaim() } } : {}),
                         }
                       : {
-                          counter: '', partialCounter: undefined, useCounterIndividualValues: false, counterFeeMode: undefined,
+                          counter: '', partialCounter: undefined, useCounterIndividualValues: false, counterFeeMode: undefined, counterCombinedValue: undefined,
                           useCounterClaimRelations: undefined, counterClaimRelations: undefined, allocateToCounterClaimOpponents: undefined,
                           appealCounterMode: undefined, appealCounterFiling: undefined,
                           ...(reviewValues ? { [scopeKeys.values]: { main: reviewValues.main } } : {}),

@@ -94,6 +94,9 @@ function OrderEditor({ stage, stages, index, rule, parties, label, change }: {
           <select className={input} value={rule.scope} disabled={reviewMode} onChange={e => change({ scope: e.target.value,
             targetStageIds: e.target.value === '선택 비용' ? [stage.id] : undefined, targetCostIds: undefined })}>
             <option value={level + ' 비용'}>{level} 비용만 적용</option>
+            {level === '상고심' && stages.some((s, i) => stageLevel(s, i) === '항소심') && (
+              <option value="항소 이후 총비용">항소 이후 총비용 (항소심·상고심)</option>
+            )}
             {level !== '1심' && <option value="소송총비용">소송총비용 (종전 심급 비용 포함)</option>}
             <option value="선택 비용">적용 심급·비용 직접 지정</option>
           </select>
@@ -151,6 +154,9 @@ function OrderEditor({ stage, stages, index, rule, parties, label, change }: {
       </label>}
       {rule.scope === '소송총비용' && <p className="rounded bg-blue-50 p-2 text-xs text-blue-900">
         선택한 당사자 관계의 종전 심급 비용까지 이 주문 비율로 덮어씁니다 (미선택 당사자는 종전 주문 유지).
+      </p>}
+      {rule.scope === '항소 이후 총비용' && <p className="rounded bg-blue-50 p-2 text-xs text-blue-900">
+        선택한 당사자 관계의 항소심·상고심 비용에 적용합니다 (1심 주문은 유지).
       </p>}
       {rule.mode === '원문만 기록' && <p className="rounded bg-amber-50 p-3 text-xs text-amber-900">
         자동 계산과 PDF 인쇄를 하려면 판결문에 맞는 부담 방식을 선택하세요.
@@ -267,7 +273,7 @@ export function BurdenOrderSection({ stages, parties, label, onUpdateStageRules,
     <section id={stageId ? `cost-burden-orders-${stageId}` : 'cost-burden-orders'} className="space-y-4 rounded-xl border border-slate-300 bg-white p-3 sm:p-5" aria-label={summaryOnly ? '당사자 관계별 최종 적용 주문' : '판결의 소송비용부담 주문'}>
       <div className="space-y-1 border-b border-slate-200 pb-3">
         <h2 className="text-lg font-bold text-slate-900">{summaryOnly ? '당사자 관계별 최종 적용 주문' : '판결의 소송비용부담 주문'}</h2>
-        <p className="text-xs text-slate-600">판결문 주문대로 적용 대상·비용 범위·부담 비율을 설정하세요. 상급심 &apos;소송총비용&apos; 주문이 종전 심급 전체에 적용되면 종전 주문은 생략할 수 있습니다.</p>
+        <p className="text-xs text-slate-600">판결문 주문대로 적용 대상·비용 범위·부담 비율을 설정하세요. 상급심 &apos;소송총비용&apos;·&apos;항소 이후 총비용&apos; 주문이 종전 심급 전체에 적용되면 종전 주문은 생략할 수 있습니다.</p>
       </div>
       {!summaryOnly && stages.map((stage, index) => {
         if (stageId && stage.id !== stageId) return null;
@@ -295,10 +301,10 @@ export function BurdenOrderSection({ stages, parties, label, onUpdateStageRules,
                   : [suggestedOrder(stage, parties, index, crypto.randomUUID())], 'entered', []);
               }
             }} />
-            {level} 주문 입력 생략 (상급심 소송총비용 주문 적용)
+            {level} 주문 입력 생략 (상급심 {level === '항소심' ? '소송총비용·항소 이후 총비용' : '소송총비용'} 주문 적용)
           </label>}
           {omitted && <p className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-xs text-blue-900">
-            {level} 참여자·지출 비용은 유지됩니다. 해당 관계를 포괄하는 상급심의 &lsquo;소송총비용&rsquo; 주문을 적용합니다.
+            {level} 참여자·지출 비용은 유지됩니다. 해당 관계를 포괄하는 상급심의 {level === '항소심' ? <>&lsquo;소송총비용&rsquo; 또는 &lsquo;항소 이후 총비용&rsquo;</> : <>&lsquo;소송총비용&rsquo;</>} 주문을 적용합니다.
             {appliedStages[index].rules.length > 0 && ` 상급심 주문이 포함하지 않는 관계에는 보관된 ${level} 주문을 적용합니다.`}
             {!!stage.omittedRules?.length && ` 기존 주문 ${stage.omittedRules.length}건은 보관되며, 생략을 해제하면 복원됩니다.`}
           </p>}

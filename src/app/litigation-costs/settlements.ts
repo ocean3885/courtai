@@ -56,15 +56,16 @@ export function settleCosts(
       const applicationUnallocated = application.unallocatedRelations?.has(relationKey(a.id, b.id)) ?? false;
       const combinedAmount = add(net, applicationAmount);
       const respondentRecoveryExcluded = !main.ownerTotals.has(b.id) && cannotRecover(stages, b.id, a.id);
+      const respondentAssumedZero = !main.ownerTotals.has(b.id) && !respondentRecoveryExcluded;
       let missing = '';
       if (main.errors.length || application.errors.length) missing = '비용과 부담 주문의 입력 오류를 확인하세요.';
       else if (!main.ownerTotals.has(a.id)) missing = '신청인 지출 비용을 입력하세요. 반영할 비용이 없으면 0원을 입력하세요.';
-      else if (!main.ownerTotals.has(b.id) && !respondentRecoveryExcluded) missing = '피신청인 지출 비용을 입력하세요. 반영할 비용이 없으면 0원을 입력하세요.';
       const negative = combinedAmount.n < BigInt(0);
       const exactPayable = absoluteAmount(combinedAmount);
       const payable = truncateWon(exactPayable);
       return { a, b, forward, reverse, net, applicationAmount, applicationUnallocated, combinedAmount, missing,
-        applicantEntered: main.ownerTotals.has(a.id), respondentEntered: main.ownerTotals.has(b.id), respondentRecoveryExcluded,
+        applicantEntered: main.ownerTotals.has(a.id), respondentEntered: main.ownerTotals.has(b.id),
+        respondentRecoveryExcluded, respondentAssumedZero,
         negative, payer: negative ? a : b, receiver: negative ? b : a,
         payable, discarded: subtract(exactPayable, payable) };
     }),

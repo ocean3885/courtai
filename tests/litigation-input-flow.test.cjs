@@ -223,7 +223,7 @@ test('항소심 양측 송달료는 범위 선택을 기본 접고 금액과 귀
     const render = () => expand(CostEditor({ section: 'expense', cost: c, stage: s, parties: data.parties,
       stages: [s], label: p => p.id, update: patch => Object.assign(c, patch) }));
     let root = render();
-    const details = nodes(root, n => n.type === 'details')[0];
+    const details = nodes(root, n => n.type === 'details' && text(n).includes('청구별·불복분별 비용 구분 (선택)'))[0];
     assert.equal(details.props.open, false);
     assert(text(details).includes('청구별·불복분별 비용 구분 (선택)'));
     assert.equal(nodes(root, n => n.type === 'input' && n.props['aria-label'] === '납부액 (원)').length, 1);
@@ -234,13 +234,13 @@ test('항소심 양측 송달료는 범위 선택을 기본 접고 금액과 귀
     nodes(details, n => n.type === 'select' && n.props['aria-label'] === '비용 발생 범위')[0]
       .props.onChange({ target: { value: '본소' } });
     root = render();
-    assert.equal(nodes(root, n => n.type === 'details')[0].props.open, true);
+    assert.equal(nodes(root, n => n.type === 'details' && text(n).includes('청구별·불복분별 비용 구분 (선택)'))[0].props.open, true);
     assert.equal(nodes(root, n => n.type === 'select' && n.props['aria-label'] === '반소 비용 적용 불복 부분').length, 0);
     assert.equal(c.paid, original.paid);
     assert.equal(c.refund, original.refund);
     c.claim = '반소'; c.appealPart = '원고'; c.appealSplit = '균분';
     root = render();
-    assert.equal(nodes(root, n => n.type === 'details')[0].props.open, true);
+    assert.equal(nodes(root, n => n.type === 'details' && text(n).includes('청구별·불복분별 비용 구분 (선택)'))[0].props.open, true);
     assert.equal(nodes(root, n => n.type === 'select' && n.props['aria-label'] === '반소 비용 적용 불복 부분')[0].props.value, '원고');
     nodes(root, n => n.type === 'button' && text(n) === '불복 부분별 비용 설정 해제')[0].props.onClick();
     assert.equal(c.appealPart, undefined);
@@ -260,7 +260,7 @@ test('항소심 송달료의 공통비용 배분은 주문 단계에 남기고 �
   assert(text(allocation).includes('특정 청구'));
   assert.equal(nodes(allocation, n => n.type === 'details').length, 0);
   s.counter = ''; s.rules = [];
-  assert.equal(nodes(render('expense'), n => n.type === 'details').length, 0);
+  assert.equal(nodes(render('expense'), n => n.type === 'details' && text(n).includes('청구별·불복분별')).length, 0);
 });
 
 test('확장 주문은 API 저장·조회 경계를 통과하며 원문·범위·당사자별 분담을 보존한다', async () => {

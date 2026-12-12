@@ -176,7 +176,7 @@ function SettlementDetails({ rows, label, groups }: { groups: SettlementDetailGr
     )}
     <dl className="mt-3 space-y-1.5 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5"><dt>A · 피신청인이 신청인에게 부담할 본안비용</dt><dd className="break-all font-medium tabular-nums text-slate-900">{readableWon(row.forward)}</dd></div>
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5"><dt>B · 신청인이 피신청인에게 부담할 본안비용</dt><dd className="break-all font-medium tabular-nums text-rose-900">{readableWon(row.reverse)}{row.respondentRecoveryExcluded && ' (판결 주문상 상환 없음)'}</dd></div>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5"><dt>B · 신청인이 피신청인에게 부담할 본안비용</dt><dd className="break-all font-medium tabular-nums text-rose-900">{readableWon(row.reverse)}{row.respondentRecoveryExcluded ? ' (판결 주문상 상환 없음)' : row.respondentAssumedZero ? ' (미입력 · 0원 반영)' : ''}</dd></div>
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 border-t border-slate-200 pt-1.5"><dt>본안 차액 · A − B (신청인 기준)</dt><dd className="break-all font-medium tabular-nums text-slate-900">{readableWon(row.net)}</dd></div>
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5"><dt>C · 소송비용확정신청비용 중 {row.applicationUnallocated ? '산출된 부담액' : '피신청인 부담액'}</dt><dd className="break-all font-medium tabular-nums text-blue-900">{readableWon(row.applicationAmount)}</dd></div>
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5"><dt>정산 차액 · A − B + C (신청인 기준)</dt><dd className="break-all font-semibold tabular-nums text-slate-900">{readableWon(row.combinedAmount)}{row.negative && ' (신청인 지급 방향)'}</dd></div>
@@ -219,7 +219,7 @@ function AppliedOrdersBlock({ rows }: { rows: AppliedOrderSummaryRow[] }) {
                   <span>{row.orderSource}</span>
                   {row.orderScope && (
                     <span className={`ml-1.5 inline-block rounded border px-1.5 py-0.5 align-middle text-[11px] font-medium ${
-                      row.orderScope === '소송총비용'
+                      row.orderScope === '소송총비용' || row.orderScope === '항소 이후 총비용'
                         ? 'border-blue-200 bg-blue-50 text-blue-700'
                         : 'border-slate-200 bg-slate-50 text-slate-600'
                     }`}>
@@ -635,7 +635,7 @@ export function CostReview({ parties, stages, applicationCosts, applicationCaseN
                   {s.counter && (
                     <span className="text-slate-600">
                       {' '}(본소 {soga === null ? '미입력' : num(soga)} / {isNewAppealCounter(s) ? '신규 반소' : '반소'} {counterSoga === null ? '미입력' : num(counterSoga)}
-                      {s.counterFeeMode && ` · ${s.counterFeeMode === '흡수' ? '흡수' : '합산'}`})
+                      {s.counterFeeMode && ` · ${s.counterFeeMode}`})
                     </span>
                   )}
                   {scope && (
@@ -755,6 +755,11 @@ export function CostReview({ parties, stages, applicationCosts, applicationCaseN
           {settlementSectionTitle(parties, report, applicationUnallocated)}{' '}
           <span className="text-sm font-normal text-slate-500">(최종 상환액 및 계산 내역)</span>
         </h3>
+        {settlements.some(row => !row.missing && row.respondentAssumedZero) && (
+          <p role="status" className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
+            <strong className="font-semibold text-slate-800">피신청인 지출 비용 미입력 (0원 반영)</strong> · 상계할 비용이 있으면 ① 단계에서 입력하세요.
+          </p>
+        )}
         <ol className="divide-y divide-slate-200 rounded-lg border border-slate-200">
           {report.map(({ rows, formula, formulaParts }, index) => {
             const row = rows[0];
