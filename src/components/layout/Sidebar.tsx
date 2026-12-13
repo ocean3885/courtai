@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { useAuth } from '@/components/auth/AuthProvider';
 
 interface NavItem {
   name: string;
@@ -129,18 +130,8 @@ interface SidebarProps {
 
 export function Sidebar({ isOpen, onClose, collapsed, onToggle }: SidebarProps) {
   const pathname = usePathname();
-  const [isAdmin, setIsAdmin] = useState(false);
-
-  useEffect(() => {
-    fetch('/api/auth/me')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data?.user?.role === 'ADMIN') {
-          setIsAdmin(true);
-        }
-      })
-      .catch(() => setIsAdmin(false));
-  }, []);
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'ADMIN';
 
   return (
     <>

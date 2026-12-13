@@ -1,0 +1,312 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { NextRequest } = require('next/server');
+const React = require('react');
+const { renderToStaticMarkup } = require('react-dom/server');
+
+const baseLoad = require('./load-ts.cjs')();
+const {
+  FOOTNOTE_CATEGORIES,
+  FOOTNOTE_TAG_LIMIT,
+  FOOTNOTE_TITLE_LIMIT,
+  FootnoteInputError,
+  escapeLikePattern,
+  formatFootnoteLibraryRow,
+  parseFootnoteLibraryInput,
+  parseFootnoteSearchQuery,
+} = baseLoad('src/lib/footnote-library-validation.ts');
+const { statementTextLimit } = baseLoad('src/app/litigation-costs/caseInput.ts');
+const repo = baseLoad('src/app/litigation-costs/footnoteLibraryRepository.ts');
+
+const req = (url, method = 'GET', body) =>
+  new NextRequest(`http://localhost${url}`, {
+    method,
+    ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+  });
+
+const makeDbRow = (overrides = {}) => ({
+  id: 1,
+  user_id: 7,
+  scope: 'personal',
+  category: '변호사보수',
+  title: '예비적 병합 시 피고별 소가 흡수 안분',
+  content: '주위적 청구와 예비적 청구의 경제적 이익이 동일하므로 다액 기준으로 산정한다.',
+  tags: ['예비적청구', '흡수'],
+  source_ref: '대법원 2022. 7. 18.자 2021마7326 결정',
+  use_count: 3,
+  last_used_at: '2026-12-10T01:00:00.000Z',
+  created_at: '2026-12-01T00:00:00.000Z',
+  updated_at: '2026-12-10T01:00:00.000Z',
+  ...overrides,
+});
+
+test('주석 라이브러리 입력 검증: 정상 입력, 태그 정규화, 필수값·길이 제한을 검증한다', () => {
+  const parsed = parseFootnoteLibraryInput({
+    title: '  소취하 감액  ',
+    content: '  변론 없이 소취하되어 규칙상 한도의 1/2만 산입한다.  ',
+    category: '감액·특수사례',
+    scope: 'shared',
+    tags: ' 소취하, 1/2감액, 소취하 , , 민사소송법 ',
+    sourceRef: '  변호사보수의 소송비용 산입에 관한 규칙 제6조  ',
+  });
+  assert.deepEqual(parsed, {
+    title: '소취하 감액',
+    content: '변론 없이 소취하되어 규칙상 한도의 1/2만 산입한다.',
+    category: '감액·특수사례',
+    scope: 'shared',
+    tags: ['소취하', '1/2감액', '민사소송법'],
+    sourceRef: '변호사보수의 소송비용 산입에 관한 규칙 제6조',
+  });
+
+  const defaults = parseFootnoteLibraryInput({ title: '기본값', content: '본문' });
+  assert.equal(defaults.category, '기타');
+  assert.equal(defaults.scope, 'personal');
+  assert.deepEqual(defaults.tags, []);
+  assert.equal(defaults.sourceRef, '');
+
+  assert.throws(() => parseFootnoteLibraryInput({ title: '  ', content: '본문' }), FootnoteInputError);
+  assert.throws(() => parseFootnoteLibraryInput({ title: '제목', content: '' }), FootnoteInputError);
+  assert.throws(
+    () => parseFootnoteLibraryInput({ title: '가'.repeat(FOOTNOTE_TITLE_LIMIT + 1), content: '본문' }),
+    FootnoteInputError,
+  );
+  assert.throws(
+    () => parseFootnoteLibraryInput({ title: '제목', content: '가'.repeat(statementTextLimit + 1) }),
+    FootnoteInputError,
+  );
+  assert.throws(
+    () => parseFootnoteLibraryInput({ title: '제목', content: '본문', category: '없는분류' }),
+    FootnoteInputError,
+  );
+  assert.throws(
+    () => parseFootnoteLibraryInput({ title: '제목', content: '본문', scope: 'public' }),
+    FootnoteInputError,
+  );
+  assert.throws(
+    () => parseFootnoteLibraryInput({
+      title: '제목',
+      content: '본문',
+      tags: Array.from({ length: FOOTNOTE_TAG_LIMIT + 1 }, (_, i) => `태그${i}`),
+    }),
+    FootnoteInputError,
+  );
+
+  assert.equal(escapeLikePattern('100%_원\\테스트'), '100\\%\\_원\\\\테스트');
+  const query = parseFootnoteSearchQuery(new URLSearchParams('q=  2021마7326 &category=본소·반소&scope=shared&sort=latest'));
+  assert.deepEqual(query, { q: '2021마7326', category: '본소·반소', scope: 'shared', sort: 'latest' });
+  const fallbackQuery = parseFootnoteSearchQuery(new URLSearchParams('category=invalid&scope=all&sort=unknown'));
+  assert.deepEqual(fallbackQuery, { q: '', category: undefined, scope: undefined, sort: 'popular' });
+});
+
+test('주석 라이브러리 API: 인증·검색·권한(개인/공용)·수정·삭제·사용 기록을 처리한다', async () => {
+  let currentUser = null;
+  let dbRow = makeDbRow({ user_id: 7, scope: 'personal' });
+  const calls = [];
+
+  const loadApi = require('./load-ts.cjs')({
+    '@/lib/auth': { getUserFromRequest: async () => currentUser },
+    '@/lib/db': {
+      query: async (sql, params) => {
+        calls.push({ sql, params });
+        if (sql.includes('SELECT id, user_id, scope FROM litigation_footnote_library')) {
+          return { rows: dbRow ? [{ id: dbRow.id, user_id: dbRow.user_id, scope: dbRow.scope }] : [] };
+        }
+        if (sql.includes('UPDATE litigation_footnote_library') && sql.includes('use_count = use_count + 1')) {
+          if (!dbRow || (dbRow.scope === 'personal' && dbRow.user_id !== params[1])) return { rows: [] };
+          return { rows: [{ id: dbRow.id, use_count: dbRow.use_count + 1, last_used_at: '2026-12-13T12:00:00.000Z' }] };
+        }
+        if (sql.includes('INSERT INTO litigation_footnote_library') || sql.includes('UPDATE litigation_footnote_library')) {
+          return {
+            rows: [
+              makeDbRow({
+                id: 9,
+                user_id: currentUser.id,
+                scope: params[sql.startsWith('\n        INSERT') ? 1 : 0],
+                category: params[sql.startsWith('\n        INSERT') ? 2 : 1],
+                title: params[sql.startsWith('\n        INSERT') ? 3 : 2],
+                content: params[sql.startsWith('\n        INSERT') ? 4 : 3],
+                tags: params[sql.startsWith('\n        INSERT') ? 5 : 4],
+                source_ref: params[sql.startsWith('\n        INSERT') ? 6 : 5],
+              }),
+            ],
+          };
+        }
+        if (sql.includes('DELETE FROM litigation_footnote_library')) {
+          return { rows: [], rowCount: 1 };
+        }
+        return {
+          rows: [
+            makeDbRow({ id: 1, user_id: 7, scope: 'personal' }),
+            makeDbRow({ id: 2, user_id: 99, scope: 'shared', title: '공용 주석' }),
+          ],
+        };
+      },
+    },
+  });
+
+  const listRoute = loadApi('src/app/api/litigation-costs/footnotes/route.ts');
+  const itemRoute = loadApi('src/app/api/litigation-costs/footnotes/[id]/route.ts');
+  const useRoute = loadApi('src/app/api/litigation-costs/footnotes/[id]/use/route.ts');
+
+  // 미인증 차단
+  assert.equal((await listRoute.GET(req('/api/litigation-costs/footnotes'))).status, 401);
+  assert.equal((await listRoute.POST(req('/api/litigation-costs/footnotes', 'POST', { title: 't', content: 'c' }))).status, 401);
+  assert.equal((await itemRoute.PATCH(req('/api/litigation-costs/footnotes/1', 'PATCH', {}), { params: Promise.resolve({ id: '1' }) })).status, 401);
+  assert.equal((await useRoute.POST(req('/api/litigation-costs/footnotes/1/use', 'POST'), { params: Promise.resolve({ id: '1' }) })).status, 401);
+
+  // 일반 사용자 조회 + 검색/정렬
+  currentUser = { id: 7, username: 'lawyer', role: 'USER' };
+  const listRes = await listRoute.GET(req('/api/litigation-costs/footnotes?q=100%25&category=%EB%B3%80%ED%98%B8%EC%82%AC%EB%B3%B4%EC%88%98&sort=recent'));
+  assert.equal(listRes.status, 200);
+  const listBody = await listRes.json();
+  assert.equal(listBody.canManageShared, false);
+  assert.equal(listBody.items[0].canEdit, true);
+  assert.equal(listBody.items[1].canEdit, false);
+  assert.match(calls.at(-1).sql, /ORDER BY last_used_at DESC NULLS LAST/);
+  assert.deepEqual(calls.at(-1).params, [7, '변호사보수', '%100\\%%']);
+
+  // 일반 사용자 공용 등록 시 403, 개인 등록 성공
+  const deniedShared = await listRoute.POST(req('/api/litigation-costs/footnotes', 'POST', {
+    title: '공용 시도', content: '본문', scope: 'shared',
+  }));
+  assert.equal(deniedShared.status, 403);
+
+  const createdPersonal = await listRoute.POST(req('/api/litigation-costs/footnotes', 'POST', {
+    title: '개인 주석', content: '본문', category: FOOTNOTE_CATEGORIES[0], tags: ['태그1'],
+  }));
+  assert.equal(createdPersonal.status, 200);
+  assert.equal((await createdPersonal.json()).item.scope, 'personal');
+
+  // 타인 개인 주석 수정·삭제 차단 (404)
+  dbRow = makeDbRow({ id: 5, user_id: 99, scope: 'personal' });
+  assert.equal((await itemRoute.PATCH(req('/api/litigation-costs/footnotes/5', 'PATCH', { title: 't', content: 'c' }), { params: Promise.resolve({ id: '5' }) })).status, 404);
+  assert.equal((await itemRoute.DELETE(req('/api/litigation-costs/footnotes/5', 'DELETE'), { params: Promise.resolve({ id: '5' }) })).status, 404);
+
+  // 일반 사용자 공용 주석 수정·삭제 403
+  dbRow = makeDbRow({ id: 2, user_id: 99, scope: 'shared' });
+  assert.equal((await itemRoute.PATCH(req('/api/litigation-costs/footnotes/2', 'PATCH', { title: 't', content: 'c' }), { params: Promise.resolve({ id: '2' }) })).status, 403);
+  assert.equal((await itemRoute.DELETE(req('/api/litigation-costs/footnotes/2', 'DELETE'), { params: Promise.resolve({ id: '2' }) })).status, 403);
+
+  // 관리자 공용 등록·수정·삭제 허용
+  currentUser = { id: 1, username: 'admin', role: 'ADMIN' };
+  const adminCreate = await listRoute.POST(req('/api/litigation-costs/footnotes', 'POST', {
+    title: '공용 주석', content: '공용 본문', scope: 'shared',
+  }));
+  assert.equal(adminCreate.status, 200);
+  const adminPatch = await itemRoute.PATCH(req('/api/litigation-costs/footnotes/2', 'PATCH', {
+    title: '수정된 공용', content: '수정 본문', scope: 'shared',
+  }), { params: Promise.resolve({ id: '2' }) });
+  assert.equal(adminPatch.status, 200);
+  const adminDel = await itemRoute.DELETE(req('/api/litigation-costs/footnotes/2', 'DELETE'), { params: Promise.resolve({ id: '2' }) });
+  assert.equal(adminDel.status, 200);
+
+  // 사용 기록 업데이트 (공용 주석은 일반 사용자도 카운트 가능, 잘못된 ID는 404)
+  currentUser = { id: 7, username: 'lawyer', role: 'USER' };
+  const useRes = await useRoute.POST(req('/api/litigation-costs/footnotes/2/use', 'POST'), { params: Promise.resolve({ id: '2' }) });
+  assert.equal(useRes.status, 200);
+  assert.equal((await useRes.json()).useCount, 4);
+  assert.equal((await useRoute.POST(req('/api/litigation-costs/footnotes/0/use', 'POST'), { params: Promise.resolve({ id: '0' }) })).status, 404);
+});
+
+test('주석 라이브러리 클라이언트 repository: 조회·등록·수정·삭제·사용기록 및 401 오류 메시지를 검증한다', async () => {
+  const sampleItem = formatFootnoteLibraryRow(makeDbRow({ id: 3, user_id: 7 }), { id: 7, role: 'USER' });
+
+  const unauthFetch = async () => new Response(JSON.stringify({ error: 'unauthorized' }), { status: 401 });
+  await assert.rejects(() => repo.listFootnoteLibrary({}, unauthFetch), /로그인 후 주석 라이브러리를 사용할 수 있습니다/);
+  assert.equal(await repo.recordFootnoteUse(3, unauthFetch), null);
+
+  let requestedUrl = '';
+  const listResult = await repo.listFootnoteLibrary(
+    { q: '예비적', category: '본소·반소', scope: 'shared', sort: 'latest' },
+    async url => {
+      requestedUrl = url;
+      return new Response(JSON.stringify({ items: [sampleItem], canManageShared: false }), { status: 200 });
+    },
+  );
+  assert.match(requestedUrl, /category=%EB%B3%B8%EC%86%8C%C2%B7%EB%B0%98%EC%86%8C/);
+  assert.match(requestedUrl, /scope=shared/);
+  assert.match(requestedUrl, /sort=latest/);
+  assert.equal(listResult.items.length, 1);
+
+  const created = await repo.createFootnoteLibraryItem(
+    { title: '제목', content: '본문', category: '기타', scope: 'personal', tags: [], sourceRef: '' },
+    async () => new Response(JSON.stringify({ item: sampleItem, message: '저장됨' }), { status: 200 }),
+  );
+  assert.equal(created.item.id, 3);
+
+  const updated = await repo.updateFootnoteLibraryItem(
+    3,
+    { title: '수정', content: '본문', category: '기타', scope: 'personal', tags: [], sourceRef: '' },
+    async () => new Response(JSON.stringify({ item: { ...sampleItem, title: '수정' }, message: '수정됨' }), { status: 200 }),
+  );
+  assert.equal(updated.item.title, '수정');
+
+  const deleted = await repo.deleteFootnoteLibraryItem(
+    3,
+    async () => new Response(JSON.stringify({ id: 3, message: '삭제됨' }), { status: 200 }),
+  );
+  assert.equal(deleted.id, 3);
+
+  const used = await repo.recordFootnoteUse(
+    3,
+    async () => new Response(JSON.stringify({ id: 3, useCount: 4, lastUsedAt: '2026-12-13T12:00:00.000Z' }), { status: 200 }),
+  );
+  assert.equal(used.useCount, 4);
+});
+
+test('CostReview 화면에 라이브러리에서 찾기 버튼과 라이브러리 모달/저장 버튼이 연동된다', () => {
+  const CostReview = baseLoad('src/app/litigation-costs/CostReview.tsx').CostReview;
+  const FootnoteLibraryModal = baseLoad('src/app/litigation-costs/FootnoteLibraryModal.tsx').FootnoteLibraryModal;
+
+  const parties = [
+    { id: 'a', name: '김원고', group: '신청인' },
+    { id: 'b', name: '이피고', group: '피신청인' },
+  ];
+  const stages = [{
+    id: 'first',
+    level: '1심',
+    number: '2026가합100',
+    value: '30000000',
+    mainValueTarget: '신청인측',
+    members: { a: {}, b: {} },
+    costs: [{ id: 'c1', payer: 'a', kind: '인지대', paid: '100000', refund: '0', ids: ['a'], shared: false, method: '' }],
+    rules: [{ id: 'r1', left: ['a'], right: ['b'], mode: '2측 전부 부담', n: '1', d: '1', scope: '1심 비용' }],
+  }];
+
+  const reviewMarkup = renderToStaticMarkup(React.createElement(CostReview, {
+    parties,
+    stages,
+    applicationCosts: [],
+    label: p => p.name,
+    onGoToExpense() {},
+    onGoToOrders() {},
+    onGoToApplication() {},
+    onGoToApplicationBasis() {},
+    statementNotes: { overrides: {}, customFootnotes: [] },
+    onStatementNotesChange() {},
+  }));
+  assert.match(reviewMarkup, /주석 추가/);
+  assert.match(reviewMarkup, /라이브러리에서 찾기/);
+
+  const modalBrowseMarkup = renderToStaticMarkup(React.createElement(FootnoteLibraryModal, {
+    initialView: { mode: 'browse' },
+    existingTexts: [],
+    canInsertMore: true,
+    onInsert() {},
+    onClose() {},
+  }));
+  assert.match(modalBrowseMarkup, /aria-label="주석 라이브러리"/);
+  assert.match(modalBrowseMarkup, /aria-label="주석 검색"/);
+  assert.match(modalBrowseMarkup, /\+ 새 주석 등록/);
+
+  const modalCreateMarkup = renderToStaticMarkup(React.createElement(FootnoteLibraryModal, {
+    initialView: { mode: 'create', content: '새로 축적할 주석 내용', autoInsert: true },
+    existingTexts: [],
+    canInsertMore: true,
+    onInsert() {},
+    onClose() {},
+  }));
+  assert.match(modalCreateMarkup, /새 라이브러리 주석 등록/);
+  assert.match(modalCreateMarkup, /새로 축적할 주석 내용/);
+  assert.match(modalCreateMarkup, /저장 후 이 사건 주석에도 바로 추가/);
+});

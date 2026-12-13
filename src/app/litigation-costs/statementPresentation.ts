@@ -2,7 +2,7 @@ import { summarizeOrders } from './burdenOrders';
 import type { LitigationCalculation } from './litigationCalculation';
 import { relationKey } from './relationIndex';
 import { claimAllocationParties, stageClaimRelations } from './relationValues';
-import { claimPlaintiffs, sideValueRelation, stageLevel, usesClaimRelations, isApplicantSideParty, type Cost, type CounterFeeMode, type Party, type Stage } from './caseInput';
+import { claimPlaintiffs, inferFirstStagePlaintiffSide, isApplicantSideParty, sideValueRelation, stageLevel, usesClaimRelations, type Cost, type CounterFeeMode, type Party, type Stage } from './caseInput';
 import { claimExpansionIncreaseTotal, expansionIncrease } from './claimExpansions';
 import { ordinaryFeeFormula } from './ordinaryFee';
 import { isReviewBurdenMode, reviewBurdenBasis, reviewBurdenDescription, reviewScopeValues } from './appealValues';
@@ -214,6 +214,29 @@ export function appliedOrderSummary(stages: Stage[], parties: Party[], label: (p
   return buildAppliedOrderSummary(stages, parties, label).map(row =>
     [row.target, `${row.leftParties} ↔ ${row.rightParties}`, [row.orderSource, row.orderScope].filter(Boolean).join(' · '), row.burdenText].join(' · '),
   );
+}
+
+export function buildStatementBurdenLines(stages: Stage[], parties: Party[], label: (p: Party) => string): string[] {
+  const rows = buildAppliedOrderSummary(stages, parties, label);
+  if (!rows.length) return [];
+  const multipleGroups = new Set(rows.map(row => `${row.leftParties}↔${row.rightParties}`)).size > 1;
+  return rows.map(row => {
+    const scopeLabel = row.orderScope ? `${row.target} · ${row.orderScope}` : `${row.target} 비용`;
+    const pairSuffix = multipleGroups ? ` (${row.leftParties} ↔ ${row.rightParties})` : '';
+    let burdenSummary: string;
+    if (row.applicantRate !== undefined && row.opponentRate !== undefined) {
+      if (row.applicantRate === '0%' && row.opponentRate === '100%') burdenSummary = `${row.rightParties} 전부 부담`;
+      else if (row.applicantRate === '100%' && row.opponentRate === '0%') burdenSummary = `${row.leftParties} 전부 부담`;
+      else burdenSummary = `${row.leftParties} ${row.applicantRate}, ${row.rightParties} ${row.opponentRate} 각 부담`;
+    } else if (row.burdenText === `${row.leftParties} 0/1 부담 · ${row.rightParties} 1/1 부담`) {
+      burdenSummary = `${row.rightParties} 전부 부담`;
+    } else if (row.burdenText === `${row.leftParties} 1/1 부담 · ${row.rightParties} 0/1 부담`) {
+      burdenSummary = `${row.leftParties} 전부 부담`;
+    } else {
+      burdenSummary = row.burdenText;
+    }
+    return `${scopeLabel}${pairSuffix} : ${burdenSummary}`;
+  });
 }
 
 export function pairDetails(details: Map<string, string[]>, rows: LitigationCalculation['settlements']) {
@@ -511,7 +534,6 @@ export type PartyValueSummaryTable = {
   totals: { key: string; span: number; direct: boolean; amount: bigint | null; combineMode?: CounterFeeMode }[];
   totalLabel: string;
   claimTotals?: (bigint | null)[];
-  singlePartyValueNote?: string;
 };
 
 export type ValueSummaryTable =
@@ -636,10 +658,8 @@ export function buildValueSummaryTable(
     });
 
     const activeParties = parties.filter(party => stages.some(s => Boolean(s.members[party.id])));
-    let showsSinglePartyValue = false;
     const singlePartyValue = (col: typeof columns[number], id: string) => {
       if (!col.singlePartyIds.has(id) || col.amount === null) return null;
-      showsSinglePartyValue = true;
       return num(col.amount);
     };
     const rows: PartyValueRow[] = activeParties.map(party => ({
@@ -795,7 +815,6 @@ export function buildValueSummaryTable(
       totals,
       totalLabel,
       claimTotals,
-      singlePartyValueNote: showsSinglePartyValue ? '개별 입력이 없는 단독 당사자에게는 해당 청구의 전체 소가를 표시합니다.' : undefined,
     };
   }
 
@@ -895,25 +914,58 @@ export function settlementSectionTitle(
   return `2. ${respWord} ${appWord} 상환하여야 할 ${suffix}`;
 }
 
-export function buildCourtFootnotes(stages: Stage[], parties: Party[], calculation: LitigationCalculation) {
-  const notes: { id: string; text: string }[] = [];
-  const allExpenses = [...calculation.main.expenses, ...calculation.application.expenses];
-  if (allExpenses.some(e => e.cost.kind === '변호사보수')) {
-    notes.push({ id: 'fee-limit', text: '변호사보수액은 대법원규칙에 의하여 산정된 금액과 실제 지급한(또는 지급할) 금액 중 적은 금액을 소송비용으로 인정한다(민사소송법 제109조 제1항, 변호사보수의 소송비용 산입에 관한 규칙 제3조 제1항).' });
+export function formatStatementCaseNumbers(stages: Stage[]): string {
+  return stages
+    .flatMap(s => {
+      const counterNumber = isNewAppealCounter(s)
+        ? s.appealCounterFiling?.number?.trim() || s.counterNumber?.trim()
+        : s.counterNumber?.trim();
+      return [
+        s.number?.trim() ? `${s.number.trim()}${s.counter ? '(본소)' : ''}` : '',
+        s.counter && counterNumber ? `${counterNumber}(반소)` : '',
+      ];
+    })
+    .filter(Boolean)
+    .join(', ');
+}
+
+export function formatStatementApplicantLabel(
+  stages: Stage[],
+  parties: Party[],
+  label: (p: Party) => string,
+): string {
+  const applicants = parties.filter(p => p.group === '신청인');
+  if (!applicants.length) return '신청인';
+
+  const plaintiffSide =
+    stages.find(s => s.mainValueTarget)?.mainValueTarget ??
+    (stages[0] ? inferFirstStagePlaintiffSide(stages[0], parties) : undefined);
+  if (!plaintiffSide) return applicants.map(label).join(', ');
+
+  const isMainPlaintiff = plaintiffSide === '신청인측';
+  const baseRole = isMainPlaintiff ? '원고' : '피고';
+
+  const counterStage = stages.find(s => Boolean(s.counter));
+  let counterRole: '반소원고' | '반소피고' | '' = '';
+  if (counterStage) {
+    const applicantIds = new Set(applicants.map(p => p.id));
+    if (isNewAppealCounter(counterStage)) {
+      const pIds = counterStage.appealCounterFiling?.plaintiffIds ?? [];
+      const dIds = counterStage.appealCounterFiling?.defendantIds ?? [];
+      if (pIds.some(id => applicantIds.has(id))) counterRole = '반소원고';
+      else if (dIds.some(id => applicantIds.has(id))) counterRole = '반소피고';
+      else counterRole = isMainPlaintiff ? '반소피고' : '반소원고';
+    } else if (counterStage.partialCounter) {
+      const pIds = counterStage.partialCounter.counterPlaintiffIds;
+      const dIds = counterStage.partialCounter.counterDefendantIds;
+      if (pIds.some(id => applicantIds.has(id))) counterRole = '반소원고';
+      else if (dIds.some(id => applicantIds.has(id))) counterRole = '반소피고';
+      else counterRole = isMainPlaintiff ? '반소피고' : '반소원고';
+    } else {
+      counterRole = isMainPlaintiff ? '반소피고' : '반소원고';
+    }
   }
-  if (stages.some(s => Boolean(s.counter))) {
-    notes.push({ id: 'counterclaim', text: '변호사보수 산정의 기준이 되는 소송목적의 값은 본소와 반소의 목적이 다른 경우에는 본소 소가와 반소 소가를 합산한 금액으로, 그 목적이 동일한 경우에는 각 소송목적의 값 중 다액으로 한다(대법원 1993. 5. 15.자 1993마410 결정, 2022. 7. 18.자 2021마7326 결정 참조).' });
-  }
-  const multiApplicant = parties.filter(p => p.group === '신청인').length > 1;
-  const multiRespondent = parties.filter(p => p.group === '피신청인').length > 1;
-  if (multiApplicant || multiRespondent) {
-    notes.push({ id: 'multiple-parties', text: '원고 또는 피고가 수인인 경우 소송목적의 값에 따라 정하여지는 부분(변호사보수·인지대 등)은 소송목적의 값의 비율에 따라 안분하고, 소송목적의 값과 관계없이 일정하게 정해지는 부분(송달료·감정료 등)은 당사자 수에 따라 균등하게 배분한다(대법원 1991. 8. 22.자 1991마420 결정, 2014. 2. 3.자 2013마1581 결정, 2001. 10. 16.자 2001마1774 결정 참조).' });
-  }
-  if (stages.some(s => s.rules.some(r => isReviewBurdenMode(r.mode)))) {
-    notes.push({ id: 'review-costs', text: '항소·상고비용 중 각 당사자의 항소·상고로 인한 부분으로 구분된 경우 인지대는 각자가 부담하고, 변호사보수는 각 항소·상고 소가의 비율에 따라 안분하며, 송달료는 양측에 균분한다(서울고등법원 2022. 3. 30.자 2021라21026 결정 참조).' });
-  }
-  if (calculation.application.expenses.length > 0) {
-    notes.push({ id: 'application-costs', text: '소송비용확정신청비용은 본안 주문에서 산정할 수 있는 부담률 또는 별도로 입력한 부담률을 적용한다.' });
-  }
-  return notes;
+
+  const plural = applicants.length > 1 ? '들' : '';
+  return counterRole ? `${baseRole}(${counterRole})${plural}` : `${baseRole}${plural}`;
 }

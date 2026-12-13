@@ -9,13 +9,17 @@ import {
 } from './caseInput';
 import { reviewScopeValues } from './appealValues';
 import { isNewAppealCounter } from './appealCounter';
-import { money, type Amount } from './costReview';
+import { money } from './costReview';
 import { calculateLitigationCosts, type LitigationCalculation } from './litigationCalculation';
 import { unallocatedApplicationNotice } from './applicationCosts';
 import { buildSettlementReport, type FormulaParts } from './settlementReport';
+import { buildCostStatementHwpx, costStatementHwpxFilename } from './costStatementHwpx';
 import { buildStatementNotes, type StatementText } from './statementNotes';
 import {
+  buildStatementBurdenLines,
   buildValueSummaryTable,
+  formatStatementApplicantLabel,
+  formatStatementCaseNumbers,
   groupValueSummaryColumns,
   settlementSectionTitle,
   subjectParticle,
@@ -38,13 +42,6 @@ function formatWon(n: bigint | number): string {
 }
 const formatAppealWon = (value: string, selected: boolean): string =>
   !selected ? '0원' : /^\d{1,16}$/.test(value) ? `${formatWon(BigInt(value))}원` : '미입력';
-
-function readableWon(amount: Amount): string {
-  if (amount.d === BigInt(1)) return money(amount);
-  const wholeWon = amount.n / amount.d;
-  if (wholeWon === BigInt(0)) return amount.n < BigInt(0) ? '음수 · 1원 미만' : '1원 미만';
-  return `약 ${wholeWon.toLocaleString('ko-KR')}원`;
-}
 
 function PrintableSettlementFormula({ formula, parts }: { formula: string; parts?: FormulaParts }) {
   if (!parts) {
@@ -76,7 +73,6 @@ function PrintableValueTable({ table }: { table: ValueSummaryTable }) {
         <span className="text-[11px] text-slate-600">(단위: 원)</span>
       </div>
       <table className="w-full border-collapse border border-black text-xs" aria-label="소송목적의 값">
-        {table.singlePartyValueNote && <caption className="caption-bottom py-1 text-left text-[11px] text-slate-600">{table.singlePartyValueNote}</caption>}
         <thead>
           {hasGroupedHeader ? <>
             <tr className="bg-slate-50">
@@ -194,17 +190,14 @@ export function CostStatementModal({
 
   const { application, settlements, stageResults } = calculation;
   const applicants = parties.filter(p => p.group === '신청인');
-  const respondents = parties.filter(p => p.group === '피신청인');
-  const others = parties.filter(p => p.group === '신청외');
   const invalid = calculation.errors.length > 0;
   const printBlocked = invalid || !settlements.length || settlements.some(row => row.missing);
   const applicationUnallocated = Boolean(application.unallocatedRelations?.size);
-  const statement = buildStatementNotes(stages, parties, calculation, label, statementNotes);
+  const statement = buildStatementNotes(parties, calculation, label, statementNotes);
   const { twoColumns, stageRows, applicationRows } = statement;
   const valueTable = buildValueSummaryTable(stages, stageResults, parties, label);
   const report = buildSettlementReport(calculation);
-  const footnotes = [...statement.footnotes.filter(note => note.text),
-    ...statement.customFootnotes.map(note => ({ ...note, id: 'custom:' + note.id }))];
+  const footnotes = statement.customFootnotes.map(note => ({ ...note, id: 'custom:' + note.id }));
   const renderRemarks = (remark: StatementText) => <div className="whitespace-pre-wrap break-words">{remark.text}</div>;
 
   const cell = 'border border-black p-1.5';
@@ -223,17 +216,35 @@ export function CostStatementModal({
     </tr>
   );
 
-  // 사건번호 모음
-  const mainCaseNumbers = stages
-    .flatMap((s) => [
-      s.number?.trim() ? `${s.number.trim()}${s.counter ? '(본소)' : ''}` : '',
-      s.counter && s.counterNumber?.trim() ? `${s.counterNumber.trim()}(반소)` : '',
-    ])
-    .filter(Boolean)
-    .join(', ');
+  // 사건번호, 신청인 및 소송비용부담 표기
+  const mainCaseNumbers = formatStatementCaseNumbers(stages);
+  const statementApplicantLabel = formatStatementApplicantLabel(stages, parties, label);
+  const burdenLines = buildStatementBurdenLines(stages, parties, label);
 
   const handlePrint = () => {
     window.print();
+  };
+
+  const handleDownloadHwpx = () => {
+    const bytes = buildCostStatementHwpx({
+      parties,
+      stages,
+      applicationCosts,
+      caseNumber,
+      label,
+      calculation,
+      statementNotes,
+    });
+    const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+    const blob = new Blob([buffer], { type: 'application/hwp+zip' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = costStatementHwpxFilename(caseNumber, applicants[0] ? label(applicants[0]) : '');
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   return (
@@ -295,12 +306,21 @@ export function CostStatementModal({
           <div className="flex items-center gap-2">
             <button
               type="button"
+              onClick={handleDownloadHwpx}
+              disabled={printBlocked}
+              title={printBlocked ? '비용과 부담 주문의 입력을 완료하세요.' : undefined}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-600 bg-emerald-600 px-3.5 py-1.5 text-sm font-semibold text-white shadow-xs hover:bg-emerald-700 transition disabled:cursor-not-allowed disabled:border-slate-300 disabled:bg-slate-300"
+            >
+              📝 HWPX 저장
+            </button>
+            <button
+              type="button"
               onClick={handlePrint}
               disabled={printBlocked}
               title={printBlocked ? '비용과 부담 주문의 입력을 완료하세요.' : undefined}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-1.5 text-sm font-semibold text-white shadow-xs hover:bg-blue-700 transition"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-1.5 text-sm font-semibold text-white shadow-xs hover:bg-blue-700 transition disabled:cursor-not-allowed disabled:bg-slate-300"
             >
-              🖨️ PDF 인쇄 / 저장
+              🖨️ 인쇄
             </button>
             <button
               type="button"
@@ -314,7 +334,7 @@ export function CostStatementModal({
 
         {/* 안내 배너 (화면 전용) */}
         <div className="no-print flex flex-wrap items-center justify-between gap-1.5 border-b border-blue-100 bg-blue-50/70 px-4 py-2 text-xs text-blue-900">
-          <span>인쇄 대화상자에서 대상 프린터를 <strong>&apos;PDF로 저장&apos;</strong>으로 선택하시면 실제 법원 소송비용계산서 PDF 파일로 다운로드됩니다.</span>
+          <span><strong>HWPX 저장</strong>으로 한글 문서 파일을 바로 내려받거나, 인쇄 대화상자에서 대상 프린터를 <strong>&apos;PDF로 저장&apos;</strong>으로 선택하시면 PDF 파일로 다운로드됩니다.</span>
           <span className="text-slate-500 font-normal">A4 기준</span>
         </div>
         {statement.needsReview && <p role="status" className="no-print border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900">
@@ -363,28 +383,19 @@ export function CostStatementModal({
               <div>
                 <span className="font-semibold">신청인 : </span>
                 <span>
-                  {applicants.map(label).join(', ') || '신청인'}
+                  {statementApplicantLabel}
                   {mainCaseNumbers && ` (${mainCaseNumbers})`}
                 </span>
               </div>
 
-              {respondents.length > 0 && (
-                <div>
-                  <span className="font-semibold">피신청인 : </span>
-                  <span>{respondents.map(label).join(', ')}</span>
-                </div>
-              )}
-
-              {!!others.length && <div>신청외 : {others.map(label).join(', ')}</div>}
-
               {/* 심급별 소가 */}
-              <div className="pt-1">
-                {stageResults.map(({ stage: s, level: sLevel, mainValue: soga, counterValue: counterSoga, value: combined }, idx) => {
+              <div className="space-y-0.5 pt-1">
+                {stageResults.map(({ stage: s, level: sLevel, mainValue: soga, counterValue: counterSoga, value: combined }) => {
                   const scope = reviewScopeValues(s);
                   const printedLevel = { '1심': '제1심', '항소심': '제2심', '상고심': '제3심' }[sLevel];
                   return (
-                    <span key={s.id} className="mr-3">
-                      {printedLevel} {s.claimExpansions?.length && !isNewAppealCounter(s) ? '항소 입력 소가' : '소가'} : {combined === null ? '입력 확인 필요' : `${formatWon(combined)}원`}
+                    <div key={s.id}>
+                      {printedLevel} 소가 : {combined === null ? '입력 확인 필요' : `${formatWon(combined)}원`}
                       {s.counter && (
                         <span className="text-xs text-slate-600">
                           {' '}(본소 {soga === null ? '미입력' : formatWon(soga)} / {isNewAppealCounter(s) ? '신규 반소' : '반소'} {counterSoga === null ? '미입력' : formatWon(counterSoga)}
@@ -406,11 +417,18 @@ export function CostStatementModal({
                       {s.claimExpansions?.map(expansion => <span key={expansion.id} className="text-xs text-slate-600">
                         {' '}[{expansion.claim} 청구확장 {formatAppealWon(expansion.before, true)} → {formatAppealWon(expansion.after, true)}]
                       </span>)}
-                      {idx < stages.length - 1 && ', '}
-                    </span>
+                    </div>
                   );
                 })}
               </div>
+
+              {burdenLines.length > 0 && (
+                <ul aria-label="소송비용부담" className="space-y-0.5 pt-1 text-xs leading-relaxed text-slate-800">
+                  {burdenLines.map((line, idx) => (
+                    <li key={idx}>▶ {line}</li>
+                  ))}
+                </ul>
+              )}
             </div>
 
             {!!calculation.errors.length && <div role="alert" className="mb-4 border border-amber-400 p-3 text-sm">
@@ -510,10 +528,6 @@ export function CostStatementModal({
                     {row.applicationUnallocated && <span className="font-normal"> (미배분 신청비용 제외)</span>}
                   </p>
                   {formula && <PrintableSettlementFormula formula={formula} parts={formulaParts} />}
-                  <p className="pl-4 text-xs text-slate-600">
-                    {row.applicationUnallocated ? '현재 산출액에서' : '최종 지급액에서만'} 1원 미만 버림
-                    {row.discarded.n > BigInt(0) && ` · 절사액 ${readableWon(row.discarded)}`}
-                  </p>
                 </div>;
               })}
             </div>

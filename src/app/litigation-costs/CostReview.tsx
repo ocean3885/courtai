@@ -8,12 +8,14 @@ import { reviewScopeValues } from './appealValues';
 import { isNewAppealCounter } from './appealCounter';
 import { unallocatedApplicationNotice } from './applicationCosts';
 import { CostStatementModal } from './CostStatementModal';
+import { FootnoteLibraryModal, type FootnoteLibraryModalInitialView } from './FootnoteLibraryModal';
 import { buildSettlementReport, type FormulaParts } from './settlementReport';
 import { buildStatementNotes, type StatementText } from './statementNotes';
 import {
   buildAppliedOrderSummary,
   buildSettlementDetailGroups,
   buildValueSummaryTable,
+  formatStatementCaseNumbers,
   groupValueSummaryColumns,
   settlementSectionTitle,
   type AppliedOrderSummaryRow,
@@ -296,9 +298,6 @@ function ValueSummaryBlock({ table }: { table: ValueSummaryTable }) {
       </div>
       <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
         <table className="w-full min-w-[500px] border-collapse text-sm" aria-label="소송목적의 값">
-          {table.singlePartyValueNote && <caption className="caption-bottom border-t border-slate-200 bg-slate-50/40 px-3 py-1.5 text-left text-xs text-slate-500">
-            {table.singlePartyValueNote}
-          </caption>}
           <thead className="bg-slate-100/80 text-slate-700">
             {hasGroupedHeader ? <>
               <tr>
@@ -419,9 +418,10 @@ function ValueSummaryBlock({ table }: { table: ValueSummaryTable }) {
   </div>;
 }
 
-function StatementTextEditor({ title, initialText, requireText = false, onApply, onCancel, onReset, onHide, onDelete }: {
+function StatementTextEditor({ title, initialText, requireText = false, onApply, onCancel, onReset, onDelete, onSaveToLibrary }: {
   title: string; initialText: string; requireText?: boolean;
-  onApply: (text: string) => void; onCancel: () => void; onReset?: () => void; onHide?: () => void; onDelete?: () => void;
+  onApply: (text: string) => void; onCancel: () => void; onReset?: () => void; onDelete?: () => void;
+  onSaveToLibrary?: (text: string) => void;
 }) {
   const [draft, setDraft] = useState(initialText);
   return <div className="space-y-2 px-3 py-2" onBlur={event => {
@@ -439,10 +439,11 @@ function StatementTextEditor({ title, initialText, requireText = false, onApply,
         }
       }}
       autoFocus rows={3} maxLength={statementTextLimit} className="block w-full rounded-md border border-blue-400 bg-white p-2 text-sm text-slate-900" />
-    {(onReset || onHide || onDelete) && <div onMouseDown={event => event.preventDefault()}
+    {(onReset || onDelete || onSaveToLibrary) && <div onMouseDown={event => event.preventDefault()}
       className="flex flex-wrap items-center gap-3 text-xs font-semibold">
       {onReset && <button type="button" onClick={onReset} className="text-blue-700">자동 문구로 되돌리기</button>}
-      {onHide && <button type="button" onClick={onHide} className="text-slate-700">숨기기</button>}
+      {onSaveToLibrary && <button type="button" disabled={!draft.trim()} onClick={() => onSaveToLibrary(draft.trim())}
+        className="text-emerald-700 disabled:text-slate-400">라이브러리에 저장</button>}
       {onDelete && <button type="button" onClick={onDelete} className="text-red-700">삭제</button>}
     </div>}
   </div>;
@@ -452,9 +453,10 @@ export function CostReview({ parties, stages, applicationCosts, applicationCaseN
   onGoToOrders, onGoToApplication, onGoToApplicationBasis, statementNotes, onStatementNotesChange }: Props) {
   const [showStatementModal, setShowStatementModal] = useState(false);
   const [activeEdit, setActiveEdit] = useState<string | null>(null);
+  const [footnoteLibraryModal, setFootnoteLibraryModal] = useState<FootnoteLibraryModalInitialView | null>(null);
   const calculation = useMemo(() => calculateLitigationCosts(parties, stages, applicationCosts), [parties, stages, applicationCosts]);
-  const statement = useMemo(() => buildStatementNotes(stages, parties, calculation, label, statementNotes),
-    [stages, parties, calculation, label, statementNotes]);
+  const statement = useMemo(() => buildStatementNotes(parties, calculation, label, statementNotes),
+    [parties, calculation, label, statementNotes]);
   if (!calculation.supported) {
     return <section id="cost-review" aria-label="소송비용 계산 및 상환액 산출"
       className="scroll-mt-24 rounded-xl border border-amber-300 bg-amber-50 p-5 text-sm text-amber-950">
@@ -474,16 +476,10 @@ export function CostReview({ parties, stages, applicationCosts, applicationCaseN
   const respondents = parties.filter(p => p.group === '피신청인');
   const others = parties.filter(p => p.group === '신청외');
   const hasExpenses = !!main.expenses.length || !!application.expenses.length;
-  const { twoColumns, stageRows, applicationRows, footnotes, customFootnotes } = statement;
+  const { twoColumns, stageRows, applicationRows, customFootnotes } = statement;
   const valueTable = buildValueSummaryTable(stages, calculation.stageResults, parties, label);
 
-  const mainCaseNumbers = stages
-    .flatMap(s => [
-      s.number?.trim() ? `${s.number.trim()}${s.counter ? '(본소)' : ''}` : '',
-      s.counter && s.counterNumber?.trim() ? `${s.counterNumber.trim()}(반소)` : '',
-    ])
-    .filter(Boolean)
-    .join(', ');
+  const mainCaseNumbers = formatStatementCaseNumbers(stages);
 
   const updateOverride = (entry: StatementText, text?: string) => {
     const overrides = { ...statementNotes?.overrides };
@@ -503,13 +499,12 @@ export function CostReview({ parties, stages, applicationCosts, applicationCaseN
       {text}
     </button>
   ) : <div className="whitespace-pre-wrap break-words px-3 py-2">{text}</div>;
-  const renderStatementText = (entry: StatementText, title: string, isFootnote = false) => {
+  const renderStatementText = (entry: StatementText, title: string) => {
     if (activeEdit === entry.id) return <StatementTextEditor key={entry.id}
       title={title} initialText={entry.text} onCancel={() => setActiveEdit(null)}
-      onApply={text => updateOverride(entry, text)} onReset={entry.edited ? () => updateOverride(entry) : undefined}
-      onHide={isFootnote && entry.text ? () => updateOverride(entry, '') : undefined} />;
+      onApply={text => updateOverride(entry, text)} onReset={entry.edited ? () => updateOverride(entry) : undefined} />;
     return <>
-      {editableText(entry.id, title, entry.text || (isFootnote ? '숨긴 주석' : '—'), !isFootnote)}
+      {editableText(entry.id, title, entry.text || '—', true)}
       {entry.needsReview && <p className="px-3 pb-1 text-xs font-medium text-amber-800">산출 근거 변경 · 문구 확인 필요</p>}
     </>;
   };
@@ -550,7 +545,7 @@ export function CostReview({ parties, stages, applicationCosts, applicationCaseN
               onClick={() => setShowStatementModal(true)}
               className="inline-flex items-center gap-1.5 rounded-lg border border-blue-600 bg-blue-50 px-4 py-2 text-sm font-semibold text-blue-700 shadow-xs hover:bg-blue-100 hover:text-blue-800 transition cursor-pointer disabled:opacity-50"
             >
-              📄 소송비용계산서 양식 보기 / PDF 인쇄
+              📄 소송비용계산서 미리보기
             </button>
           )}
         </div>
@@ -630,7 +625,7 @@ export function CostReview({ parties, stages, applicationCosts, applicationCaseN
               const printedLevel = { '1심': '제1심', '항소심': '제2심', '상고심': '제3심' }[sLevel];
               return (
                 <span key={s.id}>
-                  <span className="font-semibold">{printedLevel} {s.claimExpansions?.length && !isNewAppealCounter(s) ? '항소 입력 소가' : '소가'} :</span>{' '}
+                  <span className="font-semibold">{printedLevel} 소가 :</span>{' '}
                   {combined === null ? '입력 확인 필요' : won(combined)}
                   {s.counter && (
                     <span className="text-slate-600">
@@ -782,31 +777,54 @@ export function CostReview({ parties, stages, applicationCosts, applicationCaseN
         </ol>
       </div>}
 
-      {(onStatementNotesChange || footnotes.some(note => note.text || note.needsReview) || customFootnotes.length > 0) && (
+      {(onStatementNotesChange || customFootnotes.length > 0) && (
         <section aria-label="주석" className="space-y-2 border-t border-slate-200 pt-3 text-[13px] leading-relaxed text-slate-600">
-          <ol className="list-decimal space-y-2 pl-5">
-            {footnotes.filter(note => note.text || note.needsReview || onStatementNotesChange).map((note, index) => (
-              <li key={note.id}>{renderStatementText(note, `자동 주석 ${index + 1}`, true)}</li>
-            ))}
-            {customFootnotes.map((note, index) => {
-              const id = 'custom:' + note.id;
-              const title = `직접 작성한 주석 ${index + 1}`;
-              return <li key={id}>{activeEdit === id ? (
-                <StatementTextEditor title={title} initialText={note.text} requireText
-                  onCancel={() => setActiveEdit(null)}
-                  onApply={text => updateCustomFootnotes(customFootnotes.map(item => item.id === note.id ? { ...item, text } : item))}
-                  onDelete={() => updateCustomFootnotes(customFootnotes.filter(item => item.id !== note.id))} />
-              ) : editableText(id, title, note.text)}</li>;
-            })}
-          </ol>
+          {customFootnotes.length > 0 && (
+            <ol className="list-decimal space-y-2 pl-5">
+              {customFootnotes.map((note, index) => {
+                const id = 'custom:' + note.id;
+                const title = `직접 작성한 주석 ${index + 1}`;
+                return <li key={id}>{activeEdit === id ? (
+                  <StatementTextEditor title={title} initialText={note.text} requireText
+                    onCancel={() => setActiveEdit(null)}
+                    onApply={text => updateCustomFootnotes(customFootnotes.map(item => item.id === note.id ? { ...item, text } : item))}
+                    onSaveToLibrary={text => {
+                      updateCustomFootnotes(customFootnotes.map(item => item.id === note.id ? { ...item, text } : item));
+                      setFootnoteLibraryModal({ mode: 'create', content: text, autoInsert: false });
+                    }}
+                    onDelete={() => updateCustomFootnotes(customFootnotes.filter(item => item.id !== note.id))} />
+                ) : editableText(id, title, note.text)}</li>;
+              })}
+            </ol>
+          )}
           {onStatementNotesChange && (activeEdit === 'new-footnote' ? (
             <StatementTextEditor title="새 주석" initialText="" requireText onCancel={() => setActiveEdit(null)}
-              onApply={text => updateCustomFootnotes([...customFootnotes, { id: crypto.randomUUID(), text }])} />
-          ) : customFootnotes.length < customFootnoteLimit && (
-            <button type="button" onClick={() => setActiveEdit('new-footnote')}
-              className="font-semibold text-blue-700 disabled:text-slate-400">주석 추가</button>
+              onApply={text => updateCustomFootnotes([...customFootnotes, { id: crypto.randomUUID(), text }])}
+              onSaveToLibrary={text => {
+                setActiveEdit(null);
+                setFootnoteLibraryModal({ mode: 'create', content: text, autoInsert: true });
+              }} />
+          ) : (
+            <div className="flex flex-wrap items-center gap-3">
+              {customFootnotes.length < customFootnoteLimit && (
+                <button type="button" onClick={() => setActiveEdit('new-footnote')}
+                  className="font-semibold text-blue-700 disabled:text-slate-400">주석 추가</button>
+              )}
+              <button type="button" onClick={() => setFootnoteLibraryModal({ mode: 'browse' })}
+                className="font-semibold text-emerald-700 hover:text-emerald-900">라이브러리에서 찾기</button>
+            </div>
           ))}
         </section>
+      )}
+
+      {footnoteLibraryModal && onStatementNotesChange && (
+        <FootnoteLibraryModal
+          initialView={footnoteLibraryModal}
+          existingTexts={customFootnotes.map(note => note.text.trim()).filter(Boolean)}
+          canInsertMore={customFootnoteLimit > customFootnotes.length}
+          onInsert={text => updateCustomFootnotes([...customFootnotes, { id: crypto.randomUUID(), text }])}
+          onClose={() => setFootnoteLibraryModal(null)}
+        />
       )}
 
       {/* PDF 인쇄 / 미리보기 모달 */}

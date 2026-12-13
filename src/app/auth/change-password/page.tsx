@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { useAuth } from '@/components/auth/AuthProvider';
 import { MainLayout } from '@/components/layout';
 
 export default function ChangePasswordPage() {
@@ -12,6 +13,7 @@ export default function ChangePasswordPage() {
     const [success, setSuccess] = useState('');
     const [isLoading, setIsLoading] = useState(false);
     const router = useRouter();
+    const { setUser } = useAuth();
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -40,6 +42,8 @@ export default function ChangePasswordPage() {
             const data = await res.json();
 
             if (res.ok) {
+                setUser(null);
+                router.refresh();
                 setSuccess('비밀번호가 변경되었습니다. 다시 로그인해주세요.');
                 setTimeout(() => {
                     router.push('/auth/login');

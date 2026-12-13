@@ -428,7 +428,8 @@ test('반소 확장 인지대 전용 주문은 항소장 인지대와 확정신�
   assert.equal(result.stageResults[0].counterValue, 626196802n);
   const printed = statement();
   assert.match(printed, /반소 청구확장 인지대/);
-  assert.match(printed, /항소 입력 소가/);
+  assert.match(printed, /제2심 소가/);
+  assert.match(printed, /반소 청구확장/);
   assert.match(printed, /13,922,000/);
   assert.doesNotMatch(printed, /title="비용과 부담 주문의 입력을 완료하세요\."/);
   const data = { court: '', caseNumber: '', applicationDate: '', parties, stages: [s], applicationCosts: [] };

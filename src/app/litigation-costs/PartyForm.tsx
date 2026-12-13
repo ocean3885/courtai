@@ -263,8 +263,9 @@ export default function PartyForm() {
   const [notification, setNotification] = useState({ message: '', autoDismiss: false });
   const notice = notification.message;
   const [savedCases, setSavedCases] = useState<SavedLitigationCase[]>([]);
-  const [isLoadingSavedCases, setIsLoadingSavedCases] = useState(true);
+  const [isLoadingSavedCases, setIsLoadingSavedCases] = useState(false);
   const [savedCasesError, setSavedCasesError] = useState('');
+  const savedCasesRequestRef = useRef(0);
   const [recordId, setRecordId] = useState<number | null>(null);
   const [savedModalOpen, setSavedModalOpen] = useState(false);
   const [savedSearchQuery, setSavedSearchQuery] = useState('');
@@ -307,18 +308,30 @@ export default function PartyForm() {
     setNavigation({ step, target, fallback });
   }
 
-  useEffect(() => {
-    let active = true;
+  function openSavedModal() {
+    const requestId = ++savedCasesRequestRef.current;
+    setSavedSearchQuery('');
+    setConfirmDeleteId(null);
+    setSavedCasesError('');
+    setSavedModalOpen(true);
+    setIsLoadingSavedCases(true);
     listSavedCases()
-      .then(cases => { if (active) setSavedCases(cases); })
+      .then((cases) => {
+        if (savedCasesRequestRef.current === requestId) {
+          setSavedCases(cases);
+        }
+      })
       .catch((error: unknown) => {
-        if (active) setSavedCasesError(error instanceof Error ? error.message : '저장 자료 목록을 불러오지 못했습니다.');
+        if (savedCasesRequestRef.current === requestId) {
+          setSavedCasesError(error instanceof Error ? error.message : '저장 자료 목록을 불러오지 못했습니다.');
+        }
       })
       .finally(() => {
-        if (active) setIsLoadingSavedCases(false);
+        if (savedCasesRequestRef.current === requestId) {
+          setIsLoadingSavedCases(false);
+        }
       });
-    return () => { active = false; };
-  }, []);
+  }
 
   async function loadSavedCase(id: string) {
     if (caseOperationPending) return;
@@ -405,15 +418,6 @@ export default function PartyForm() {
     if (saveQueue.current !== save) return;
     if (saveSucceeded) {
       setNotice(editedNotes ? '비고·주석을 저장했습니다.' : '저장되었습니다.', true);
-      try {
-        const cases = await listSavedCases();
-        if (saveQueue.current !== save) return;
-        setSavedCases(cases);
-        setSavedCasesError('');
-      } catch (error) {
-        if (saveQueue.current !== save) return;
-        setSavedCasesError(error instanceof Error ? error.message : '목록을 갱신하지 못했습니다.');
-      }
     }
     saveQueue.current = null;
     setIsSaving(false);
@@ -1217,13 +1221,9 @@ export default function PartyForm() {
             type="button"
             className={button}
             disabled={caseOperationPending}
-            onClick={() => {
-              setSavedSearchQuery('');
-              setConfirmDeleteId(null);
-              setSavedModalOpen(true);
-            }}
+            onClick={openSavedModal}
           >
-            저장 자료 불러오기{savedCases.length > 0 ? ` (${savedCases.length})` : ''}
+            불러오기
           </button>
           <button type="button" className={button} disabled={caseOperationPending} onClick={startNewCase}>새 자료</button>
           <button type="button" className={button} disabled={caseOperationPending}
