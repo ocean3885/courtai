@@ -97,3 +97,91 @@ test('상급심 총비용 주문은 상세 청구표 없이도 각 귀속자의 
   stages[1].rules.splice(1, 1);
   assert.match(summary().issues.join(' '), /종전 심급/);
 });
+
+const { partialCostAllocation, fraction, add, nothing } = get('costReview');
+const sumAmounts = rows => rows.reduce((sum, row) => add(sum, row.amount), nothing);
+
+test('사례 13개 비용의 인정액과 청구별·당사자별·상대방별 배분액이 절사 없이 일치', () => {
+  const { parties, stages } = example();
+  const expected = [[11759640,7150000,1171600,102600,30956,32331,1200000],
+    [11759640,4050000,451200,530050,102682,700000]];
+  stages.forEach((stage, index) => stage.costs.forEach((cost, j) => {
+    const { expense, rows, pairs, orderIssue } = partialCostAllocation(cost, stages, index, parties);
+    assert.equal(orderIssue, '');
+    assert.equal(expense.recognized, BigInt(expected[index][j]));
+    assert.deepEqual(sumAmounts(rows), fraction(expense.recognized));
+    assert.deepEqual(sumAmounts(pairs), fraction(expense.recognized));
+    for (const row of rows) {
+      const related = pairs.filter(p => p.owner === row.owner && p.claim === row.claim);
+      assert.deepEqual(sumAmounts(related), row.amount);
+      if (row.claim === '반소') assert.ok(related.every(p => ['Aa','Ab','aA','bA'].includes(p.owner + p.debtor)));
+    }
+  }));
+});
+
+test('사례 9~10쪽 보수 한도·실지급액 적용 후 본소는 청구액 비율, 공동 반소는 가·나 균분', () => {
+  const { parties, stages } = example();
+  stages.forEach((stage, i) => {
+    const [applicant, opponent] = stage.costs;
+    applicant.paid = '20000000';
+    for (const cost of [applicant, opponent]) {
+      const { expense, pairs } = partialCostAllocation(cost, stages, i, parties);
+      assert.equal(expense.feeBasis, 335964067n);
+      assert.equal(expense.feeLimit, 11759640n);
+      const fee = cost === applicant ? 11759640n : BigInt(opponent.paid);
+      assert.equal(expense.recognized, fee);
+      for (const pair of pairs) {
+        const id = cost === applicant ? pair.owner : pair.debtor;
+        const basis = pair.claim === '반소' ? 24257250n : BigInt(stage.members[id].value);
+        assert.deepEqual(pair.amount, fraction(fee * basis, 335964067n * 2n));
+      }
+    }
+  });
+});
+
+test('피신청인 항소 인지대는 그 측 불복금액, 송달료는 균분 후 반소 전액을 A에게 귀속', () => {
+  const { parties, stages } = example();
+  const stamp = partialCostAllocation(stages[1].costs[3], stages, 1, parties);
+  const delivery = partialCostAllocation(stages[1].costs[4], stages, 1, parties);
+  const counter = result => result.rows.filter(r => r.claim === '반소');
+  assert.deepEqual(counter(stamp).map(r => r.owner), ['A']);
+  assert.deepEqual(sumAmounts(counter(stamp)), fraction(530050n * 24257250n, 182579375n));
+  assert.deepEqual(stamp.pairs.find(p => p.owner === 'A' && p.debtor === 'a' && p.claim === '본소').amount,
+    fraction(530050n * 158322125n * 102385183n, 182579375n * 311706817n * 2n));
+  assert.deepEqual(sumAmounts(counter(delivery)), fraction(51341n));
+  assert.deepEqual(delivery.rows.find(r => r.owner === 'B').amount, fraction(51341n, 2n));
+});
+
+test('직접 비율은 청구별로 다시 정규화하고 주문 미입력 시 귀속액만 표시', () => {
+  const { parties, stages } = example();
+  const stage = stages[1];
+  stage.rules = [];
+  const cost = { ...stage.costs[4], method: '직접 비율', ownerWeights: { A: '1', B: '3' } };
+  const result = partialCostAllocation(cost, stages, 1, parties);
+  assert.ok(result.orderIssue);
+  assert.deepEqual(result.pairs, []);
+  assert.deepEqual(result.rows.map(r => r.amount), [fraction(51341n,4n), fraction(51341n), fraction(154023n,4n)]);
+  stage.partialCounter.counterPlaintiffIds = [];
+  assert.throws(() => partialCostAllocation(cost, stages, 1, parties), /반소원고/);
+});
+
+test('일부반소 비용 편집기에서 주문 적용 전 귀속액과 상대방별 내역을 확인', () => {
+  const { parties, stages } = example();
+  const { renderToStaticMarkup } = require('react-dom/server');
+  const { createElement } = require('react');
+  const html = renderToStaticMarkup(createElement(get('CostEditor').CostEditor, {
+    cost: stages[1].costs[4], stage: stages[1], stages, parties, label: p => p.name, update() {},
+  }));
+  assert.match(html, /부담비율 적용 전 귀속액/);
+  assert.match(html, /반소 51,341원/);
+  assert.match(html, /반소 · 귀속자 A · 상대방 가/);
+  assert.doesNotMatch(html, /반소 · 귀속자 B/);
+});
+
+test('반소 불복 당사자가 달라지거나 공통·개별 청구가 혼재해 가중치를 확정할 수 없으면 안내', () => {
+  const { parties, stages } = example();
+  stages[1].appealValues.counter.plaintiff.partyIds = ['B'];
+  assert.throws(() => partialCostAllocation(stages[1].costs[0], stages, 1, parties), /반소 원고/);
+  stages[0].counterClaimRelations.push({ id: 'extra', plaintiffId: 'A', defendantIds: ['a'], amount: '1000' });
+  assert.throws(() => partialCostAllocation(stages[0].costs[0], stages, 0, parties), /균분 또는 직접 비율/);
+});

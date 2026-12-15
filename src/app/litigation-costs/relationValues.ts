@@ -78,6 +78,21 @@ export function claimOpponentIds(
   }).filter(id => !allowed || allowed.has(id)));
 }
 
+// A single joint amount is not a sum of individual claims. When every
+// selected party shares exactly the same rows their weights are equal.
+function jointBasis(stage: Stage, rows: ClaimRelation[], ids: string[], side: (row: ClaimRelation) => string[]) {
+  if (!stage.partialCounter || ids.length < 2) return;
+  const selected = new Set(ids);
+  const relevant = rows.filter(row => BigInt(row.amount) > 0n && side(row).some(id => selected.has(id)));
+  if (relevant.length && relevant.every(row => {
+    const members = new Set(side(row));
+    return ids.every(id => members.has(id));
+  })) {
+    const basis = relevant.reduce((sum, row) => sum + BigInt(row.amount), 0n);
+    return ids.map(() => basis);
+  }
+}
+
 export function claimRelationAmounts(
   stage: Stage,
   parties: Party[],
@@ -89,6 +104,11 @@ export function claimRelationAmounts(
   if (issue) throw Error(issue);
   const sourceRows = stageClaimRelations(stage, claim);
   const values = new Map<string, bigint>();
+  const joint = jointBasis(stage, sourceRows, ids, row => {
+    const plaintiffs = claimPlaintiffs(row);
+    return plaintiffs.includes(owner) ? row.defendantIds : row.defendantIds.includes(owner) ? plaintiffs : [];
+  });
+  if (joint) return joint;
   const targets = new Set(ids);
   for (const row of sourceRows) {
     const plaintiffs = claimPlaintiffs(row);
@@ -133,6 +153,8 @@ export function claimOwnerAmounts(
   );
   if (issue) throw Error(issue);
 
+  const joint = jointBasis(stage, rows, ids, row => isPlaintiffSide ? claimPlaintiffs(row) : row.defendantIds);
+  if (joint) return joint;
   const values = new Map<string, bigint>();
   for (const row of rows) {
     const side = isPlaintiffSide ? claimPlaintiffs(row) : row.defendantIds;

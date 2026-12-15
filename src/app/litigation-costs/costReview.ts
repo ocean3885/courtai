@@ -672,17 +672,36 @@ function hasOpponentValues(stage: Stage, parties: Party[], owner: string, routes
   });
 }
 
-export function resolveCostContext(cost: Cost, stages: Stage[], index: number, parties: Party[]) {
+function ownerPortions(cost: Cost, stages: Stage[], index: number, parties: Party[]) {
   const s = stages[index];
-  if (isTotalStamp(cost)) return resolveTotalStampContext(cost, stages, index, parties);
+  if (isTotalStamp(cost)) return totalStampPortions(cost, s, parties);
   const portions: ClaimPortion[] = cost.stampEntry === 'expansion' && (cost.claim === '본소' || cost.claim === '반소')
     ? [{ claim: cost.claim, weight: fraction(one), label: '' }]
     : claimPortions(cost, stages, index, parties);
-  const counterIds = s.partialCounter && counterPartyIds(s, parties);
-  const sharedClaims = portions.some(part => part.claim === '본소');
-  return costOwnerIds(cost).map(owner => ({ owner, portions: portions.filter(part =>
-    !sharedClaims || part.claim !== '반소' || !counterIds || counterIds.includes(owner)
-  ).map(portion => {
+  const owners = costOwnerIds(cost);
+  if (!s.partialCounter) return owners.map(owner => ({ owner, portions }));
+  const counterIds = new Set(counterPartyIds(s, parties));
+  const shared = inferredCostClaim(cost, s, parties) === '공통';
+  const byOwner = new Map(owners.map(id => [id, [] as ClaimPortion[]]));
+  for (const portion of portions) {
+    const ids = portion.claim === '반소' ? owners.filter(id => counterIds.has(id)) : owners;
+    if (!ids.length || (!shared && ids.length !== owners.length))
+      throw Error('반소 비용을 부담할 참여자를 확인하세요. 본소에만 발생한 비용은 본소로 지정하세요.');
+    // Normalize inside each claim, before multiplying by its share of the cost.
+    const weights = costOwnerWeights(cost, ids, s, parties, portion.claim);
+    ids.forEach((id, i) => byOwner.get(id)!.push({ ...portion, ownerWeight: weights[i] }));
+  }
+  return owners.map(owner => ({ owner, portions: byOwner.get(owner)! }));
+}
+
+export function resolveCostContext(cost: Cost, stages: Stage[], index: number, parties: Party[]) {
+  return routeOwnerPortions(cost, stages, index, parties, ownerPortions(cost, stages, index, parties));
+}
+
+function routeOwnerPortions(cost: Cost, stages: Stage[], index: number, parties: Party[],
+  allocations: ReturnType<typeof ownerPortions>) {
+  const s = stages[index];
+  return allocations.map(({ owner, portions }) => ({ owner, portions: portions.map(portion => {
     const selected = portion.claim === '본소' ? cost.mainRuleId || cost.ruleId :
       portion.claim === '반소' ? cost.counterRuleId || cost.ruleId : cost.ruleId;
     const orderRoutes = resolveRuleRoutes(stages, index, owner, selected, portion.claim, portion.appealPart,
@@ -696,7 +715,7 @@ export function resolveCostContext(cost: Cost, stages: Stage[], index: number, p
     const routes = opponents ? orderRoutes.filter(route => opponents.has(route.debtor)) : orderRoutes;
     if (!routes.length) throw Error('이 비용 귀속자의 청구 상대방과 부담 주문을 확인하세요.');
     let method = opponentMethod(routes, owner, cost);
-    if (!cost.opponentMethod && routes.length > 1 && stageLevel(s, index) === '1심' &&
+    if (!cost.opponentMethod && routes.length > 1 && (s.partialCounter || (!isTotalStamp(cost) && stageLevel(s, index) === '1심')) &&
         (cost.kind === '변호사보수' || cost.kind === '인지대') &&
         hasOpponentValues(s, parties, owner, routes, portion.claim)) {
       method = '안분';
@@ -711,8 +730,8 @@ export function totalStampPartyValue(cost: Cost, stage: Stage, owner: string, cl
   return override !== undefined ? parseNatural(override) : stageMemberValue(stage, owner, claim === '반소');
 }
 
-function resolveTotalStampContext(cost: Cost, stages: Stage[], index: number, parties: Party[]) {
-  const stage = stages[index], owners = costOwnerIds(cost);
+function totalStampPortions(cost: Cost, stage: Stage, parties: Party[]) {
+  const owners = costOwnerIds(cost);
   const issue = stampScopeIssue(cost, stage, parties);
   if (issue) throw Error(issue);
   const scopes = stampScopes(stage, parties, isApplicantCost(cost, parties) ? '신청인측' : '피신청인측')
@@ -741,7 +760,7 @@ function resolveTotalStampContext(cost: Cost, stages: Stage[], index: number, pa
     if (expenseNet(cost) !== zero) throw Error('인지대 배분에 사용할 불복금액 또는 소가 합계가 0원입니다.');
     basis = scopes.map(() => one); sum = BigInt(scopes.length);
   }
-  const portions = scopes.flatMap((scope, i) => {
+  const portions = scopes.flatMap<{ owner: string; portion: ClaimPortion }>((scope, i) => {
     if (basis[i] === zero) return [];
     const key = scope.claim === '본소' ? 'main' : 'counter';
     const hasPartyOverride = Boolean(
@@ -768,18 +787,62 @@ function resolveTotalStampContext(cost: Cost, stages: Stage[], index: number, pa
       ownerWeight: fraction(values[j], total), label: scope.claim + (scope.appealPart ? ` ${scope.appealPart} 불복분` : ''),
     } satisfies ClaimPortion }]);
   });
-  return owners.map(owner => ({ owner, portions: portions.filter(row => row.owner === owner).map(({ portion }) => {
-    const selected = portion.claim === '본소' ? cost.mainRuleId || cost.ruleId : cost.counterRuleId || cost.ruleId;
-    const orderRoutes = resolveRuleRoutes(stages, index, owner, selected, portion.claim, portion.appealPart, undefined, parties);
-    const opponents = portion.claim ? claimOpponentIds(stage, owner, parties, portion.claim) : undefined;
-    if (opponents) {
-      const relationError = claimRelationIssue(stage, parties, portion.claim);
-      if (relationError) throw Error(relationError);
+  return owners.map(owner => ({ owner, portions: portions.filter(row => row.owner === owner)
+    .map(row => row.portion) }));
+}
+
+// Pre-judgment distribution only. No burden ratios, offset or won rounding.
+export function partialCostAllocation(cost: Cost, stages: Stage[], index: number, parties: Party[]) {
+  const stage = stages[index];
+  if (!stage?.partialCounter || !stage.counter) throw Error('일부반소 설정을 확인하세요.');
+  const owners = costOwnerIds(cost);
+  const selected = parties.filter(p => owners.includes(p.id) && stage.members[p.id]);
+  if (!owners.length || selected.length !== owners.length || new Set(owners).size !== owners.length ||
+      selected.some(p => isApplicantSideParty(p) !== isApplicantSideParty(selected[0])) || (cost.shared && owners.length < 2))
+    throw Error('같은 측의 비용 귀속 당사자를 확인하세요.');
+  const ids = counterPartyIds(stage, parties);
+  const partial = stage.partialCounter;
+  if (!partial.counterPlaintiffIds.length || !partial.counterDefendantIds.length ||
+      ids?.length !== partial.counterPlaintiffIds.length + partial.counterDefendantIds.length)
+    throw Error('해당 심급의 반소원고와 반소피고를 확인하세요.');
+  const issue = stampScopeIssue(cost, stage, parties);
+  if (issue) throw Error(issue);
+  if (cost.kind === '인지대' && cost.claim === '공통' && !cost.stampEntry && reviewScopeValues(stage))
+    throw Error('공통 인지대는 해당 측 불복금액을 적용할 수 있도록 합계 인지대로 입력하세요.');
+  if (cost.kind === '변호사보수' && stage.costs.some(other => other.id !== cost.id &&
+      other.kind === '변호사보수' && costOwnerIds(other).some(id => owners.includes(id))))
+    throw Error('같은 심급에서 동일 당사자의 변호사보수가 중복 입력되었습니다.');
+  const appealIssue = appealValueIssues(stage, parties)[0];
+  if (appealIssue) throw Error(appealIssue);
+  const expense = reviewExpense(cost, stage, parties);
+  const allocations = ownerPortions(cost, stages, index, parties);
+  const rows = allocations.flatMap(({ owner, portions }) =>
+    portions.map(({ claim, weight, ownerWeight, appealPart }) => {
+      if (!claim || !ownerWeight) throw Error('청구별 비용 배분 기준을 확인하세요.');
+      return { owner, claim, appealPart, weight, ownerWeight,
+        amount: product(fraction(expense.recognized), product(weight, ownerWeight)) };
+    }));
+  const total = rows.reduce((sum, row) => add(sum, row.amount), nothing);
+  if (total.n !== expense.recognized * total.d) throw Error('청구별 배분액과 인정액이 일치하지 않습니다.');
+  const pairs: { owner: string; debtor: string; claim: SpecificClaim; amount: Amount }[] = [];
+  let orderIssue = '';
+  try {
+    for (const { owner, portions } of routeOwnerPortions(cost, stages, index, parties, allocations)) {
+      for (const { portion, routes, method } of portions) {
+        const { parts } = opponentShares(stage, parties, owner, portion, routes, method, false);
+        const owned = product(fraction(expense.recognized), product(portion.weight, portion.ownerWeight!));
+        routes.forEach(({ debtor }, k) => pairs.push({
+          owner, debtor, claim: portion.claim!, amount: product(owned, parts[k]),
+        }));
+      }
     }
-    const routes = opponents ? orderRoutes.filter(route => opponents.has(route.debtor)) : orderRoutes;
-    if (!routes.length) throw Error('이 비용 귀속자의 청구 상대방과 부담 주문을 확인하세요.');
-    return { portion, routes, method: opponentMethod(routes, owner, cost) };
-  }) }));
+    const paired = pairs.reduce((sum, pair) => add(sum, pair.amount), nothing);
+    if (paired.n !== expense.recognized * paired.d) throw Error('상대방별 배분액과 인정액이 일치하지 않습니다.');
+  } catch (error) {
+    pairs.length = 0;
+    orderIssue = (error as Error).message;
+  }
+  return { expense, rows, pairs, orderIssue };
 }
 
 export function opponentAllocationGroups(cost: Cost, stages: Stage[], index: number, parties: Party[]) {
@@ -811,6 +874,31 @@ type Line = {
   exactAmount: Amount;
   steps: CalculationStep[];
 };
+function opponentShares(s: Stage, parties: Party[], owner: string, portion: ClaimPortion,
+  routes: RuleRoute[], method: string | undefined, allZero: boolean) {
+  if (!allZero && routes.length > 1 && !method)
+    throw Error('상대방 전체의 비용 배분 기준(균분/안분)을 선택하세요.');
+  const counterpartIds = routes.map(r => r.debtor);
+  const effectiveClaim = portion.claim ?? (!s.counter ? '본소' : undefined);
+  const related = !allZero && method !== '균분' && effectiveClaim && usesClaimRelations(s, effectiveClaim)
+    ? routes.length > 1 ? claimRelationAmounts(s, parties, owner, counterpartIds, effectiveClaim) : null
+    : null;
+  if (!allZero && method !== '균분' && routes.length > 1 && !effectiveClaim &&
+      (usesClaimRelations(s, '본소') || usesClaimRelations(s, '반소'))) {
+    const hasAll1D = counterpartIds.every(id => {
+      const party = parties.find(p => p.id === id);
+      return party && allocationMemberValue(s, party, portion.claim) !== null;
+    });
+    if (!hasAll1D)
+      throw Error('본소·반소 청구 관계별 소가표를 사용할 때 본소·반소 공통 비용을 안분하려면 비용 발생 범위(본소/반소)를 지정하거나 균분·직접 비율을 선택하세요.');
+  }
+  const values = allZero ? [] : related ?? allocationValues(counterpartIds, method || '', s, parties, portion.claim);
+  const total = values.reduce((sum, n) => sum + n, zero);
+  if (!allZero && !total) throw Error(related ? '안분할 관계별 소가 합계가 0원입니다.' : '대상 당사자의 소가 합계가 0원입니다.');
+  const parts = routes.map((_, i) => allZero ? fraction(one) : fraction(values[i], total));
+  return { related, values, total, parts };
+}
+
 export function reviewCosts(stages: Stage[], parties: Party[]) {
   const lines: Line[] = [],
     errors: string[] = [];
@@ -873,26 +961,7 @@ export function reviewCosts(stages: Stage[], parties: Party[]) {
             owned = add(owned, product(value, product(portion.weight, ownerShare)));
             const rates = routes.map(({ rule }) => expenseBurden(expense, rule, owner, reviewBases.get(rule)));
             const allZero = rates.every(rate => rate.factor.n === zero);
-            if (!allZero && routes.length > 1 && !method)
-              throw Error('상대방 전체의 비용 배분 기준(균분/안분)을 선택하세요.');
-            const counterpartIds = routes.map(r => r.debtor);
-            const effectiveClaim = portion.claim ?? (!s.counter ? '본소' : undefined);
-            const related = !allZero && method !== '균분' && effectiveClaim && usesClaimRelations(s, effectiveClaim)
-              ? routes.length > 1 ? claimRelationAmounts(s, parties, owner, counterpartIds, effectiveClaim) : null
-              : null;
-            if (!allZero && method !== '균분' && routes.length > 1 && !effectiveClaim &&
-                (usesClaimRelations(s, '본소') || usesClaimRelations(s, '반소'))) {
-              const hasAll1D = counterpartIds.every(id => {
-                const party = parties.find(p => p.id === id);
-                return party && allocationMemberValue(s, party, portion.claim) !== null;
-              });
-              if (!hasAll1D)
-                throw Error('본소·반소 청구 관계별 소가표를 사용할 때 본소·반소 공통 비용을 안분하려면 비용 발생 범위(본소/반소)를 지정하거나 균분·직접 비율을 선택하세요.');
-            }
-            const values = allZero ? [] : related ?? allocationValues(counterpartIds, method || '', s, parties, portion.claim);
-            const total = values.reduce((sum, n) => sum + n, zero);
-            if (!allZero && !total) throw Error(related ? '안분할 관계별 소가 합계가 0원입니다.' : '대상 당사자의 소가 합계가 0원입니다.');
-            const parts = routes.map((_, i) => allZero ? fraction(one) : fraction(values[i], total));
+            const { related, values, total, parts } = opponentShares(s, parties, owner, portion, routes, method, allZero);
             routes.forEach(({ debtor, rule, source }, k) => {
               const calculation = calculateSteps(value, [
                 { label: '본소·반소 배분', factor: portion.weight },

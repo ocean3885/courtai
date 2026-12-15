@@ -4,7 +4,7 @@ import { ordinaryFeeFormula } from './ordinaryFee';
 import { costOwnerIds, expenseInputId, isApplicantCost, isApplicantSideParty, stageLevel, usesClaimRelations, type Cost, type CostClaim, type ClaimSplit, type FeeReduction, type Party, type Stage } from './caseInput';
 import { Field, Pick, input, button, box, small } from './formControls';
 import { reviewScopeValues } from './appealValues';
-import { allocationMemberValue, claimFeeOwnerAllocation, fraction, inferredCostClaim, inferredCostAppealPart, needsClaimAllocation,
+import { add, nothing, partialCostAllocation, allocationMemberValue, claimFeeOwnerAllocation, fraction, inferredCostClaim, inferredCostAppealPart, needsClaimAllocation,
   needsAppealPartAllocation, opponentAllocationGroups, product, recognizedExpenseAmount, resolveFeeBasisValue, resolveFeeLimit, type Amount, type FeeLimitDetail } from './costReview';
 import { isTotalStamp, stampCostLabel, stampScopeIssue, stampScopes } from './stampCosts';
 import { expansionClaimKey, expansionFeeClaims, isExpansionStampOrder } from './claimExpansions';
@@ -26,6 +26,36 @@ function previewWon({ n, d }: Amount): string {
   const whole = (hundredths / 100n).toLocaleString('ko-KR');
   const decimal = (hundredths % 100n).toString().padStart(2, '0');
   return `${(n * 100n) % d === 0n ? '' : '약 '}${whole}.${decimal}원`;
+}
+
+function PartialAllocationPreview({ cost, stage, stages, parties, label }: Pick<Props, 'cost' | 'stages' | 'parties' | 'label'> & { stage: Stage }) {
+  let allocation;
+  try {
+    allocation = partialCostAllocation(cost, stages, stages.findIndex(s => s.id === stage.id), parties);
+  } catch (error) {
+    return <p role="status" className="text-xs text-amber-800">청구별 배분 확인 · {(error as Error).message}</p>;
+  }
+  const { expense, rows, pairs, orderIssue } = allocation;
+  const names = new Map(parties.map(p => [p.id, label(p)]));
+  return <div className="space-y-1 border-t border-slate-200 pt-2 text-xs tabular-nums">
+    <p className="font-semibold">부담비율 적용 전 귀속액 · 인정액 {won(expense.recognized)}</p>
+    {(['본소', '반소'] as const).map(claim => {
+      const items = rows.filter(row => row.claim === claim);
+      if (!items.length) return null;
+      const total = items.reduce((sum, row) => add(sum, row.amount), nothing);
+      return <div key={claim} className="flex flex-wrap gap-x-4">
+        <strong>{claim} {previewWon(total)}</strong>
+        {items.map(({ owner, amount, appealPart }) => <span key={owner + (appealPart || '')}>
+          {names.get(owner)} {appealPart && `(${appealPart} 불복분) `}{previewWon(amount)}
+        </span>)}
+      </div>;
+    })}
+    {orderIssue ? <p className="text-amber-800">상대방별 배분 확인 · {orderIssue}</p> :
+      <details><summary className="cursor-pointer">상대방별 배분 내역</summary>
+        {pairs.map((row, i) => <p key={i}>{row.claim} · 귀속자 {names.get(row.owner)} · 상대방 {names.get(row.debtor)} · {previewWon(row.amount)}</p>)}
+      </details>}
+    <p className="text-slate-600">표시 금액은 소수 둘째 자리까지 반올림합니다. 계산에는 원래 비율을 사용합니다.</p>
+  </div>;
 }
 
 function FeeAllocationPreview({ stage, parties, owners, label, recognized, kind, claim }: Pick<Props, 'parties' | 'label'> & {
@@ -432,12 +462,12 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
               ))}
             </fieldset>
           )}
-          {s && claimAllocatable && effectiveClaim && owners.length > 1 && normalizedMethod === '안분' && (
+          {s && !s.partialCounter && claimAllocatable && effectiveClaim && owners.length > 1 && normalizedMethod === '안분' && (
             <FeeAllocationPreview stage={s} parties={parties} owners={owners} label={label} kind={c.kind} claim={effectiveClaim}
               recognized={c.kind === '변호사보수' ? recognizedFee : (c.recognized && natural(c.recognized) !== null ? natural(c.recognized) : net)} />
           )}
           {s?.counter && c.claim !== '본소' && c.claim !== '반소' && owners.length > 1 && normalizedMethod === '안분'
-            ? <p className="mt-2 text-xs text-slate-600">{anyClaimRelations
+            ? <p className="mt-2 text-xs text-slate-600">{anyClaimRelations && !s.partialCounter
               ? '본소·반소 청구 관계별 소가표를 사용할 때 본소·반소 공통 비용을 안분하려면 비용 발생 범위(본소/반소)를 지정하거나 균분·직접 비율을 선택하세요.'
               : '본소·반소로 비용을 나눈 뒤 각 청구의 당사자별 소가 비율로 안분합니다.'}</p>
             : s && !claimRelations && owners.length > 1 && normalizedMethod === '안분' && (
@@ -795,6 +825,7 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
         </div>
       )}
 
+      {s?.counter && s.partialCounter && c.paid && <PartialAllocationPreview cost={c} stage={s} stages={stages} parties={parties} label={label} />}
       {showExpense && footerContent}
       {allocationControls && (showExpense ? (
         <details open={hasSavedAllocationOverride || needsOpponentChoice || undefined}

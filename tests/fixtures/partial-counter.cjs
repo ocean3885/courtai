@@ -11,7 +11,8 @@ module.exports = function partialCounterCase() {
   let serial = 0;
   const cost = (kind, ids, paid, claim, refund = 0) => ({
     kind, ids, claim, id: 'c' + ++serial, payer: ids[0], paid: String(paid), refund: String(refund),
-    title: '', evidence: '', shared: ids.length > 1, method: '균분',
+    title: '', evidence: '', shared: ids.length > 1,
+    method: kind === '변호사보수' || kind === '인지대' ? '안분' : '균분',
   });
   const stages = ['1심', '항소심'].map((level, i) => ({
     id: 's' + i, level, mainValueTarget: '신청인측', counter: '반소', value: '311706817',
@@ -44,7 +45,7 @@ module.exports = function partialCounterCase() {
       cost('변호사보수', defendants, i ? 4050000 : 7150000, '공통'),
       ...(i ? [
         cost('인지대', plaintiffs, 902400, '본소', 451200),
-        cost('인지대', defendants, 1060100, '공통', 530050),
+        { ...cost('인지대', defendants, 1060100, '공통', 530050), stampEntry: 'appeal-total' },
         cost('송달료', defendants, 244800, '공통', 142118),
         cost('기타 비용', defendants, 700000, '본소'),
       ] : [
