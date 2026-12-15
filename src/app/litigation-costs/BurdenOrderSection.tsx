@@ -110,7 +110,7 @@ function ClaimControls({ stage, rules, sides, linked, update }: {
       {[main, counter].map(rule => {
         const change = (patch: Partial<Rule>) => update(patchOrder(stage, rule, patch));
         return <div key={rule.id} className="space-y-2">
-          <label className="block space-y-1 text-sm font-semibold">{rule.claim} 부담 방식
+          <label className="lc-field font-semibold"><span>{rule.claim} 부담 방식</span>
             <select className={input} aria-label={rule.claim + ' 부담 방식'} value={rule.mode}
               onChange={e => change({ mode: e.target.value })}>
               {modes.map(([value, title]) => <option key={value} value={value}>{title}</option>)}
@@ -187,7 +187,7 @@ function OrderEditor({ stage, stages, index, rule, parties, label, change, sides
       </button>
       {unused.length > 0 && <p className="text-xs text-slate-600">이 주문에 포함되지 않은 참여자: {unused.map(label).join(', ')} (별도 주문으로 구분 가능)</p>}
       <div className="grid gap-3 sm:grid-cols-2">
-        <label className="space-y-1 text-xs font-semibold text-slate-700">
+        <label className="lc-field font-semibold">
           <span>주문이 정한 비용 범위</span>
           <select className={input} value={rule.scope} disabled={reviewMode} onChange={e => change({ scope: e.target.value,
             targetStageIds: e.target.value === '선택 비용' ? [stage.id] : undefined, targetCostIds: undefined })}>
@@ -199,7 +199,7 @@ function OrderEditor({ stage, stages, index, rule, parties, label, change, sides
             <option value="선택 비용">적용 심급·비용 직접 지정</option>
           </select>
         </label>
-        {stage.counter && <label className="space-y-1 text-xs font-semibold text-slate-700">
+        {stage.counter && <label className="lc-field font-semibold">
           <span>적용 청구</span>
           <select className={input} value={rule.claim} disabled={reviewMode} onChange={e => {
             const claim = e.target.value;

@@ -134,10 +134,88 @@ const sortStagesByLevel = (list: Stage[]): Stage[] =>
 const uid = () => crypto.randomUUID();
 const stageCheckbox =
   'inline-flex h-11 cursor-pointer items-center gap-2 rounded-lg border px-3.5 text-sm font-semibold';
-const grid = 'grid gap-3 sm:grid-cols-2 lg:grid-cols-3';
 
 const natural = (v: string) => (/^\d{1,16}$/.test(v) ? BigInt(v) : null);
 const won = (v: bigint) => v.toLocaleString('ko-KR') + '원';
+
+function PartyDirectory({ parties, stages, label, add, remove, rename, number, visit }: {
+  parties: Party[]; stages: Stage[]; label: (p: Party) => string;
+  add: (group: Group, side: PartySide) => string; remove: (p: Party) => void;
+  rename: (id: string, value: string) => void; number: (id: string, value: string) => void;
+  visit: (stage: Stage, level: Level) => void;
+}) {
+  const [selected, select] = useState('');
+  const [query, search] = useState('');
+  const matches = parties.filter(p => label(p).includes(query.trim()));
+  const party = matches.find(p => p.id === selected) || matches[0];
+  const first = stages.find((s, i) => stageLevel(s, i) === '1심');
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const panel = list.current;
+    const row = panel?.querySelector<HTMLButtonElement>('button[aria-pressed=true]');
+    if (!row || !panel) return;
+    const top = row.offsetTop - (panel.firstElementChild?.clientHeight || 0);
+    if (top < panel.scrollTop) panel.scrollTop = top;
+    else if (row.offsetTop + row.offsetHeight > panel.scrollTop + panel.clientHeight)
+      panel.scrollTop = row.offsetTop + row.offsetHeight - panel.clientHeight;
+  }, [party?.id, query]);
+  const identity = (p: Party) => label({ ...p, name: '' });
+  const create = (group: Group, side: PartySide) => {
+    search('');
+    select(add(group, side));
+  };
+  return <div className="lc-directory">
+    <div>
+      <div className="lc-heading">
+        <strong>당사자 목록 · {parties.length}명</strong>
+        <input type="search" aria-label="당사자 검색" placeholder="구분 또는 이름 검색"
+          value={query} onChange={e => search(e.target.value)} />
+      </div>
+      <div ref={list} className="lc-list">
+        <div className="lc-columns"><span>구분 · 순번</span><span>당사자명</span><span>1심 지위</span></div>
+        {matches.map(p => <button type="button" key={p.id} aria-label={label(p) + ' 선택'} aria-pressed={party?.id === p.id}
+          onClick={() => select(p.id)}>
+          <span>{identity(p)}</span><span>{p.name || '이름 미입력'}</span><span>{first?.members[p.id]?.role || '—'}</span>
+        </button>)}
+        {!matches.length && <p className="p-2">검색 결과가 없습니다.</p>}
+      </div>
+    </div>
+    <div>
+      <div className="lc-heading">
+        <strong>당사자 정보 입력</strong>
+        <div className="flex flex-wrap gap-1">
+          <button type="button" onClick={() => create('신청인', '신청인측')}>+ 신청인 추가</button>
+          <button type="button" onClick={() => create('피신청인', '피신청인측')}>+ 피신청인 추가</button>
+          <button type="button" onClick={() => create('신청외', '신청인측')}>+ 신청인 측 신청외</button>
+          <button type="button" onClick={() => create('신청외', '피신청인측')}>+ 피신청인 측 신청외</button>
+        </div>
+      </div>
+      {party ? <>
+        <div className="lc-person" key={party.id}>
+          <Field label={identity(party) + ' 이름'} value={party.name}
+            change={name => { select(party.id); search(''); rename(party.id, name); }} />
+          {first?.members[party.id] && <label className="lc-field"><span>1심 번호</span>
+            <input aria-label={label(party) + ' 1심 번호'} inputMode="numeric"
+              value={first.members[party.id].number}
+              onChange={e => number(party.id, e.target.value.replace(/[^0-9]/g, ''))} />
+          </label>}
+          {(party.group === '신청외' || parties.filter(p => p.group === party.group).length > 1) &&
+            <button type="button" className="text-red-700" aria-label={label(party) + ' 삭제'} onClick={() => remove(party)}>삭제</button>}
+        </div>
+        <div className="lc-roles"><span>참여 심급</span>
+          {stages.map((stage, i) => {
+            const level = stageLevel(stage, i);
+            const member = stage.members[party.id];
+            return <button type="button" key={stage.id} onClick={() => visit(stage, level)}>
+              {level} · {member ? member.role || '지위 미입력' : '미참여'} ↗
+            </button>;
+          })}
+          {!stages.length && <span>아래에서 본안 심급을 선택하세요.</span>}
+        </div>
+      </> : <p className="p-2">목록에서 당사자를 선택하거나 새로 추가하세요.</p>}
+    </div>
+  </div>;
+}
 
 function Section({
   id,
@@ -621,6 +699,7 @@ export default function PartyForm() {
         return { ...s, members: { ...s.members, [id]: { ...member(number), role } } };
       })
     );
+    return id;
   }
   function partyLinks(s: Stage, id: string, removableOrder?: Rule) {
     return [
@@ -1208,7 +1287,7 @@ export default function PartyForm() {
   return (
     <div className="space-y-3.5">
       {/* 상단 고정 네비게이션 바 */}
-      <div className="sticky top-16 z-10 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white/95 px-3.5 py-2.5 shadow-xs backdrop-blur">
+      <div className="lc-toolbar sticky top-16 z-10 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white/95 px-3.5 py-2.5 shadow-xs backdrop-blur">
         <nav aria-label="소송비용 입력 흐름" className="flex flex-wrap gap-2">
           {workflowSteps.map(([id, title]) => <button key={id} type="button" onClick={() => goToStep(id)}
             aria-current={navigation.step === id ? 'step' : undefined}
@@ -1226,7 +1305,7 @@ export default function PartyForm() {
             불러오기
           </button>
           <button type="button" className={button} disabled={caseOperationPending} onClick={startNewCase}>새 자료</button>
-          <button type="button" className={button} disabled={caseOperationPending}
+          <button type="button" className="lc-primary" disabled={caseOperationPending}
             onClick={() => void saveCurrentCase()}>
             {isSaving ? '저장 중...' : recordId ? '수정 저장' : '저장'}
           </button>
@@ -1462,13 +1541,13 @@ export default function PartyForm() {
           <h2 id="cost-inputs-title" className="text-xl font-bold text-slate-900">① 사건·당사자·지출비용</h2>
           <p className="mt-1 text-sm text-slate-600">참여 당사자와 심급별 지출 내역을 입력하세요. 판결의 부담 기준은 ②에서 따로 정합니다. 작성 중에도 저장할 수 있습니다.</p>
         </div>
-      {/* 1. 사건·당사자 (좌측: 신청인 / 우측: 피신청인 분리) */}
+      {/* 1. 사건·당사자 */}
       <Section id="cost-parties" title="사건·당사자" open>
-        <div className={grid}>
+        <div className="lc-case">
           <Field label="신청 법원" value={court} change={setCourt} />
           <Field label="신청사건번호" value={caseNumber} change={setCaseNumber} />
-          <label className="block text-sm font-medium text-slate-800">
-            신청일
+          <label className="lc-field">
+            <span>신청일</span>
             <input
               className={input}
               type="date"
@@ -1478,101 +1557,14 @@ export default function PartyForm() {
           </label>
         </div>
 
-        <div className="grid gap-3 border-t border-slate-100 pt-3.5 md:grid-cols-2">
-          {/* 좌측: 신청인 (및 신청인측 신청외) */}
-          <div className="min-w-0 space-y-2.5 rounded-lg border border-blue-200 bg-blue-50/30 p-3.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-sm font-bold text-blue-950">신청인 측</span>
-              <div className="flex flex-wrap gap-1.5">
-                <button className={button} onClick={() => addParty('신청인', '신청인측')}>
-                  + 신청인 추가
-                </button>
-                <button className={button} onClick={() => addParty('신청외', '신청인측')}>
-                  + 신청외 추가
-                </button>
-              </div>
-            </div>
-            {parties
-              .filter((p) => isApplicantSideParty(p))
-              .map((p) => (
-                <div className="flex items-end gap-2" key={p.id}>
-                  <div className="min-w-0 flex-1">
-                    <Field
-                      label={label({ ...p, name: '' }) + ' 이름'}
-                      value={p.name}
-                      change={(name) =>
-                        setParties((old) => old.map((q) => (q.id === p.id ? { ...q, name } : q)))
-                      }
-                    />
-                  </div>
-                  {firstStage?.members[p.id] && (
-                    <label className="w-20 shrink-0 text-xs font-medium text-slate-700">
-                      1심 번호
-                      <input
-                        className={input}
-                        aria-label={label(p) + ' 1심 번호'}
-                        inputMode="numeric"
-                        value={firstStage.members[p.id].number}
-                        onChange={(e) => changeFirstStageNumber(p.id, e.target.value.replace(/[^\d]/g, ''))}
-                      />
-                    </label>
-                  )}
-                  {(p.group === '신청외' || parties.filter((q) => q.group === '신청인').length > 1) && (
-                    <button className={button} aria-label={label(p) + ' 삭제'} onClick={() => dropParty(p)}>
-                      삭제
-                    </button>
-                  )}
-                </div>
-              ))}
-          </div>
-
-          {/* 우측: 피신청인 (및 피신청인측 신청외) */}
-          <div className="min-w-0 space-y-2.5 rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-sm font-bold text-slate-900">피신청인 측</span>
-              <div className="flex flex-wrap gap-1.5">
-                <button className={button} onClick={() => addParty('피신청인', '피신청인측')}>
-                  + 피신청인 추가
-                </button>
-                <button className={button} onClick={() => addParty('신청외', '피신청인측')}>
-                  + 신청외 추가
-                </button>
-              </div>
-            </div>
-            {parties
-              .filter((p) => !isApplicantSideParty(p))
-              .map((p) => (
-                <div className="flex items-end gap-2" key={p.id}>
-                  <div className="min-w-0 flex-1">
-                    <Field
-                      label={label({ ...p, name: '' }) + ' 이름'}
-                      value={p.name}
-                      change={(name) =>
-                        setParties((old) => old.map((q) => (q.id === p.id ? { ...q, name } : q)))
-                      }
-                    />
-                  </div>
-                  {firstStage?.members[p.id] && (
-                    <label className="w-20 shrink-0 text-xs font-medium text-slate-700">
-                      1심 번호
-                      <input
-                        className={input}
-                        aria-label={label(p) + ' 1심 번호'}
-                        inputMode="numeric"
-                        value={firstStage.members[p.id].number}
-                        onChange={(e) => changeFirstStageNumber(p.id, e.target.value.replace(/[^\d]/g, ''))}
-                      />
-                    </label>
-                  )}
-                  {(p.group === '신청외' || parties.filter((q) => q.group === '피신청인').length > 1) && (
-                    <button className={button} aria-label={label(p) + ' 삭제'} onClick={() => dropParty(p)}>
-                      삭제
-                    </button>
-                  )}
-                </div>
-              ))}
-          </div>
-        </div>
+        <PartyDirectory key={caseRevision} parties={parties} stages={stages} label={label}
+          add={addParty} remove={dropParty} number={changeFirstStageNumber}
+          rename={(id, name) => setParties(old => old.map(p => p.id === id ? { ...p, name } : p))}
+          visit={(stage, level) => {
+            setShowAllStages(false);
+            setActiveStageLevel(level);
+            goToStep('cost-inputs', 'cost-stage-' + stage.id);
+          }} />
 
         {(parties.length > 2 || stages.length > 1) && (
           <details className="rounded-lg border border-slate-200 bg-slate-50/40 px-3.5 py-2.5">
@@ -1620,7 +1612,7 @@ export default function PartyForm() {
       </Section>
 
       {/* 2. 본안 심급 선택 및 탭 전환 바 */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200 bg-blue-50/40 px-4 py-3">
+      <div className="lc-stages flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2.5">
           <span className="text-sm font-bold text-slate-800">포함할 본안 심급:</span>
           {levels.map((lv) => {
@@ -1654,7 +1646,7 @@ export default function PartyForm() {
               return (
                 <button
                   key={s.id}
-                  type="button"
+                  type="button" aria-pressed={isSelected}
                   onClick={() => {
                     setShowAllStages(false);
                     setActiveStageLevel(lv);
@@ -1809,7 +1801,7 @@ export default function PartyForm() {
                 </p>}
               </div>
             )}
-            <div className="flex flex-wrap items-end gap-3">
+            <div className="lc-stage-fields">
               <div className="min-w-[200px] flex-1 sm:max-w-xs">
                 <Field
                   label={sLevel + ' 사건번호'}
@@ -2016,7 +2008,7 @@ export default function PartyForm() {
                 onClick={() => openStageAllocation(s)}>비용 안분 기준 설정</button>}
             </div>}
             {/* 3-1 & 3-2 통합: 좌측(신청인 측 지출비용) / 우측(피신청인 측 지출비용) */}
-            <div className="grid items-start gap-3.5 lg:grid-cols-2">
+            <div className="lc-expenses grid items-start gap-3.5 lg:grid-cols-2">
               {/* 좌측 컬럼: 신청인 측 */}
               <div className="min-w-0 space-y-3 rounded-xl border border-blue-200 bg-blue-50/20 p-3.5">
                 <div className="space-y-2.5">

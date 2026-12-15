@@ -671,6 +671,9 @@ test('저장된 기본 부담 주문만 연결된 당사자는 삭제할 수 있
     if (edited) stage.rules[0].mode = '각자 부담';
     states[12] = 14;
 
+    const row = nodes(f.render(), n => n.type === 'button' && n.props['aria-label'] === '신청인 1 선택')[0];
+    assert.equal(row.props['aria-pressed'], false);
+    row.props.onClick();
     const remove = nodes(f.render(), n => n.type === 'button' && n.props['aria-label'] === '신청인 1 삭제')[0];
     remove.props.onClick();
     assert.equal(states[3].some(p => p.id === 'a'), edited);
