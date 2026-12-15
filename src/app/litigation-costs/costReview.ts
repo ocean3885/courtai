@@ -866,6 +866,8 @@ export function opponentAllocationGroups(cost: Cost, stages: Stage[], index: num
   return groups;
 }
 type Line = {
+  claim?: SpecificClaim;
+  expenseName: string;
   costId: string;
   stageId: string;
   stage: string;
@@ -981,6 +983,8 @@ export function reviewCosts(stages: Stage[], parties: Party[]) {
                 costId: c.id,
                 stageId: s.id,
                 stage: stageLevel(s, index),
+                claim: portion.claim ?? (!s.counter ? '본소' : undefined),
+                expenseName: c.title || c.kind,
                 kind: isTotalStamp(c) ? `${stampCostLabel(c, s)} · ${portion.label}` : c.stampEntry ? stampCostLabel(c, s, portion.claim, portion.appealPart) :
                   (c.title || c.kind) + (portion.label ? ' · ' + portion.label : ''),
                 owner,

@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import { customFootnoteLimit, expenseInputId, statementTextLimit, type Cost, type Party, type Stage, type StatementNotes } from './caseInput';
 import { money, type Amount } from './costReview';
-import { hasPartialCounter, partialStatementNotice } from './calculationSupport';
+import { hasPartialCounter } from './calculationSupport';
 import { calculateLitigationCosts, type LitigationCalculation } from './litigationCalculation';
 import { reviewScopeValues } from './appealValues';
 import { isNewAppealCounter } from './appealCounter';
@@ -551,8 +551,7 @@ export function CostReview({ preview, onPreviewChange, parties, stages, applicat
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {partial && <p className="text-xs text-slate-600">{partialStatementNotice}</p>}
-          {!partial && (!!lines.length || !!application.lines.length) && (
+          {(!!lines.length || !!application.lines.length) && (
             <button
               type="button"
               onClick={() => setShowStatementModal(true)}
@@ -853,7 +852,7 @@ export function CostReview({ preview, onPreviewChange, parties, stages, applicat
       )}
 
       {/* PDF 인쇄 / 미리보기 모달 */}
-      {!partial && showStatementModal && (
+      {showStatementModal && (
         <CostStatementModal
           parties={parties}
           stages={stages}

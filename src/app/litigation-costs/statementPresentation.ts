@@ -1,3 +1,4 @@
+import { hasPartialCounter } from './calculationSupport';
 import { summarizeOrders } from './burdenOrders';
 import type { LitigationCalculation } from './litigationCalculation';
 import { relationKey } from './relationIndex';
@@ -898,6 +899,28 @@ export function subjectParticle(name: string): string {
   return '이(가)';
 }
 
+export function partialStatementIssue(stages: Stage[], calculation: LitigationCalculation) {
+  if (!hasPartialCounter(stages)) return '';
+  if (calculation.errors.length) return calculation.errors.join(' ');
+  if (calculation.application.unallocatedRelations?.size) return '일부반소 신청비용의 부담 기준을 확인하세요.';
+  if (!calculation.settlements.length || calculation.settlements.some(row => row.missing || !row.offset))
+    return '일부반소의 비용과 부담 주문을 확인하세요.';
+  return '';
+}
+
+export function partialPartySummary(stage: Stage, parties: Party[], label: (party: Party) => string) {
+  if (!stage.counter || !stage.partialCounter) return '';
+  const names = (ids: string[]) => parties.filter(p => ids.includes(p.id)).map(label).join(', ');
+  return `일부반소 · 반소원고 ${names(stage.partialCounter.counterPlaintiffIds)} · 반소피고 ${names(stage.partialCounter.counterDefendantIds)}`;
+}
+
+export function offsetSummary(row: LitigationCalculation['settlements'][number]) {
+  if (!row.offset) return '';
+  const { forward, reverse } = row.offset;
+  const [first, second] = row.negative ? [reverse, forward] : [forward, reverse];
+  return `상계 후 ${row.negative ? '② − ①' : '① − ②'} = ${won(first.n)} − ${won(second.n)} = ${won(row.payable.n)}`;
+}
+
 export function settlementSectionTitle(
   parties: Party[],
   report: ReturnType<typeof buildSettlementReport>,
@@ -945,6 +968,8 @@ export function formatStatementApplicantLabel(
   const isMainPlaintiff = plaintiffSide === '신청인측';
   const baseRole = isMainPlaintiff ? '원고' : '피고';
 
+  // Counterclaim participation can change on appeal. List it beside each stage.
+  if (hasPartialCounter(stages)) return `${baseRole} ${applicants.map(label).join(', ')}`;
   const counterStage = stages.find(s => Boolean(s.counter));
   let counterRole: '반소원고' | '반소피고' | '' = '';
   if (counterStage) {
@@ -952,12 +977,6 @@ export function formatStatementApplicantLabel(
     if (isNewAppealCounter(counterStage)) {
       const pIds = counterStage.appealCounterFiling?.plaintiffIds ?? [];
       const dIds = counterStage.appealCounterFiling?.defendantIds ?? [];
-      if (pIds.some(id => applicantIds.has(id))) counterRole = '반소원고';
-      else if (dIds.some(id => applicantIds.has(id))) counterRole = '반소피고';
-      else counterRole = isMainPlaintiff ? '반소피고' : '반소원고';
-    } else if (counterStage.partialCounter) {
-      const pIds = counterStage.partialCounter.counterPlaintiffIds;
-      const dIds = counterStage.partialCounter.counterDefendantIds;
       if (pIds.some(id => applicantIds.has(id))) counterRole = '반소원고';
       else if (dIds.some(id => applicantIds.has(id))) counterRole = '반소피고';
       else counterRole = isMainPlaintiff ? '반소피고' : '반소원고';

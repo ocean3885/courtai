@@ -414,3 +414,27 @@ test('계산서 미리보기와 HWPX는 항소심 신규 반소 사건번호와 
   assert.match(modalText, /▶ .*전부 부담/);
   assert.doesNotMatch(modalText, /피신청인 : /);
 });
+
+test('일부반소 사례의 심급별 산식·상계·수령인 묶음을 미리보기와 HWPX에 동일하게 표시', () => {
+  const props = { ...require('./fixtures/partial-counter.cjs')(), label: party => party.name, caseNumber: '', onClose() {} };
+  const html = renderToStaticMarkup(React.createElement(CostStatementModal, props));
+  const archive = assertValidHwpxArchive(buildCostStatementHwpx(props));
+  const section = archive['Contents/section0.xml'];
+  assertValidHwpxTables(section);
+  for (const raw of [html, section]) {
+    const text = raw.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ');
+    assert.match(text, /원고 가, 나, 다, 라/);
+    assert.doesNotMatch(text, /원고\(반소피고\)들/);
+    assert.equal(text.match(/일부반소 · 반소원고 A · 반소피고 가, 나/g)?.length, 2);
+    assert.match(text, /10원 미만을 버린 뒤 상계/);
+    assert.match(text, /1심 본소 변호사보수 11,759,640 × 311,706,817\/335,964,067/);
+    assert.match(text, /항소심 반소 변호사보수 11,759,640 × 24,257,250\/335,964,067/);
+    assert.match(text, /신청비용 인지대 900 × 1\/4 × 7\/10 × 1\/2/);
+    assert.equal(text.match(/상계 후 ① − ②/g)?.length, 6);
+    for (const expected of [
+      '3,399,630원 − 722,600원 = 2,677,030원', '6,004,040원 − 1,239,220원 = 4,764,820원',
+      '2,805,280원 − 562,800원 = 2,242,480원', '5,409,690원 − 1,079,420원 = 4,330,270원',
+    ]) assert.ok(text.includes(expected), expected);
+    assert.equal(text.match(/다, 라에게 각 상환하여야 할 소송비용액 금 307,700원/g)?.length, 2);
+  }
+});

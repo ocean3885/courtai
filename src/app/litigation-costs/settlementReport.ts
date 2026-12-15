@@ -108,24 +108,58 @@ export function settlementFormula(row: Calculation['settlements'][number], calcu
   return formatFormula(settlementFormulaParts(row, calculation, index));
 }
 
+// Retain the actual factors of each expense. Recombining complementary
+// weights here would erase the difference between main and counter claims.
+type Direction = { title: string; terms: string[] };
+
+function offsetDetails(row: Calculation['settlements'][number], index: ReturnType<typeof reportIndex>) {
+  if (!row.offset || row.missing) return;
+  const forward = relationKey(row.a.id, row.b.id);
+  const reverse = relationKey(row.b.id, row.a.id);
+  function terms(key: string, withApplication: boolean) {
+    const items: { label: string; line: FormulaLine }[] = (index.main.get(key) ?? []).map(line => ({
+      label: [line.stage, line.claim, line.expenseName].filter(Boolean).join(' '), line,
+    }));
+    if (withApplication) {
+      for (const line of index.application.get(key) ?? [])
+        items.push({ label: `신청비용 ${line.kind}`, line });
+    }
+    return items.filter(({ line }) => line.amount.n !== 0n).map(({ label, line }) =>
+      `${label}  ${expression([line])}`);
+  }
+  return [
+    { title: `① 신청인이 상환받을 금액  ${number(row.offset.forward.n)}원`, terms: terms(forward, true) },
+    { title: `② 피신청인이 상환받을 금액  ${number(row.offset.reverse.n)}원`, terms: terms(reverse, false) },
+  ];
+}
+
 export function buildSettlementReport(calculation: Calculation) {
-  const groups: { rows: Calculation['settlements']; formula: string; formulaParts?: FormulaParts }[] = [];
+  const groups: { rows: Calculation['settlements']; formula: string; formulaParts?: FormulaParts; directions?: Direction[] }[] = [];
   const keys = new Map<string, number>();
   const relations = reportIndex(calculation);
   for (const row of calculation.settlements) {
     const formulaParts = row.missing ? undefined : settlementFormulaParts(row, calculation, relations);
     const formula = formulaParts ? formatFormula(formulaParts) : '';
+    const directions = offsetDetails(row, relations);
     const key = row.missing || row.applicationUnallocated || row.payable.n === BigInt(0)
       ? JSON.stringify([row.a.id, row.b.id])
-      : JSON.stringify([row.payer.id, row.negative, String(row.payable.n), formula,
+      : JSON.stringify([row.payer.id, row.negative, String(row.payable.n), formula, directions,
         [row.forward, row.reverse, row.applicationAmount].map(value => [String(value.n), String(value.d)])]);
     const index = keys.get(key);
     if (index === undefined) {
       keys.set(key, groups.length);
-      groups.push({ rows: [row], formula, formulaParts });
+      groups.push({ rows: [row], formula, formulaParts, directions });
     } else {
       groups[index].rows.push(row);
     }
+  }
+  if (groups.some(group => group.directions)) {
+    const order = new Map<string, number>();
+    for (const { rows } of groups) {
+      const payer = rows[0].payer.id;
+      if (!order.has(payer)) order.set(payer, order.size);
+    }
+    groups.sort((a, b) => order.get(a.rows[0].payer.id)! - order.get(b.rows[0].payer.id)!);
   }
   return groups;
 }

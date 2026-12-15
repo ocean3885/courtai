@@ -10,7 +10,7 @@ import {
 import { reviewScopeValues } from './appealValues';
 import { isNewAppealCounter } from './appealCounter';
 import { money } from './costReview';
-import { hasPartialCounter, partialStatementNotice } from './calculationSupport';
+import { hasPartialCounter } from './calculationSupport';
 import { calculateLitigationCosts, type LitigationCalculation } from './litigationCalculation';
 import { unallocatedApplicationNotice } from './applicationCosts';
 import { buildSettlementReport, type FormulaParts } from './settlementReport';
@@ -22,6 +22,7 @@ import {
   formatStatementApplicantLabel,
   formatStatementCaseNumbers,
   groupValueSummaryColumns,
+  offsetSummary, partialPartySummary, partialStatementIssue,
   settlementSectionTitle,
   subjectParticle,
   type ValueSummaryTable,
@@ -185,8 +186,10 @@ export function CostStatementModal({
   const [isEditingCaseNumber, setIsEditingCaseNumber] = useState(false);
 
   const calculation = suppliedCalculation ?? calculateLitigationCosts(parties, stages, applicationCosts);
-  if (!calculation.supported || hasPartialCounter(stages)) return <div role="dialog" aria-label="계산 지원 범위 확인" className="fixed inset-0 z-50 bg-white p-6">
-    <p role="alert">{calculation.errors.join(' ') || partialStatementNotice}</p>
+  const issue = partialStatementIssue(stages, calculation);
+  const partial = hasPartialCounter(stages);
+  if (!calculation.supported || issue) return <div role="dialog" aria-label="계산 지원 범위 확인" className="fixed inset-0 z-50 bg-white p-6">
+    <p role="alert">{issue || calculation.errors.join(' ')}</p>
     <button type="button" onClick={onClose}>닫기</button>
   </div>;
 
@@ -288,6 +291,27 @@ export function CostStatementModal({
           .no-print {
             display: none !important;
           }
+          #cost-statement-printable:has(.offset-section) [aria-label="인정 비용 총액"] :is(td, th) {
+            padding-block: 4px;
+          }
+          #cost-statement-printable .partial-values {
+            break-inside: avoid;
+          }
+          #cost-statement-printable .partial-values :is(td, th) {
+            padding-block: 2px;
+          }
+          #cost-statement-printable .offset-section {
+            padding: 0;
+            border: 0;
+          }
+          #cost-statement-printable .offset-section :is(h2, p:not(.offset-group p)) {
+            break-after: avoid;
+          }
+          #cost-statement-printable .offset-group p {
+            line-height: 1.4;
+          }
+          #cost-statement-printable .offset-group,
+          #cost-statement-printable .offset-group p,
           #cost-statement-printable tr {
             break-inside: avoid;
           }
@@ -419,6 +443,7 @@ export function CostStatementModal({
                         {' '}[반소 원고 불복분 {formatAppealWon(scope.counter.plaintiff.amount, !!scope.counter.plaintiff.partyIds.length)}
                         {' '}+ 반소 피고 불복분 {formatAppealWon(scope.counter.defendant.amount, !!scope.counter.defendant.partyIds.length)}]
                       </span>}
+                      {s.partialCounter && <div className="text-xs">{partialPartySummary(s, parties, label)}</div>}
                       {isNewAppealCounter(s) && <span className="text-xs text-slate-600">
                         {' '}[신규 반소 소가 {counterSoga === null ? '미입력' : `${formatWon(counterSoga)}원`}
                         {s.appealCounterFiling?.number ? ` · ${s.appealCounterFiling.number}` : ''}]
@@ -454,8 +479,8 @@ export function CostStatementModal({
                 <table className="w-full min-w-[480px] border-collapse border border-black text-xs" aria-label="인정 비용 총액">
                   <thead>
                     <tr className="bg-slate-50">
-                      <th rowSpan={twoColumns ? 2 : 1} className={cell}>심급</th>
-                      <th rowSpan={twoColumns ? 2 : 1} className={cell}>비목</th>
+                      <th rowSpan={twoColumns ? 2 : 1} className={cell + (partial ? ' min-w-16' : '')}>심급</th>
+                      <th rowSpan={twoColumns ? 2 : 1} className={cell + (partial ? ' min-w-28' : '')}>비목</th>
                       {twoColumns ? (
                         <th colSpan={2} className={cell}>비용액</th>
                       ) : (
@@ -506,14 +531,17 @@ export function CostStatementModal({
                   </tbody>
                 </table>
               </div>
-              {valueTable && <PrintableValueTable table={valueTable} />}
+              {valueTable && (partial
+                ? <div className="partial-values"><PrintableValueTable table={valueTable} /></div>
+                : <PrintableValueTable table={valueTable} />)}
             </div>
 
-            <div className="mb-8 space-y-4 border border-black bg-slate-50/40 p-4">
+            <div className={`mb-8 space-y-4 border border-black bg-slate-50/40 p-4 ${partial ? 'offset-section' : ''}`}>
               <h2 className="text-base font-bold text-black">{settlementSectionTitle(parties, report, applicationUnallocated)}</h2>
+              {partial && <p className="text-xs">{calculation.roundingDescription}</p>}
               {applicationUnallocated && <p className="text-xs">{unallocatedApplicationNotice}</p>}
               {!settlements.length && <p className="text-sm">비용과 부담 주문의 입력을 확인하세요.</p>}
-              {report.map(({ rows, formula, formulaParts }, index) => {
+              {report.map(({ rows, formula, formulaParts, directions }, index) => {
                 const row = rows[0];
                 const marker = index < 14 ? '가나다라마바사아자차카타파하'[index] : String(index + 1);
                 const recipients = rows.map(item => label(item.receiver)).join(', ');
@@ -531,12 +559,18 @@ export function CostStatementModal({
                   : singlePair
                     ? `${payerName}${subjectParticle(payerName)} ${recipients}에게 상환하여야 할 소송비용액 금 ${money(row.payable)}`
                     : `${prefix}${payerName}${subjectParticle(payerName)} ${recipients}에게 ${rows.length > 1 ? '각 ' : ''}상환하여야 할 소송비용액 금 ${money(row.payable)}`;
-                return <div key={row.a.id + ':' + row.b.id} className="space-y-1">
+                return <div key={row.a.id + ':' + row.b.id} className={directions ? 'offset-group space-y-1' : 'space-y-1'}>
                   <p className="text-sm font-bold text-black">
                     {statementText}
                     {row.applicationUnallocated && <span className="font-normal"> (미배분 신청비용 제외)</span>}
                   </p>
-                  {formula && <PrintableSettlementFormula formula={formula} parts={formulaParts} />}
+                  {directions ? <div className="space-y-1 break-words pl-4 text-xs leading-relaxed tabular-nums" aria-label="상환액 산식">
+                    {directions.map(({ title, terms }) => <div key={title}>
+                      <p className="font-bold">{title}</p>
+                      {terms.map((term, i) => <p key={i} className="pl-3">{term}</p>)}
+                    </div>)}
+                    <p className="border-t border-slate-300 pt-1 font-semibold">{offsetSummary(row)}</p>
+                  </div> : formula && <PrintableSettlementFormula formula={formula} parts={formulaParts} />}
                 </div>;
               })}
             </div>

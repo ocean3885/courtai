@@ -246,16 +246,43 @@ test('일부반소 주문 누락·범위 오류·구형 공통 인지대는 상�
   }
 });
 
-test('일부반소 상환액과 절사 기준을 화면에 표시하고 계산서 출력은 차단', () => {
+test('일부반소 상환액과 절사 기준을 화면에 표시하고 입력 오류가 있으면 출력 차단', () => {
   const { renderToStaticMarkup } = require('react-dom/server');
   const { createElement } = require('react');
   const props = { ...example(), label: p => p.name, onClose() {} };
   const html = renderToStaticMarkup(createElement(get('CostReview').CostReview, props));
   assert.match(html, /4,764,820원/);
   assert.match(html, /10원 미만을 버린 뒤 상계/);
-  assert.doesNotMatch(html, /최종 지급액에서만|📄 소송비용계산서 미리보기/);
+  assert.doesNotMatch(html, /최종 지급액에서만/);
+  assert.match(html, /📄 소송비용계산서 미리보기/);
+  props.stages[1].partialCounter.counterPlaintiffIds = [];
   const blocked = renderToStaticMarkup(createElement(get('CostStatementModal').CostStatementModal, props));
   assert.match(blocked, /일부반소/);
   assert.doesNotMatch(blocked, /cost-statement-printable/);
   assert.throws(() => get('costStatementHwpx').buildCostStatementHwpx(props), /일부반소/);
+});
+
+test('지급액과 방향별 합계가 같아도 비용별 산식이 다르면 수령인을 묶지 않는다', () => {
+  const result = calculate(example());
+  const { buildSettlementReport } = get('settlementReport');
+  assert.equal(buildSettlementReport(result).length, 6);
+  const line = result.main.lines.find(l => l.owner === 'd' && l.debtor === 'A' && l.expenseName === '송달료');
+  // Split 1/4 into two 1/2 factors without changing the amount.
+  const first = line.steps[0];
+  assert.deepEqual(first.factor, fraction(1n, 4n));
+  line.steps.splice(0, 1, { ...first, label: '본소·반소 배분', factor: fraction(1n, 2n) },
+    { ...first, factor: fraction(1n, 2n) });
+  assert.equal(buildSettlementReport(result).length, 7);
+});
+
+test('신청인이 지급할 때 계산서에서 큰 금액인 ②를 먼저 표시한다', () => {
+  const data = example();
+  data.stages[1].rules[0].mode = '1측 전부 부담';
+  const result = calculate(data);
+  assert.deepEqual(result.errors, []);
+  const row = result.settlements.find(r => r.a.id === 'a' && r.b.id === 'A');
+  assert.equal(row.payer.id, 'a');
+  const summary = get('statementPresentation').offsetSummary(row);
+  assert.ok(summary.startsWith('상계 후 ② − ①'));
+  assert.ok(summary.endsWith('= ' + row.payable.n.toLocaleString('ko-KR') + '원'));
 });

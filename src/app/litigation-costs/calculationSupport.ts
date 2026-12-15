@@ -2,8 +2,6 @@ import { stageLevel, type Party, type Stage } from './caseInput';
 import { counterParticipants } from './appealCounter';
 import { isExpansionStampOrder } from './claimExpansions';
 
-export const partialStatementNotice = '일부반소는 화면에서 상환액을 확인할 수 있습니다. 계산서 미리보기·PDF 인쇄·HWPX 저장은 아직 지원하지 않습니다.';
-
 export function hasPartialCounter(stages: Stage[]) {
   return stages.some(stage => stage.counter && stage.partialCounter);
 }

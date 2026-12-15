@@ -14,7 +14,7 @@ import { reviewScopeValues } from './appealValues';
 import { unallocatedApplicationNotice } from './applicationCosts';
 import { type Cost, type Party, type Stage, type StatementNotes } from './caseInput';
 import { money } from './costReview';
-import { hasPartialCounter, partialStatementNotice } from './calculationSupport';
+import { hasPartialCounter } from './calculationSupport';
 import { calculateLitigationCosts, type LitigationCalculation } from './litigationCalculation';
 import { buildSettlementReport, type FormulaParts } from './settlementReport';
 import { buildStatementNotes, type StatementText } from './statementNotes';
@@ -24,6 +24,7 @@ import {
   formatStatementApplicantLabel,
   formatStatementCaseNumbers,
   groupValueSummaryColumns,
+  offsetSummary, partialPartySummary, partialStatementIssue,
   settlementSectionTitle,
   subjectParticle,
   type ValueSummaryTable,
@@ -311,7 +312,8 @@ export function buildCostStatementHwpx({
   statementNotes,
 }: CostStatementHwpxInput): Uint8Array {
   const calculation = suppliedCalculation ?? calculateLitigationCosts(parties, stages, applicationCosts);
-  if (hasPartialCounter(stages)) throw Error(partialStatementNotice);
+  const issue = partialStatementIssue(stages, calculation);
+  if (issue) throw Error(issue);
   if (!calculation.supported) {
     throw Error(calculation.errors.join(' ') || '지원되지 않는 계산 범위입니다.');
   }
@@ -383,6 +385,7 @@ export function buildCostStatementHwpx({
         `[반소 원고 불복분 ${formatAppealWon(scope.counter.plaintiff.amount, !!scope.counter.plaintiff.partyIds.length)} + 반소 피고 불복분 ${formatAppealWon(scope.counter.defendant.amount, !!scope.counter.defendant.partyIds.length)}]`,
       );
     }
+    if (s.partialCounter) extraParts.push(`[${partialPartySummary(s, parties, label)}]`);
     if (isNewAppealCounter(s)) {
       extraParts.push(
         `[신규 반소 소가 ${counterSoga === null ? '미입력' : `${formatWon(counterSoga)}원`}${
@@ -598,6 +601,11 @@ export function buildCostStatementHwpx({
     },
   });
 
+  if (hasPartialCounter(stages)) {
+    blocks.push({ type: 'paragraph', paragraph: {
+      text: calculation.roundingDescription, paraPr: PARA_PR.LEFT, charPr: CHAR_PR.META,
+    } });
+  }
   if (applicationUnallocated) {
     blocks.push({
       type: 'paragraph',
@@ -611,7 +619,7 @@ export function buildCostStatementHwpx({
       paragraph: { text: '비용과 부담 주문의 입력을 확인하세요.', paraPr: PARA_PR.LEFT, charPr: CHAR_PR.META },
     });
   } else {
-    report.forEach(({ rows, formula, formulaParts }, index) => {
+    report.forEach(({ rows, formula, formulaParts, directions }, index) => {
       const row = rows[0];
       const marker = index < 14 ? '가나다라마바사아자차카타파하'[index] : String(index + 1);
       const recipients = rows.map(item => label(item.receiver)).join(', ');
@@ -646,7 +654,16 @@ export function buildCostStatementHwpx({
         },
       });
 
-      if (formula) {
+      if (directions) {
+        for (const { title, terms } of directions) {
+          blocks.push({ type: 'paragraph', paragraph: { text: title, paraPr: PARA_PR.INDENT_2, charPr: CHAR_PR.META_BOLD } });
+          for (const text of terms)
+            blocks.push({ type: 'paragraph', paragraph: { text, paraPr: PARA_PR.INDENT_2, charPr: CHAR_PR.META } });
+        }
+        blocks.push({ type: 'paragraph', paragraph: {
+          text: offsetSummary(row), paraPr: PARA_PR.INDENT_2, charPr: CHAR_PR.META_BOLD,
+        } });
+      } else if (formula) {
         blocks.push(...buildFormulaParagraphs(formula, formulaParts));
       }
     });
