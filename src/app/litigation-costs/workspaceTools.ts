@@ -68,7 +68,9 @@ export function workspaceSummary(parties: Party[], stages: Stage[], application:
   }
   const ready = calculation.supported && !issues.length && calculation.settlements.length > 0 &&
     !calculation.settlements.some(row => row.missing) && !!(main.lines.length || calculation.application.lines.length);
-  return { totals, issues, ready, partial: incomplete.size > 0 };
+  const payableTotal = ready && !calculation.settlements.some(row => row.applicationUnallocated)
+    ? calculation.settlements.reduce((sum, row) => sum + row.payable.n, 0n) : null;
+  return { totals, issues, ready, payableTotal, partial: incomplete.size > 0 };
 }
 
 export function readBackup(raw: string) {

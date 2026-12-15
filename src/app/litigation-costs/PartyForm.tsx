@@ -53,7 +53,8 @@ import { appealRole, appealValueIssues, inferAppellantSelection, reviewScopeKeys
 import { isTotalStamp } from './stampCosts';
 import { stageClaimStructure } from './relationValues';
 import { appealCounterFilingCandidates, appealCounterFilingIds, availableFeeParties, hasCounterAppeal, isNewAppealCounter } from './appealCounter';
-import { partialCounterCase } from './partialCounterExample';
+import { ExamplePicker } from './ExamplePicker';
+import type { CaseExample } from './examples';
 import { useCaseDraft } from './useCaseDraft';
 import { patchCaseStage, changeAppealValues, createStageCost } from './caseCommands';
 import { listSavedCases, loadLitigationCase, saveLitigationCase, deleteLitigationCase, type SavedLitigationCase } from './caseRepository';
@@ -371,8 +372,8 @@ function hasStageData(s: Stage): boolean {
   );
 }
 
-export default function PartyForm({ account = 'guest', example = false }: { account?: string; example?: boolean } = {}) {
-  const sample = useMemo(() => example ? partialCounterCase() : null, [example]);
+export default function PartyForm({ account = 'guest', example }: { account?: string; example?: CaseExample } = {}) {
+  const sample = useMemo(() => example?.create(), [example]);
   const { court, setCourt, caseNumber, setCaseNumber, applicationDate, setApplicationDate,
     parties, setParties, stages, setStages, activeStageLevel, setActiveStageLevel,
     showAllStages, setShowAllStages, applicationCosts, setApplicationCosts } = useCaseDraft(sample?.parties ?? initialParties,
@@ -1444,19 +1445,18 @@ export default function PartyForm({ account = 'guest', example = false }: { acco
                 <span className="lc-count" aria-hidden="true" data-count={orderWarnings} />}</button>)}
         </nav>
         <div className="flex flex-wrap items-center gap-2">
+          <ExamplePicker practice={Boolean(example)} />
           {example ? <>
             <strong className="text-sm text-teal-900">연습용 · 저장 안 됨</strong>
             <button type="button" className={button} onClick={() => {
-              if (dirty && !window.confirm('예제에서 수정한 내용을 지우고 처음 값으로 돌아갈까요?')) return;
-              const data = partialCounterCase();
+              if (dirty && !window.confirm('예시에서 수정한 내용을 지우고 처음 값으로 돌아갈까요?')) return;
+              const data = example.create();
               applyCase(data, null);
               setBaseline(JSON.stringify({ court: '', caseNumber: '', applicationDate: '', parties: data.parties,
                 stages: data.stages, applicationCosts: data.applicationCosts }));
-              setNotice('예제를 처음 값으로 되돌렸습니다.', true);
-            }}>예제 초기화</button>
+              setNotice('예시를 처음 값으로 되돌렸습니다.', true);
+            }}>예시 초기화</button>
           </> : <>
-            <a className="lc-example-link" href="/litigation-costs?example=partial-counter" target="_blank" rel="noopener noreferrer"
-              aria-label="일부반소 예제 열기 (새 탭)">일부반소 예제 ↗</a>
             <button
               type="button"
               className={button}
@@ -1523,17 +1523,28 @@ export default function PartyForm({ account = 'guest', example = false }: { acco
           })}
         </nav>}
       </div>
-      <details className="lc-guide" open={example}>
+      {example ? <details className="lc-guide" open>
+        <summary>예시 {example.no} · {example.title} · 사건 해설</summary>
+        <ol>
+          <li><strong>부담주문 예문</strong>{example.order}</li>
+          <li><strong>입력 핵심</strong>{example.tip}</li>
+          <li><strong>상환액 합계</strong>예시 원본 {example.original.toLocaleString('ko-KR')}원
+            {' · '}현재 {summary.payableTotal === null ? '입력 확인 필요' : won(summary.payableTotal)}
+            {summary.payableTotal !== null && summary.payableTotal !== BigInt(example.original) &&
+              ` (원본 대비 ${summary.payableTotal > BigInt(example.original) ? '+' : ''}${won(summary.payableTotal - BigInt(example.original))})`}
+          </li>
+        </ol>
+        <p>연습용 자료는 계정과 임시 자료에 저장되지 않습니다. 원래 사건으로 돌아가려면 이 탭을 닫으세요.</p>
+        <button type="button" className={button} onClick={() => goToStep('cost-results')}>계산 결과 보기</button>
+      </details> : <details className="lc-guide">
         <summary>복잡사건 입력 안내 · 본소와 일부반소</summary>
-        {example && <p>이 탭에서 자유롭게 수정하고 계산해 보세요. 계정과 임시 자료에 저장되지 않습니다. 원래 사건으로 돌아가려면 이 탭을 닫으세요.</p>}
         <ol>
           <li><strong>① 사건·비용 입력</strong> 1심 원고를 지정한 뒤, 반소가 제기된 심급에서 반소와 일부반소를 선택합니다. 반소에 참여하는 당사자만 체크하세요. 항소심에서는 기존 반소에 대한 불복과 신규 반소를 구분하세요.</li>
           <li><strong>청구와 비용</strong> 공동 지급을 구하는 청구는 상대방을 한 행에 묶어 소가를 한 번만 입력합니다. 본소나 반소에만 든 비용은 발생 범위를 지정하고 공통비용은 배분 기준을 확인하세요.</li>
           <li><strong>② 부담주문 입력</strong> 판결에 따라 심급과 청구 범위, 당사자, 부담률을 지정합니다. 신청비용에 적용할 주문이 여러 개이면 주문을 지정하거나 부담률을 직접 입력하세요.</li>
           <li><strong>③ 계산 결과</strong> 당사자별 산식과 지급 방향을 확인합니다. 일부반소 사건은 신청비용을 포함한 양쪽 합계에서 각각 10원 미만을 버린 뒤 상계합니다.</li>
         </ol>
-        {example && <p>예제 원본 · 가·나·다·라가 A·B에게 본소를 제기하고 A만 가·나에게 반소를 제기했습니다. 항소심 소송총비용 주문을 적용하면 상환액 8건의 합계는 15,245,400원입니다.</p>}
-      </details>
+      </details>}
       {storage === 'failed' && <p role="status" className="lc-recovery">
         이 탭의 임시 자료를 읽거나 저장하지 못했습니다. 화면을 닫기 전에 계정에 저장하세요.
       </p>}

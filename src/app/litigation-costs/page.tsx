@@ -6,6 +6,7 @@ import { useAuth } from '@/components/auth/AuthProvider';
 import { MainLayout } from '@/components/layout';
 
 import './workspace.css';
+import { examples } from './examples';
 import PartyForm from './PartyForm';
 
 export default function LitigationCostsPage() {
@@ -13,20 +14,24 @@ export default function LitigationCostsPage() {
 }
 
 function Workspace() {
-  const example = useSearchParams().get('example') === 'partial-counter';
+  const id = useSearchParams().get('example');
+  const example = examples.find(item => item.id === id);
   const { user } = useAuth();
   const account = user ? String(user.id) : 'guest';
+  if (id !== null && !example) return <MainLayout wide>
+    <div className="p-5">등록되지 않은 예시입니다. <a className="underline" href="/litigation-costs">소송비용액확정으로 이동</a></div>
+  </MainLayout>;
   return (
     <MainLayout wide>
       <div className="lc-workspace">
         <div className="lc-title">
-          <h1 className="text-lg font-bold text-slate-900">소송비용액확정{example && ' · 일부반소 예제'}</h1>
+          <h1 className="text-lg font-bold text-slate-900">소송비용액확정{example && ` · 예시 ${example.no} ${example.title}`}</h1>
           <p className="text-sm text-slate-600">
             Enter 다음 입력 · Shift + Enter 이전 입력{!example && ' · Ctrl + S 계정 저장'}
           </p>
         </div>
         <div data-case-form>
-          <PartyForm key={example ? `example-${account}` : account} account={account} example={example} />
+          <PartyForm key={example ? `example-${example.id}-${account}` : account} account={account} example={example} />
         </div>
       </div>
     </MainLayout>

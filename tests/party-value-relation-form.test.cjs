@@ -1304,11 +1304,12 @@ test('지출비용과 소송비용액확정신청 추가 시 새 입력 항목�
 
 test('일부반소 예제는 새 탭으로 열고 연습 중 계정 저장·불러오기 없이 초기화한다', () => {
   const main = setup();
+  clickText(main.render(), '예시');
   const link = nodes(main.render(), n => n.type === 'a' && n.props.target === '_blank' &&
     n.props.href === '/litigation-costs?example=partial-counter')[0];
   assert.match(link.props.rel, /noopener/);
   states = {};
-  const render = () => { cursor = 0; return expand(loaded.exports.default({ example: true })); };
+  const render = () => { cursor = 0; return expand(loaded.exports.default({ example: load('src/app/litigation-costs/examples.ts').examples.find(row => row.id === 'partial-counter') })); };
   const demo = render();
   assert.match(text(demo), /15,245,400원/);
   assert.match(text(demo), /연습용 · 저장 안 됨/);
@@ -1316,7 +1317,7 @@ test('일부반소 예제는 새 탭으로 열고 연습 중 계정 저장·불�
     ['저장','수정 저장','불러오기','새 자료'].includes(text(n))).length, 0);
   assert.equal(states[3].length, 6);
   const initial = states[4];
-  clickText(demo, '예제 초기화');
+  clickText(demo, '예시 초기화');
   assert.notEqual(states[4], initial);
   assert.deepEqual(states[4], initial);
   clickText(render(), '③ 계산 결과');
