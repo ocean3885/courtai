@@ -5,7 +5,7 @@ import { calculationSupportIssues } from './calculationSupport';
 import { isExpansionStampOrder } from './claimExpansions';
 import { isReviewBurdenMode } from './appealValues';
 import { relationKey } from './relationIndex';
-import { appealCounterFilingIds, isNewAppealCounter } from './appealCounter';
+import { counterPartyIds, isNewAppealCounter } from './appealCounter';
 import { preserveUncoveredOrders } from './orderInheritance';
 
 export const unallocatedApplicationNotice = '소송비용확정신청비용은 지출 내역에 표시됩니다. 항소·상고로 인한 부분을 각자 부담하는 주문에서 단일 부담률을 산정할 수 없는 신청비용은 상환액에 반영하지 않았습니다.';
@@ -60,10 +60,8 @@ export function commonApplicationBasis(costs: Cost[]): ApplicationBasisPatch | u
 }
 
 function matchesApplicationOrder(stage: Stage, rule: Rule, owner: string, debtor: string) {
-  if (rule.claim === '반소' && isNewAppealCounter(stage)) {
-    const participants = appealCounterFilingIds(stage.appealCounterFiling);
-    if (!participants.includes(owner) || !participants.includes(debtor)) return false;
-  }
+  const participants = rule.claim === '반소' && counterPartyIds(stage);
+  if (participants && (!participants.includes(owner) || !participants.includes(debtor))) return false;
   return !isExpansionStampOrder(stage, rule) && (
     (rule.left.includes(owner) && rule.right.includes(debtor)) ||
     (rule.right.includes(owner) && rule.left.includes(debtor)));
@@ -180,7 +178,7 @@ function resolveApplicationOrderBasis(stages: Stage[], parties: Party[], owner: 
 
 export function reviewAutomaticApplicationCosts(costs: Cost[], parties: Party[], inputStages: Stage[]): ApplicationReview {
   const stages = preserveUncoveredOrders(inputStages);
-  const unsupported = calculationSupportIssues(stages);
+  const unsupported = calculationSupportIssues(stages, parties);
   if (unsupported.length) return { lines: [], errors: unsupported, ownerTotals: new Map(), expenses: [] };
   const automaticCosts: Cost[] = [], linkedCosts: Cost[] = [], manualCosts: Cost[] = [];
   for (const cost of costs) {

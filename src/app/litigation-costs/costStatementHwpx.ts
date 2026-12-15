@@ -14,6 +14,7 @@ import { reviewScopeValues } from './appealValues';
 import { unallocatedApplicationNotice } from './applicationCosts';
 import { type Cost, type Party, type Stage, type StatementNotes } from './caseInput';
 import { money } from './costReview';
+import { hasPartialCounter, partialStatementNotice } from './calculationSupport';
 import { calculateLitigationCosts, type LitigationCalculation } from './litigationCalculation';
 import { buildSettlementReport, type FormulaParts } from './settlementReport';
 import { buildStatementNotes, type StatementText } from './statementNotes';
@@ -310,6 +311,7 @@ export function buildCostStatementHwpx({
   statementNotes,
 }: CostStatementHwpxInput): Uint8Array {
   const calculation = suppliedCalculation ?? calculateLitigationCosts(parties, stages, applicationCosts);
+  if (hasPartialCounter(stages)) throw Error(partialStatementNotice);
   if (!calculation.supported) {
     throw Error(calculation.errors.join(' ') || '지원되지 않는 계산 범위입니다.');
   }

@@ -27,11 +27,12 @@ test('사례 저장·복원 후 심급별 본소 8관계, 일부반소 2관계�
   }
   const summary = get('workspaceTools').workspaceSummary(parties, stages, applicationCosts);
   assert.deepEqual(summary.totals, { applicant: 26400329n, opponent: 12667663n });
-  assert.equal(summary.ready, false);
+  assert.equal(summary.ready, true);
   const result = get('litigationCalculation').calculateLitigationCosts(parties, stages, applicationCosts);
-  assert.equal(result.supported, false);
-  assert.deepEqual(result.settlements, []);
-  assert.match(result.errors.join(' '), /일부반소.*PDF/);
+  assert.equal(result.supported, true);
+  assert.deepEqual(result.errors, []);
+  assert.equal(result.settlements.length, 8);
+  assert.equal(result.applicationTotal, 27293n);
 });
 
 test('공통비용 중 반소 부분과 인지대·부담 주문은 가·나와 A 사이에만 연결', () => {
@@ -184,4 +185,77 @@ test('반소 불복 당사자가 달라지거나 공통·개별 청구가 혼재
   assert.throws(() => partialCostAllocation(stages[1].costs[0], stages, 1, parties), /반소 원고/);
   stages[0].counterClaimRelations.push({ id: 'extra', plaintiffId: 'A', defendantIds: ['a'], amount: '1000' });
   assert.throws(() => partialCostAllocation(stages[0].costs[0], stages, 0, parties), /균분 또는 직접 비율/);
+});
+
+const calculate = ({ parties, stages, applicationCosts }) =>
+  get('litigationCalculation').calculateLitigationCosts(parties, stages, applicationCosts);
+
+test('사례 9~13쪽 신청비용 포함 양방향 10원 미만 절사 후 8개 관계별 상환액', () => {
+  const result = calculate(example());
+  const expected = {
+    Aa: [3399630n, 722600n, 2677030n], Ab: [6004040n, 1239220n, 4764820n],
+    Ac: [307700n, 0n, 307700n], Ad: [307700n, 0n, 307700n],
+    Ba: [2805280n, 562800n, 2242480n], Bb: [5409690n, 1079420n, 4330270n],
+    Bc: [307700n, 0n, 307700n], Bd: [307700n, 0n, 307700n],
+  };
+  for (const row of result.settlements) {
+    const key = row.payer.id + row.receiver.id;
+    assert.equal(row.missing, '');
+    assert.deepEqual([row.offset.forward.n, row.offset.reverse.n, row.payable.n], expected[key]);
+    assert.deepEqual(row.applicationAmount, ['a','b'].includes(row.a.id)
+      ? fraction(27293n * 7n, 80n) : fraction(27293n, 8n));
+    delete expected[key];
+  }
+  assert.deepEqual(expected, {});
+  assert.equal(result.settlements.reduce((sum, row) => sum + row.payable.n, 0n), 15245400n);
+  assert.equal(get('settlementReport').settlementFormula(result.settlements.find(r =>
+    r.a.id === 'b' && r.b.id === 'A'), result), '6,004,040 − 1,239,220');
+});
+
+test('상계 전 절사로 0원 또는 신청인 지급이 되고 일반 사건은 최종 1원 미만만 절사', () => {
+  const { parties, stages } = example();
+  const { settleCosts } = get('settlements');
+  const amounts = (forward, reverse, app, inputStages) => {
+    const line = (owner, debtor, n) => ({ owner, debtor, amount: fraction(n, 10n) });
+    const main = { errors: [], ownerTotals: new Map([['a', nothing], ['A', nothing]]),
+      lines: [line('a','A',forward), line('A','a',reverse)] };
+    const application = { errors: [], lines: [line('a','A',app)] };
+    return settleCosts(parties, main, application, inputStages)[0];
+  };
+  assert.equal(amounts(109n, 199n, 90n, stages).payable.n, 0n);
+  assert.equal(amounts(109n, 199n, 91n, stages).payable.n, 10n);
+  const reversed = amounts(109n, 201n, 90n, stages);
+  assert.equal(reversed.payer.id, 'a');
+  assert.equal(reversed.receiver.id, 'A');
+  assert.equal(reversed.payable.n, 10n);
+  assert.equal(amounts(109n, 201n, 90n, []).payable.n, 0n);
+});
+
+test('일부반소 주문 누락·범위 오류·구형 공통 인지대는 상환액 확정을 차단', () => {
+  for (const change of [
+    stages => stages[1].rules.splice(1, 1),
+    stages => stages[1].partialCounter.counterPlaintiffIds.push('a'),
+    stages => { delete stages[1].costs[3].stampEntry; },
+    stages => { stages[1].rules[0].left = ['a']; },
+  ]) {
+    const data = example();
+    change(data.stages);
+    const result = calculate(data);
+    assert.ok(result.errors.length);
+    assert.deepEqual(result.settlements, []);
+  }
+});
+
+test('일부반소 상환액과 절사 기준을 화면에 표시하고 계산서 출력은 차단', () => {
+  const { renderToStaticMarkup } = require('react-dom/server');
+  const { createElement } = require('react');
+  const props = { ...example(), label: p => p.name, onClose() {} };
+  const html = renderToStaticMarkup(createElement(get('CostReview').CostReview, props));
+  assert.match(html, /4,764,820원/);
+  assert.match(html, /10원 미만을 버린 뒤 상계/);
+  assert.doesNotMatch(html, /최종 지급액에서만|📄 소송비용계산서 미리보기/);
+  const blocked = renderToStaticMarkup(createElement(get('CostStatementModal').CostStatementModal, props));
+  assert.match(blocked, /일부반소/);
+  assert.doesNotMatch(blocked, /cost-statement-printable/);
+  assert.throws(() => get('costStatementHwpx').buildCostStatementHwpx(props), /일부반소/);
 });

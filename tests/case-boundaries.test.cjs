@@ -69,7 +69,7 @@ test('잘못된 불러오기·저장은 상태 반영 전 실패하고 정상 �
   assert.equal(result.id, 14);
 });
 
-test('일부반소는 계산 함수를 직접 호출해도 본안·신청비용·정산 결과를 반환하지 않는다', () => {
+test('모든 당사자를 일부반소로 지정하면 계산 함수를 직접 호출해도 본안·신청비용·정산 결과를 반환하지 않는다', () => {
   const data = restoreLitigationCase(fixture());
   data.stages[0].partialCounter = { counterPlaintiffIds: ['b'], counterDefendantIds: ['a'] };
   const result = calculateLitigationCosts(data.parties, data.stages, []);

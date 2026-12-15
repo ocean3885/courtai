@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import { customFootnoteLimit, expenseInputId, statementTextLimit, type Cost, type Party, type Stage, type StatementNotes } from './caseInput';
 import { money, type Amount } from './costReview';
+import { hasPartialCounter, partialStatementNotice } from './calculationSupport';
 import { calculateLitigationCosts, type LitigationCalculation } from './litigationCalculation';
 import { reviewScopeValues } from './appealValues';
 import { isNewAppealCounter } from './appealCounter';
@@ -181,10 +182,16 @@ function SettlementDetails({ rows, label, groups }: { groups: SettlementDetailGr
     <dl className="mt-3 space-y-1.5 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5"><dt>A · 피신청인이 신청인에게 부담할 본안비용</dt><dd className="break-all font-medium tabular-nums text-slate-900">{readableWon(row.forward)}</dd></div>
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5"><dt>B · 신청인이 피신청인에게 부담할 본안비용</dt><dd className="break-all font-medium tabular-nums text-rose-900">{readableWon(row.reverse)}{row.respondentRecoveryExcluded ? ' (판결 주문상 상환 없음)' : row.respondentAssumedZero ? ' (미입력 · 0원 반영)' : ''}</dd></div>
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 border-t border-slate-200 pt-1.5"><dt>본안 차액 · A − B (신청인 기준)</dt><dd className="break-all font-medium tabular-nums text-slate-900">{readableWon(row.net)}</dd></div>
+      {!row.offset && <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 border-t border-slate-200 pt-1.5"><dt>본안 차액 · A − B (신청인 기준)</dt><dd className="break-all font-medium tabular-nums text-slate-900">{readableWon(row.net)}</dd></div>}
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5"><dt>C · 소송비용확정신청비용 중 {row.applicationUnallocated ? '산출된 부담액' : '피신청인 부담액'}</dt><dd className="break-all font-medium tabular-nums text-blue-900">{readableWon(row.applicationAmount)}</dd></div>
+      {row.offset ? <>
+        <div className="flex justify-between"><dt>A + C · 10원 미만 버림</dt><dd>{money(row.offset.forward)}</dd></div>
+        <div className="flex justify-between"><dt>B · 10원 미만 버림</dt><dd>{money(row.offset.reverse)}</dd></div>
+        <div className="flex justify-between border-t pt-1 font-semibold"><dt>상계 후 차액 (신청인 기준)</dt><dd>{money(row.combinedAmount)}</dd></div>
+      </> : <>
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5"><dt>정산 차액 · A − B + C (신청인 기준)</dt><dd className="break-all font-semibold tabular-nums text-slate-900">{readableWon(row.combinedAmount)}{row.negative && ' (신청인 지급 방향)'}</dd></div>
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 border-t border-slate-200 pt-1.5"><dt>{row.applicationUnallocated ? '현재 산출액에서' : '최종 지급액에서만'} 1원 미만 버림</dt><dd className="break-all font-semibold tabular-nums text-slate-900">{row.payable.n === BigInt(0) ? (row.applicationUnallocated ? '현재 산출액 0원' : '지급할 금액 없음') : `${label(row.payer)} → ${recipients} ${rows.length > 1 ? '각 ' : ''}${money(row.payable)}`} · 절사액 {readableWon(row.discarded)}</dd></div>
+      </>}
     </dl>
     <p className="mt-2 text-[13px] text-slate-500">중간 금액은 보기 쉽게 원 미만을 생략한 참고값입니다. 표시값끼리 계산하면 차이가 날 수 있으며, 실제 정산은 생략 전 정밀값으로 계산합니다.</p>
   </details>;
@@ -471,6 +478,7 @@ export function CostReview({ preview, onPreviewChange, parties, stages, applicat
       </ul>
     </section>;
   }
+  const partial = hasPartialCounter(stages);
   const { main, application, settlements } = calculation;
   const applicationUnallocated = Boolean(application.unallocatedRelations?.size);
   const { lines, errors } = main;
@@ -543,7 +551,8 @@ export function CostReview({ preview, onPreviewChange, parties, stages, applicat
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {(!!lines.length || !!application.lines.length) && (
+          {partial && <p className="text-xs text-slate-600">{partialStatementNotice}</p>}
+          {!partial && (!!lines.length || !!application.lines.length) && (
             <button
               type="button"
               onClick={() => setShowStatementModal(true)}
@@ -765,6 +774,7 @@ export function CostReview({ preview, onPreviewChange, parties, stages, applicat
           {settlementSectionTitle(parties, report, applicationUnallocated)}{' '}
           <span className="text-sm font-normal text-slate-500">(최종 상환액 및 계산 내역)</span>
         </h3>
+        {partial && <p className="text-sm text-slate-700">{calculation.roundingDescription}</p>}
         {settlements.some(row => !row.missing && row.respondentAssumedZero) && (
           <p role="status" className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
             <strong className="font-semibold text-slate-800">피신청인 지출 비용 미입력 (0원 반영)</strong> · 상계할 비용이 있으면 ① 단계에서 입력하세요.
@@ -843,7 +853,7 @@ export function CostReview({ preview, onPreviewChange, parties, stages, applicat
       )}
 
       {/* PDF 인쇄 / 미리보기 모달 */}
-      {showStatementModal && (
+      {!partial && showStatementModal && (
         <CostStatementModal
           parties={parties}
           stages={stages}

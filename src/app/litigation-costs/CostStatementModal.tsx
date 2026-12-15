@@ -10,6 +10,7 @@ import {
 import { reviewScopeValues } from './appealValues';
 import { isNewAppealCounter } from './appealCounter';
 import { money } from './costReview';
+import { hasPartialCounter, partialStatementNotice } from './calculationSupport';
 import { calculateLitigationCosts, type LitigationCalculation } from './litigationCalculation';
 import { unallocatedApplicationNotice } from './applicationCosts';
 import { buildSettlementReport, type FormulaParts } from './settlementReport';
@@ -184,8 +185,8 @@ export function CostStatementModal({
   const [isEditingCaseNumber, setIsEditingCaseNumber] = useState(false);
 
   const calculation = suppliedCalculation ?? calculateLitigationCosts(parties, stages, applicationCosts);
-  if (!calculation.supported) return <div role="dialog" aria-label="계산 지원 범위 확인" className="fixed inset-0 z-50 bg-white p-6">
-    <p role="alert">{calculation.errors.join(' ')}</p>
+  if (!calculation.supported || hasPartialCounter(stages)) return <div role="dialog" aria-label="계산 지원 범위 확인" className="fixed inset-0 z-50 bg-white p-6">
+    <p role="alert">{calculation.errors.join(' ') || partialStatementNotice}</p>
     <button type="button" onClick={onClose}>닫기</button>
   </div>;
 

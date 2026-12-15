@@ -336,7 +336,7 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
               {g.ids.map(id => label(parties.find(p => p.id === id)!)).join(', ')} · 전체 {g.ids.length}명
             </p>
           ))}
-          <p className="text-xs text-slate-600">자기 측 비용 귀속 후 상대방 부담비율을 적용하고, 선택한 기준으로 전체 상대방에게 배분합니다. 중간 절사 없이 계산하며 최종 지급액에서만 1원 미만을 버립니다. 상소에 참여하지 않은 상대방의 몫도 원래 심급의 분모에 유지합니다.</p>
+          <p className="text-xs text-slate-600">자기 측 비용 귀속 후 상대방 부담비율을 적용하고, 선택한 기준으로 전체 상대방에게 배분합니다. {stages.some(stage => stage.counter && stage.partialCounter) ? '각 방향의 합계에서 10원 미만을 버린 뒤 상계합니다.' : '중간 절사 없이 계산하며 최종 지급액에서만 1원 미만을 버립니다.'} 상소에 참여하지 않은 상대방의 몫도 원래 심급의 분모에 유지합니다.</p>
         </div>
       )}
     </>

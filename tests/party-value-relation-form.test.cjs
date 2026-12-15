@@ -490,7 +490,7 @@ test('일부반소를 켰을 때만 반소원고·반소피고 대상을 선택�
   root = f.render();
   assert(text(root).includes('반소원고(본소 피고 중 선택)'));
   assert(text(root).includes('반소피고(본소 원고 중 선택)'));
-  assert(text(root).includes('상환액 계산과 PDF 인쇄는 계산 로직 연결 후 사용할 수 있습니다'));
+  assert(text(root).includes('화면에서 상환액을 확인할 수 있습니다'));
   assert.equal(nodes(root, n => n.type === 'select' && n.props['aria-label']?.endsWith('반소 지위')).length, 0);
   const counterPlaintiffs = nodes(root, n => n.type === 'fieldset' && text(n).startsWith('반소원고(본소 피고 중 선택)'))[0];
   nodes(counterPlaintiffs, n => n.type === 'input' && n.props.type === 'checkbox')[0].props.onChange({ target: { checked: true } });

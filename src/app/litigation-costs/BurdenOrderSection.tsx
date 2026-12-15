@@ -332,7 +332,7 @@ export function BurdenOrderSection({ stages, applicationCosts = [], parties, lab
   const localOmittedOrders = useRef<Record<string, Rule[]>>({});
   const omittedOrders = omittedOrdersRef || localOmittedOrders;
   const appliedStages = preserveUncoveredOrders(stages);
-  const unsupported = calculationSupportIssues(stages);
+  const unsupported = calculationSupportIssues(stages, parties);
   const summary = !showSummary ? { rows: [], issues: [] } : unsupported.length ? { rows: [], issues: unsupported } : summarizeOrders(stages, parties);
   const partyName = (id: string) => {
     const party = parties.find(p => p.id === id);

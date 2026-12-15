@@ -92,6 +92,10 @@ export function settlementFormulaParts(
   calculation: Calculation,
   index = reportIndex(calculation),
 ): FormulaParts {
+  if (row.offset) {
+    return { forward: number(row.offset.forward.n), reverse: number(row.offset.reverse.n),
+      application: '', negative: row.negative };
+  }
   return {
     forward: expression(index.main.get(relationKey(row.a.id, row.b.id)) || []),
     reverse: expression(index.main.get(relationKey(row.b.id, row.a.id)) || []),

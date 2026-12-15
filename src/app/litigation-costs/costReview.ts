@@ -644,6 +644,8 @@ export function resolveRuleRoutes(stages: Stage[], index: number, id: string, se
       }
     }
   }
+  if (opponents && !selected && !dedicated.length && [...opponents].some(key => !routes.has(key)))
+    throw Error('일부반소 사건의 청구 상대방 전체에 적용할 부담 주문을 확인하세요.');
   return [...routes.values()];
 }
 
@@ -791,15 +793,22 @@ function totalStampPortions(cost: Cost, stage: Stage, parties: Party[]) {
     .map(row => row.portion) }));
 }
 
-// Pre-judgment distribution only. No burden ratios, offset or won rounding.
-export function partialCostAllocation(cost: Cost, stages: Stage[], index: number, parties: Party[]) {
-  const stage = stages[index];
-  if (!stage?.partialCounter || !stage.counter) throw Error('일부반소 설정을 확인하세요.');
+function checkPartialOwners(cost: Cost, stage: Stage, parties: Party[]) {
   const owners = costOwnerIds(cost);
   const selected = parties.filter(p => owners.includes(p.id) && stage.members[p.id]);
   if (!owners.length || selected.length !== owners.length || new Set(owners).size !== owners.length ||
       selected.some(p => isApplicantSideParty(p) !== isApplicantSideParty(selected[0])) || (cost.shared && owners.length < 2))
     throw Error('같은 측의 비용 귀속 당사자를 확인하세요.');
+  if (cost.kind === '인지대' && cost.claim === '공통' && !cost.stampEntry && reviewScopeValues(stage))
+    throw Error('공통 인지대는 해당 측 불복금액을 적용할 수 있도록 합계 인지대로 입력하세요.');
+}
+
+// Pre-judgment distribution only. No burden ratios, offset or won rounding.
+export function partialCostAllocation(cost: Cost, stages: Stage[], index: number, parties: Party[]) {
+  const stage = stages[index];
+  if (!stage?.partialCounter || !stage.counter) throw Error('일부반소 설정을 확인하세요.');
+  checkPartialOwners(cost, stage, parties);
+  const owners = costOwnerIds(cost);
   const ids = counterPartyIds(stage, parties);
   const partial = stage.partialCounter;
   if (!partial.counterPlaintiffIds.length || !partial.counterDefendantIds.length ||
@@ -807,8 +816,6 @@ export function partialCostAllocation(cost: Cost, stages: Stage[], index: number
     throw Error('해당 심급의 반소원고와 반소피고를 확인하세요.');
   const issue = stampScopeIssue(cost, stage, parties);
   if (issue) throw Error(issue);
-  if (cost.kind === '인지대' && cost.claim === '공통' && !cost.stampEntry && reviewScopeValues(stage))
-    throw Error('공통 인지대는 해당 측 불복금액을 적용할 수 있도록 합계 인지대로 입력하세요.');
   if (cost.kind === '변호사보수' && stage.costs.some(other => other.id !== cost.id &&
       other.kind === '변호사보수' && costOwnerIds(other).some(id => owners.includes(id))))
     throw Error('같은 심급에서 동일 당사자의 변호사보수가 중복 입력되었습니다.');
@@ -903,7 +910,7 @@ export function reviewCosts(stages: Stage[], parties: Party[]) {
   const lines: Line[] = [],
     errors: string[] = [];
   const expenseIssues: { errorIndex: number; stageId: string; costId: string }[] = [];
-  const unsupported = calculationSupportIssues(stages);
+  const unsupported = calculationSupportIssues(stages, parties);
   if (unsupported.length) return { lines, errors: unsupported, expenseIssues, ownerTotals: new Map<string, Amount>(),
     expenses: [] as (ReviewedExpense & { stageId: string })[] };
   const reviewBases = new Map<Rule, ReturnType<typeof reviewBurdenBasis>>();
@@ -937,6 +944,7 @@ export function reviewCosts(stages: Stage[], parties: Party[]) {
     const feeOwners = new Set<string>();
     s.costs.forEach((c) => {
       try {
+        if (s.counter && s.partialCounter) checkPartialOwners(c, s, parties);
         const stampIssue = stampScopeIssue(c, s, parties);
         if (stampIssue) throw Error(stampIssue);
         const owners = costOwnerIds(c);

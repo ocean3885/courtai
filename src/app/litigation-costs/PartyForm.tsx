@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { hasPartialCounter, partialStatementNotice } from './calculationSupport';
 import { moveField, readBackup, workspaceSummary, type InputIssue } from './workspaceTools';
 import type { LitigationCostCaseData } from '@/lib/litigation-cost-validation';
 import { ordinaryFeeLimit } from './ordinaryFee';
@@ -1226,7 +1227,7 @@ export default function PartyForm({ account = 'guest' }: { account?: string } = 
           {s.partialCounter.counterPlaintiffIds.length + s.partialCounter.counterDefendantIds.length === people.length &&
             <p className="text-xs text-amber-800">모든 당사자가 반소에 참여한다면 일부반소 체크를 해제하세요.</p>}
         </> : <p className="text-xs text-amber-800">먼저 본소 원고 측을 선택하세요.</p>}
-        <p className="text-xs text-slate-600">당사자 선택은 저장됩니다. 일부반소 상환액 계산과 PDF 인쇄는 계산 로직 연결 후 사용할 수 있습니다.</p>
+        <p className="text-xs text-slate-600">{partialStatementNotice}</p>
       </div>}
     </section>
     ) : null;
@@ -2349,8 +2350,8 @@ export default function PartyForm({ account = 'guest' }: { account?: string } = 
             <button type="button" className={button} disabled={caseOperationPending} onClick={startNewCase}>신규</button>
             <button type="button" className={button} disabled={caseOperationPending} onClick={() => void saveCurrentCase()}>저장</button>
             <button type="button" className="lc-primary" onClick={() => goToStep('cost-results')}>계산</button>
-            <button type="button" className={button} disabled={!summary.ready}
-              title={summary.ready ? '계산서 미리보기 · PDF 인쇄 · HWPX 저장' : '비용과 부담주문을 확인하세요.'}
+            <button type="button" className={button} disabled={!summary.ready || hasPartialCounter(stages)}
+              title={hasPartialCounter(stages) ? partialStatementNotice : summary.ready ? '계산서 미리보기 · PDF 인쇄 · HWPX 저장' : '비용과 부담주문을 확인하세요.'}
               onClick={() => { goToStep('cost-results'); setPreview(true); }}>계산서 출력</button>
           </div>
         </div>
