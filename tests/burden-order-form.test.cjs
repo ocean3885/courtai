@@ -281,3 +281,43 @@ test('다수 당사자의 최종 주문은 심급·신청인별로 묶고 부담
   }
   assert(!text(root).includes('변경 표시'));
 });
+
+for (const level of ['항소심', '상고심']) {
+  test(level + ' 본소·반소 구분은 1심 지위를 사용하고 비용 범위와 당사자를 유지한다', () => {
+    const { stages: [first, stage], appealSection } = setup();
+    const reversed = level === '상고심';
+    first.members.a.role = reversed ? '피고' : '원고';
+    first.members.c.role = reversed ? '원고' : '피고';
+    Object.assign(stage, { level, counter: '반소' });
+    const click = title => nodes(appealSection(), n => n.type === 'button' && text(n) === title)[0].props.onClick();
+    click('원고 전부 부담 (100%)');
+    stage.rules[0].scope = '소송총비용';
+    click('본소·반소 구분');
+    const select = () => nodes(appealSection(), n => n.type === 'select' && n.props['aria-label'] === '반소 부담 방식')[0];
+    const choose = title => {
+      const option = nodes(select(), n => n.type === 'option' && text(n).startsWith(title))[0];
+      select().props.onChange({ target: { value: option.props.value } });
+    };
+    choose('피고 전부 부담');
+    assert.deepEqual(stage.rules.map(r => r.claim), ['본소', '반소']);
+    assert.deepEqual(stage.rules.map(r => r.mode), reversed ? ['2측 전부 부담', '1측 전부 부담'] : ['1측 전부 부담', '2측 전부 부담']);
+    assert(stage.rules.every(r => r.scope === '소송총비용' && r.right.join() === 'c,d'));
+    assert.match(text(appealSection()), /본소에 관한 부분은 원고가, 반소에 관한 부분은 피고가 각 부담한다/);
+    choose('비율로 분담');
+    assert.equal(nodes(appealSection(), n => n.type === 'input' && n.props.inputMode === 'numeric').length, 2);
+    choose('원고 전부 부담');
+    click('본소·반소 동일');
+    assert.equal(stage.rules.length, 1);
+    assert.equal(stage.rules[0].claim, '본소와 반소');
+  });
+}
+
+test('신규 반소는 참여자만 지정하고 대상이 다른 두 주문의 병합을 막는다', () => {
+  const { stages: [, stage], appealSection } = setup();
+  Object.assign(stage, { counter: '반소', appealCounterMode: 'new',
+    appealCounterFiling: { plaintiffIds: ['c'], defendantIds: ['a'] } });
+  const button = title => nodes(appealSection(), n => n.type === 'button' && text(n) === title)[0];
+  button('본소·반소 구분').props.onClick();
+  assert.deepEqual(stage.rules.map(r => r.right), [['c', 'd'], ['c']]);
+  assert.equal(button('본소·반소 동일').props.disabled, true);
+});

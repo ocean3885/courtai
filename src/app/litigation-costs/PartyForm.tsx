@@ -2153,7 +2153,7 @@ export default function PartyForm() {
           <p className="mt-1 text-sm text-slate-600">각 판결의 주문을 입력하고 적용 당사자·청구·비용 범위를 지정하세요. 지출액을 다시 입력할 필요는 없습니다.</p>
         </div>
         {!stages.length && <p className="text-sm text-slate-600">①에서 본안 심급과 참여 당사자를 먼저 선택하세요.</p>}
-        <BurdenOrderSection key={caseRevision} showSummary={false} stages={stages} parties={parties} label={label} omittedOrdersRef={omittedOrdersRef}
+        <BurdenOrderSection applicationCosts={applicationCosts} key={caseRevision} showSummary={false} stages={stages} parties={parties} label={label} omittedOrdersRef={omittedOrdersRef}
           onUpdateStageRules={(stageId, rules, orderInput, omittedRules) => patchStage(stageId, {
             rules, orderInput: orderInput || (rules.length ? 'entered' : 'pending'),
             ...(omittedRules !== undefined ? { omittedRules } : {}),

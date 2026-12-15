@@ -16,6 +16,15 @@ type Props = { stage: Stage; stages: Stage[]; parties: Party[]; side: PartySide;
   onCostsChange: (costs: Cost[]) => void;
   costs: Cost[]; legacy: ReactNode; section?: 'expense' | 'all' };
 
+function optionalStamp(key: string, title: string, entered: boolean, children: ReactNode) {
+  return <details key={key} open={entered} className="space-y-2">
+    <summary className="cursor-pointer text-sm font-semibold text-blue-800">
+      {title} 입력 · {entered ? '계산에 포함 (제외하려면 삭제)' : '선택'}
+    </summary>
+    {children}
+  </details>;
+}
+
 export function AppealStampSection({ stage: s, stages, parties, side, label, onCostsChange, costs, legacy, section = 'all' }: Props) {
   const { action, level, appellant } = reviewTerms(s);
   const values = reviewScopeValues(s);
@@ -59,10 +68,7 @@ export function AppealStampSection({ stage: s, stages, parties, side, label, onC
   const conversion = old.length && !totals.length ? convertTotalStampCosts(old, s, stages, parties, side) : undefined;
   const showFeeReference = Boolean(values) || !s.appellantSelection || s.appellantSelection === '양측' || s.appellantSelection === side;
   const isAppSide = side === '신청인측';
-  return <section aria-label={side + ' 인지대'} className="space-y-3 border-t border-slate-200 pt-3">
-    {entries.length > 0 && hasBothClaims && <p className="text-xs text-slate-600">본소·반소 인지대는 합산해 납부액과 환급액을 각각 한 번만 입력하세요.</p>}
-    {!entries.length && old.length > 0 && showFeeReference && <StampFeeReference stage={s} level={level} scopes={scopes} />}
-    {entries.map(cost => {
+  const editors = entries.map(cost => {
       const update = (patch: Partial<Cost>) => replace(cost, patch);
       const allocation = cost.stampAllocation;
       const manual = allocation?.amounts;
@@ -284,8 +290,14 @@ export function AppealStampSection({ stage: s, stages, parties, side, label, onC
           remove={totals.length ? () => onCostsChange(s.costs.filter(row => row.id !== cost.id)) : undefined}
         />
       );
-    })}
-    {filingEntries.map(cost => (
+    });
+  return <section aria-label={side + ' 인지대'} className="space-y-3 border-t border-slate-200 pt-3">
+    {!entries.length && old.length > 0 && showFeeReference && <StampFeeReference stage={s} level={level} scopes={scopes} />}
+    {entries.length > 0 && optionalStamp(baseId, isNewAppealCounter(s) ? '본소 항소 인지대' : level + ' 인지대', totals.length > 0, <>
+      {hasBothClaims && <p className="text-xs text-slate-600">본소·반소 인지대는 합산해 납부액과 환급액을 각각 한 번만 입력하세요.</p>}
+      {editors}
+    </>)}
+    {filingEntries.map(cost => optionalStamp(cost.id, '신규 반소 제기 인지대', costs.includes(cost),
       <CostEditor
         key={cost.id}
         section={section}
@@ -305,13 +317,13 @@ export function AppealStampSection({ stage: s, stages, parties, side, label, onC
       const saved = costs.find(cost => cost.expansionId === expansion.id);
       const draft: Cost = { id: expansion.id, kind: '인지대', stampEntry: 'expansion', expansionId: expansion.id,
         claim: expansion.claim, payer: payer.id, side, ids: [payer.id], shared: false, method: '', paid: '', refund: '0', title: '', evidence: '' };
-      return <div key={expansion.id} className="space-y-2">
+      return optionalStamp(expansion.id, expansion.claim + ' 청구확장 인지대 · ' + label(payer), Boolean(saved), <>
         <CostEditor section={section} cost={saved || draft} stage={s} stages={stages} parties={parties} label={label}
           update={patch => replace(saved || { ...draft, id: crypto.randomUUID() }, patch)}
           remove={saved ? () => onCostsChange(s.costs.filter(cost => cost.id !== saved.id)) : undefined} />
         <p className="text-xs text-slate-600">항소장 인지대에 이미 입력한 납부액은 중복 입력하지 마세요.</p>
         <ExpansionStampFeeReference expansion={expansion} />
-      </div>;
+      </>);
     })}
     {old.length > 0 && <div className="space-y-3">
       <h4 className="text-sm font-bold text-slate-800">기존 인지대 내역</h4>

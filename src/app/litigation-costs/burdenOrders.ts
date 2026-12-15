@@ -187,3 +187,37 @@ export function summarizeOrders(inputStages: Stage[], parties: Party[]) {
   });
   return { rows, issues: [...issues] };
 }
+
+// The judgment uses the original parties' roles, even when the appellant changes.
+export function judgmentSides(stages: Stage[], stage: Stage, parties: Party[]) {
+  const first = stages.find((s, i) => stageLevel(s, i) === '1심');
+  const sides = new Set([first?.mainValueTarget, stage.mainValueTarget].filter(Boolean));
+  for (const party of parties) {
+    const role = first?.members[party.id]?.role;
+    if (role === '원고' || role === '피고')
+      sides.add((role === '원고') === isApplicantSideParty(party) ? '신청인측' : '피신청인측');
+  }
+  if (sides.size !== 1) return { left: '신청인 측', right: '상대방' };
+  return sides.has('신청인측') ? { left: '원고', right: '피고' } : { left: '피고', right: '원고' };
+}
+
+export function splitClaimOrders(stage: Stage, rule: Rule, id: string): Rule[] {
+  const main = { ...rule, claim: '본소' };
+  const counter = { ...rule, claim: '반소', id };
+  if (isNewAppealCounter(stage)) {
+    const ids = appealCounterFilingIds(stage.appealCounterFiling);
+    for (const side of ['left', 'right'] as const) {
+      counter[side] = rule[side].filter(key => ids.includes(key));
+      const key = `${side}Weights` as const;
+      if (rule[key]) counter[key] = Object.fromEntries(Object.entries(rule[key]!).filter(([id]) => ids.includes(id)));
+    }
+  }
+  return [main, counter];
+}
+
+export function matchingClaimTargets(main: Rule, counter: Rule) {
+  const settings = (r: Rule) => JSON.stringify({
+    ...r, id: '', claim: '', mode: '', n: '', d: '', text: r.text || '',
+  });
+  return settings(main) === settings(counter);
+}

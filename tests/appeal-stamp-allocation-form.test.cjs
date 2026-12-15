@@ -324,3 +324,27 @@ test('본소·기존 반소 동시 항소 시 카드 내 배분 방식을 유지
   assert.deepEqual(stage.costs[0].stampAllocation, { amounts: { main: '600', counter: '400' } });
   assert.match(text(render()), /본소 안분 기준 소가 · 신청인 1 a 12,000,000원 \/ 신청인 2 a2 8,000,000원/);
 });
+
+for (const level of ['항소심', '상고심']) {
+  test(level + ' 인지대는 빈 폼을 접고 입력 내역을 펼치며 삭제하면 다시 접는다', () => {
+    const parties = [{ id: 'a', group: '신청인', name: '갑' }];
+    const stage = {
+      id: level, level, costs: [], rules: [], counter: '',
+      members: { a: { role: level === '항소심' ? '항소인' : '상고인' } },
+      [level === '항소심' ? 'appealValues' : 'cassationValues']: {
+        main: { appellantSide: '원고', plaintiff: { partyIds: ['a'], amount: '50000000' },
+          defendant: { partyIds: [], amount: '' } },
+      },
+    };
+    const render = renderStamp(stage, parties, '신청인측');
+    const panel = () => nodes(render(), n => n.type === 'details' && text(n).startsWith(level + ' 인지대 입력'))[0];
+    assert.equal(panel().props.open, false);
+    assert.deepEqual(stage.costs, []);
+    enterAmount(panel(), '납부액 (원)', '1000');
+    assert.equal(panel().props.open, true);
+    assert.equal(stage.costs[0].paid, '1000');
+    clickText(panel(), '삭제');
+    assert.equal(panel().props.open, false);
+    assert.deepEqual(stage.costs, []);
+  });
+}
