@@ -1556,7 +1556,7 @@ export default function PartyForm({
           e.target.classList.contains('tabular-nums')) e.target.select();
     }}>
       {/* 상단 고정 네비게이션 바 */}
-      <div className="lc-toolbar sticky top-16 z-10 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white/95 px-3.5 py-2.5 shadow-xs backdrop-blur">
+      <div className="lc-toolbar sticky top-14 z-10 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white/95 px-3.5 py-2.5 shadow-xs backdrop-blur">
         <nav aria-label="소송비용 입력 흐름" className="flex flex-wrap gap-2">
           {workflowSteps.map(([id, title]) => <button key={id} type="button" onClick={() => goToStep(id)}
             aria-description={id === 'cost-orders' && orderWarnings ? `입력 확인 ${orderWarnings}건` : undefined}

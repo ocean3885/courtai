@@ -4,6 +4,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { validateCase } from '@/lib/case-validation';
 import { MainLayout } from '@/components/layout';
+import { useAuth } from '@/components/auth/AuthProvider';
 import { DebtorInfoForm } from './components/DebtorInfoForm';
 import { CreditorInfoForm } from './components/CreditorInfoForm';
 import { PlanInfoForm } from './components/PlanInfoForm';
@@ -66,9 +67,7 @@ function CreditorListContent() {
     const caseId = searchParams.get('id');
     const loadTemp = searchParams.get('load_temp');
 
-    const [user, setUser] = useState<{ id: number; role: string } | null>(null);
-    const [authStatus, setAuthStatus] = useState<'loading' | 'ready' | 'error'>('loading');
-    const [authAttempt, setAuthAttempt] = useState(0);
+    const { user } = useAuth();
     const [activeTab, setActiveTab] = useState<'debtor' | 'creditor' | 'plan'>('debtor');
     const [debtorInfo, setDebtorInfo] = useState<DebtorInfo>(createInitialDebtorInfo);
     const [creditors, setCreditors] = useState<Creditor[]>([]);
@@ -88,24 +87,6 @@ function CreditorListContent() {
     useEffect(() => {
         if (generationError) document.getElementById('generation-error')?.focus();
     }, [generationError]);
-
-    useEffect(() => {
-        const controller = new AbortController();
-        fetch('/api/auth/me', { signal: controller.signal })
-            .then(async response => {
-                if (!response.ok) throw new Error('로그인 상태 확인 실패');
-                const data = await response.json();
-                if (!data || !Object.hasOwn(data, 'user')) throw new Error('로그인 상태 응답 오류');
-                if (!controller.signal.aborted) {
-                    setUser(data.user);
-                    setAuthStatus('ready');
-                }
-            })
-            .catch(() => {
-                if (!controller.signal.aborted) setAuthStatus('error');
-            });
-        return () => controller.abort();
-    }, [authAttempt]);
 
     const handleLoad = useCallback((list: SavedList) => {
         setTitle(list.title);
@@ -534,10 +515,6 @@ function CreditorListContent() {
     };
 
     const handleGenerate = async () => {
-        if (authStatus !== 'ready') {
-            setGenerationError('로그인 상태를 확인한 후 다시 시도해주세요.');
-            return;
-        }
         setGenerationError('');
         setIsGenerating(true);
         try {
@@ -607,120 +584,126 @@ function CreditorListContent() {
 
     if (isLoading) {
         return (
-            <MainLayout>
+            <MainLayout wide>
                 <div className="flex justify-center items-center py-20">
-                    <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
+                    <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-[#137975]"></div>
                 </div>
             </MainLayout>
         );
     }
 
     return (
-        <MainLayout>
-            <div className="case-workspace max-w-7xl mx-auto px-4 py-5">
-                {/* 탭 메뉴 */}
-                <div className="mb-5 grid grid-cols-3 gap-1 border-b border-slate-200" aria-label="서류 작성 단계">
-                    <button
-                        aria-current={activeTab === 'debtor' ? 'step' : undefined}
-                        onClick={() => setActiveTab('debtor')}
-                        className={`min-h-12 whitespace-nowrap px-1 py-3 text-sm font-semibold sm:text-base ${activeTab === 'debtor'
-                            ? 'border-b-2 border-blue-600 text-blue-600 -mb-0.5'
-                            : 'text-gray-600 hover:text-gray-900'
-                            }`}
-                    >
-                        1. 채무자
-                    </button>
-                    <button
-                        aria-current={activeTab === 'creditor' ? 'step' : undefined}
-                        onClick={() => setActiveTab('creditor')}
-                        className={`min-h-12 whitespace-nowrap px-1 py-3 text-sm font-semibold sm:text-base ${activeTab === 'creditor'
-                            ? 'border-b-2 border-blue-600 text-blue-600 -mb-0.5'
-                            : 'text-gray-600 hover:text-gray-900'
-                            }`}
-                    >
-                        2. 채권자
-                    </button>
-                    <button
-                        aria-current={activeTab === 'plan' ? 'step' : undefined}
-                        onClick={() => setActiveTab('plan')}
-                        className={`min-h-12 whitespace-nowrap px-1 py-3 text-sm font-semibold sm:text-base ${activeTab === 'plan'
-                            ? 'border-b-2 border-blue-600 text-blue-600 -mb-0.5'
-                            : 'text-gray-600 hover:text-gray-900'
-                            }`}
-                    >
-                        3. 변제계획
-                    </button>
-                </div>
-
-                <div className={`mb-4 flex flex-col items-start justify-between gap-3 border-b border-slate-200 pb-3 md:flex-row md:items-center ${isLoggedIn ? 'sticky top-[68px] z-20 bg-white/95 py-3 backdrop-blur' : ''}`}>
-                    <div className="flex-1 w-full md:w-auto">
-                        <div className="flex items-center gap-2">
+        <MainLayout wide>
+            <div className="case-workspace w-full max-w-5xl px-4 py-3 text-[#17365d] md:px-6">
+                {/* 상단 도구 모음 + 단계 탭 */}
+                <div className="sticky top-14 z-20 mb-3 overflow-hidden rounded-[4px] border border-[#dce2e8] bg-white/95 backdrop-blur">
+                    <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2.5">
+                            <h1 className="whitespace-nowrap border-l-4 border-[#137975] pl-2 text-[18px] font-bold tracking-tight text-[#17365d]">
+                                개인회생 서류 작성
+                            </h1>
                             <input
                                 type="text"
                                 value={title}
                                 onChange={(e) => setTitle(e.target.value)}
                                 aria-label="사건명"
                                 placeholder="사건명 (미입력 시 자동 생성)"
-                                className="text-lg font-bold text-gray-900 border-b-2 border-transparent hover:border-gray-300 focus:border-blue-500 focus:outline-none bg-transparent w-full transition-colors placeholder:text-gray-400 placeholder:font-normal"
+                                className="w-full min-w-[180px] max-w-sm rounded-[3px] border border-[#bdc6d0] bg-[#fcfdfe] px-2 text-sm font-normal text-[#17365d] transition-colors placeholder:font-normal placeholder:text-[#7a8ba6] focus:border-[#137975] focus:outline-none"
                             />
                         </div>
-                    </div>
-                    {authStatus === 'loading' && <p role="status" className="flex min-h-11 items-center text-sm text-slate-500">로그인 상태 확인 중...</p>}
-                    {authStatus === 'error' && <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-red-700">
-                        <span>로그인 상태를 확인하지 못했습니다.</span>
-                        <button type="button" className="border border-red-200 px-3" onClick={() => { setAuthStatus('loading'); setAuthAttempt(attempt => attempt + 1); }}>다시 확인</button>
-                    </div>}
-                    {authStatus === 'ready' && !isLoggedIn && (
-                        <button
-                            onClick={handleLoadSampleData}
-                            className="px-3 py-1 bg-green-600 text-white border border-green-700 hover:bg-green-700 text-base rounded shadow-sm flex items-center gap-1"
-                        >
-                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.384-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" />
-                            </svg>
-                            샘플데이터 입력(체험)
-                        </button>
-                    )}
-                    {isLoggedIn && (
-                        <div className="flex w-full flex-wrap gap-2 md:w-auto">
+                        {!isLoggedIn && (
                             <button
-                                onClick={() => { fetchSavedLists(); setSearchTerm(''); setCurrentPage(1); setShowLoadModal(true); }}
-                                className="px-3 py-1 bg-white text-gray-700 border border-gray-400 hover:bg-gray-100 text-base"
+                                type="button"
+                                onClick={handleLoadSampleData}
+                                className="flex items-center gap-1.5 rounded-[3px] border border-[#137975] bg-[#e2f2f1] px-2.5 text-[13px] font-medium text-[#0d5c59] transition-colors hover:bg-[#d2eae8]"
                             >
-                                불러오기
+                                <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.384-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" />
+                                </svg>
+                                샘플데이터 입력(체험)
                             </button>
-                            <button
-                                onClick={handleSave}
-                                disabled={isSaving || !hasRequiredDebtorInfo}
-                                className={`px-3 py-1 border text-base ${isSaving || !hasRequiredDebtorInfo
-                                    ? 'bg-gray-200 text-gray-400 border-gray-300 cursor-not-allowed'
-                                    : 'bg-blue-700 text-white border-blue-800 hover:bg-blue-800'
-                                    }`}
-                            >
-                                {isSaving ? '저장 중...' : '저장'}
-                            </button>
-                            {loadedId && (
+                        )}
+                        {isLoggedIn && (
+                            <div className="flex flex-wrap gap-1.5">
                                 <button
-                                    onClick={() => {
-                                        setLoadedId(null);
-                                        setTitle('');
-                                        setCreditors([]);
-                                        setDebtorInfo(createInitialDebtorInfo());
-                                        setRepaymentPlan(createInitialRepaymentPlan());
-                                        setActiveTab('debtor');
-                                    }}
-                                    className="px-3 py-1 bg-white text-gray-700 border border-gray-400 hover:bg-gray-100 text-base"
+                                    type="button"
+                                    onClick={() => { fetchSavedLists(); setSearchTerm(''); setCurrentPage(1); setShowLoadModal(true); }}
+                                    className="rounded-[3px] border border-[#bdc6d0] bg-white px-2.5 text-[13px] font-medium text-[#17365d] transition-colors hover:border-[#137975] hover:bg-[#f4f6f8]"
                                 >
-                                    새로작성
+                                    불러오기
                                 </button>
-                            )}
-                        </div>
-                    )}
+                                <button
+                                    type="button"
+                                    onClick={handleSave}
+                                    disabled={isSaving || !hasRequiredDebtorInfo}
+                                    className={`rounded-[3px] border px-2.5 text-[13px] font-semibold transition-colors ${isSaving || !hasRequiredDebtorInfo
+                                        ? 'cursor-not-allowed border-[#dce2e8] bg-[#f3f5f7] text-[#94a3b8]'
+                                        : 'border-[#137975] bg-[#137975] text-white hover:border-[#0d605e] hover:bg-[#0d605e]'
+                                        }`}
+                                >
+                                    {isSaving ? '저장 중...' : '저장'}
+                                </button>
+                                {loadedId && (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setLoadedId(null);
+                                            setTitle('');
+                                            setCreditors([]);
+                                            setDebtorInfo(createInitialDebtorInfo());
+                                            setRepaymentPlan(createInitialRepaymentPlan());
+                                            setActiveTab('debtor');
+                                        }}
+                                        className="rounded-[3px] border border-[#bdc6d0] bg-white px-2.5 text-[13px] font-medium text-[#4b6086] transition-colors hover:border-[#137975] hover:text-[#17365d]"
+                                    >
+                                        새로작성
+                                    </button>
+                                )}
+                            </div>
+                        )}
+                    </div>
+
+                    {/* 탭 메뉴 */}
+                    <div className="flex items-end gap-1 border-t border-[#dce2e8] bg-[#f4f6f8] px-3 pt-1.5" aria-label="서류 작성 단계">
+                        <button
+                            type="button"
+                            aria-current={activeTab === 'debtor' ? 'step' : undefined}
+                            onClick={() => setActiveTab('debtor')}
+                            className={`whitespace-nowrap rounded-t-[3px]! rounded-b-none! border px-4 py-1 text-[13px] transition-colors ${activeTab === 'debtor'
+                                ? '-mb-px border-[#4b6086] border-b-white bg-white font-bold text-[#17365d] shadow-[inset_0_2px_0_0_#137975]'
+                                : 'border-[#dce2e8] border-b-transparent bg-[#edf1f5] font-normal text-[#4b6086] hover:bg-white hover:text-[#17365d]'
+                                }`}
+                        >
+                            1. 채무자
+                        </button>
+                        <button
+                            type="button"
+                            aria-current={activeTab === 'creditor' ? 'step' : undefined}
+                            onClick={() => setActiveTab('creditor')}
+                            className={`whitespace-nowrap rounded-t-[3px]! rounded-b-none! border px-4 py-1 text-[13px] transition-colors ${activeTab === 'creditor'
+                                ? '-mb-px border-[#4b6086] border-b-white bg-white font-bold text-[#17365d] shadow-[inset_0_2px_0_0_#137975]'
+                                : 'border-[#dce2e8] border-b-transparent bg-[#edf1f5] font-normal text-[#4b6086] hover:bg-white hover:text-[#17365d]'
+                                }`}
+                        >
+                            2. 채권자 ({creditors.length})
+                        </button>
+                        <button
+                            type="button"
+                            aria-current={activeTab === 'plan' ? 'step' : undefined}
+                            onClick={() => setActiveTab('plan')}
+                            className={`whitespace-nowrap rounded-t-[3px]! rounded-b-none! border px-4 py-1 text-[13px] transition-colors ${activeTab === 'plan'
+                                ? '-mb-px border-[#4b6086] border-b-white bg-white font-bold text-[#17365d] shadow-[inset_0_2px_0_0_#137975]'
+                                : 'border-[#dce2e8] border-b-transparent bg-[#edf1f5] font-normal text-[#4b6086] hover:bg-white hover:text-[#17365d]'
+                                }`}
+                        >
+                            3. 변제계획
+                        </button>
+                    </div>
                 </div>
 
                 {/* 저장 성공 메시지 */}
                 {saveMessage && (
-                    <div role={messageType === 'error' ? 'alert' : 'status'} className={`mb-4 rounded-lg border p-3 text-sm ${messageType === 'error' ? 'border-red-200 bg-red-50 text-red-800' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>
+                    <div role={messageType === 'error' ? 'alert' : 'status'} className={`mb-3 rounded-[4px] border px-3 py-2 text-[13px] font-normal ${messageType === 'error' ? 'border-red-300 bg-red-50 text-red-800' : 'border-[#b9d9d7] bg-[#e2f2f1]/70 text-[#0d5c59]'}`}>
                         {saveMessage}
                     </div>
                 )}
@@ -747,7 +730,7 @@ function CreditorListContent() {
                     />
                 )}
 
-                {generationError && <p id="generation-error" tabIndex={-1} role="alert" className="my-4 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">{generationError}</p>}
+                {generationError && <p id="generation-error" tabIndex={-1} role="alert" className="my-3 rounded-[4px] border border-red-300 bg-red-50 p-3 text-sm text-red-800">{generationError}</p>}
                 {/* 변제계획 탭 */}
                 {
                     activeTab === 'plan' && (
@@ -756,26 +739,45 @@ function CreditorListContent() {
                             onChange={setRepaymentPlan}
                             onGenerate={handleGenerate}
                             isGenerating={isGenerating}
-                            canGenerate={authStatus === 'ready'}
+                            canGenerate={true}
+                            onPrevStep={() => { setActiveTab('creditor'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
                         />
                     )
                 }
-                <nav className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4" aria-label="입력 단계 이동">
-                    {activeTab !== 'debtor' ? <button type="button" className="border border-slate-300 px-4 text-sm text-slate-700" onClick={() => { setActiveTab(activeTab === 'plan' ? 'creditor' : 'debtor'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>이전 단계</button> : <p className="text-sm text-slate-500">1/3 · 채무자 기본정보</p>}
-                    {activeTab !== 'plan' ? <button type="button" className="bg-blue-600 px-4 text-sm font-semibold text-white" onClick={() => { setActiveTab(activeTab === 'debtor' ? 'creditor' : 'plan'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>다음: {activeTab === 'debtor' ? '채권자 입력' : '변제계획'}</button> : <p className="text-sm text-slate-500">3/3 · 입력 완료 후 문서를 생성하세요.</p>}
-                </nav>
-            </div >
+                {activeTab !== 'plan' && (
+                    <nav className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[#dce2e8] bg-[#f4f6f8] px-3 py-2" aria-label="입력 단계 이동">
+                        {activeTab !== 'debtor' ? (
+                            <button
+                                type="button"
+                                className="rounded-[3px] border border-[#bdc6d0] bg-white px-3 text-[13px] font-medium text-[#17365d] transition-colors hover:border-[#137975] hover:bg-[#f8fafc]"
+                                onClick={() => { setActiveTab('debtor'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+                            >
+                                이전 단계
+                            </button>
+                        ) : (
+                            <p className="text-[13px] font-normal text-[#4b6086]">1/3 · 채무자 기본정보</p>
+                        )}
+                        <button
+                            type="button"
+                            className="rounded-[3px] border border-[#137975] bg-[#137975] px-3.5 text-[13px] font-semibold text-white transition-colors hover:bg-[#0d605e]"
+                            onClick={() => { setActiveTab(activeTab === 'debtor' ? 'creditor' : 'plan'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+                        >
+                            다음: {activeTab === 'debtor' ? '채권자 입력' : '변제계획'}
+                        </button>
+                    </nav>
+                )}
+            </div>
 
             {/* 불러오기 모달 */}
             {
                 showLoadModal && (
-                    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-                        <div className="bg-white rounded-3xl shadow-2xl w-full max-w-xl max-h-[80vh] flex flex-col overflow-hidden">
-                            <div className="p-6 border-b border-gray-100 bg-gray-50/50">
-                                <div className="flex justify-between items-center mb-4">
-                                    <h3 className="text-xl font-bold text-gray-900">저장된 목록 불러오기</h3>
-                                    <button onClick={() => setShowLoadModal(false)} className="p-2 hover:bg-gray-200 rounded-full transition-colors">
-                                        <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+                        <div className="flex max-h-[80vh] w-full max-w-xl flex-col overflow-hidden rounded-[4px] border border-[#dce2e8] bg-white shadow-xl">
+                            <div className="border-b border-[#dce2e8] bg-[#f4f6f8] px-5 py-4">
+                                <div className="mb-3 flex items-center justify-between">
+                                    <h3 className="text-[15px] font-bold text-[#17365d]">저장된 목록 불러오기</h3>
+                                    <button type="button" onClick={() => setShowLoadModal(false)} aria-label="닫기" className="rounded-[3px] p-1.5 text-[#4b6086] transition-colors hover:bg-[#e2e8f0] hover:text-[#17365d]">
+                                        <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
                                         </svg>
                                     </button>
@@ -789,72 +791,76 @@ function CreditorListContent() {
                                             setSearchTerm(e.target.value);
                                             setCurrentPage(1);
                                         }}
-                                        className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all text-base"
+                                        className="w-full rounded-[3px] border border-[#bdc6d0] bg-white py-2 pl-9 pr-3 text-sm text-[#17365d] outline-none transition-all focus:border-[#137975] focus:ring-2 focus:ring-[#e2f2f1]"
                                     />
-                                    <svg className="w-5 h-5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <svg className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#4b6086]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
                                     </svg>
                                 </div>
                             </div>
-                            <div className="p-6 overflow-y-auto flex-1 space-y-3">
+                            <div className="flex-1 space-y-2 overflow-y-auto p-4">
                                 {isLoading ? (
-                                    <div className="text-center py-10 text-gray-500">로딩 중...</div>
+                                    <div className="py-10 text-center text-sm text-[#4b6086]">로딩 중...</div>
                                 ) : savedLists.length === 0 ? (
-                                    <div className="text-center py-10 text-gray-500">저장된 목록이 없습니다.</div>
+                                    <div className="py-10 text-center text-sm text-[#4b6086]">저장된 목록이 없습니다.</div>
                                 ) : paginatedLists.length > 0 ? (
                                     paginatedLists.map(list => (
                                         <div
                                             key={list.id}
                                             onClick={() => handleLoad(list)}
-                                            className="group p-4 bg-gray-50 rounded-2xl border border-gray-200 hover:border-blue-400 hover:bg-blue-50 transition-all cursor-pointer flex justify-between items-center"
+                                            className="group flex cursor-pointer items-center justify-between rounded-[4px] border border-[#dce2e8] bg-white px-3.5 py-2.5 transition-all hover:border-[#137975] hover:bg-[#e2f2f1]/40"
                                         >
                                             <div>
-                                                <p className="font-bold text-gray-900 group-hover:text-blue-700">
+                                                <p className="text-sm font-semibold text-[#17365d] group-hover:text-[#0d5c59]">
                                                     {(searchTerm ? list.title.split(new RegExp(`(${escapedSearchTerm})`, 'gi')) : [list.title]).map((part, i) =>
                                                         part.toLowerCase() === searchTerm.toLowerCase() && searchTerm
-                                                            ? <span key={i} className="bg-yellow-200 text-black px-1 rounded">{part}</span>
+                                                            ? <span key={i} className="rounded-[2px] bg-[#e2f2f1] px-0.5 text-[#0d5c59]">{part}</span>
                                                             : part
                                                     )}
                                                 </p>
-                                                <p className="text-xs text-gray-500 mt-1">
+                                                <p className="mt-1 text-xs text-[#4b6086]">
                                                     작성일: {new Date(list.updated_at).toLocaleDateString()} · 채권자 {Array.isArray(list.data) ? list.data.length : (list.data.creditors?.length || 0)}명
                                                 </p>
                                             </div>
                                             <button
+                                                type="button"
+                                                aria-label="삭제"
                                                 onClick={(e) => handleDeleteList(list.id, e)}
-                                                className="p-2 opacity-0 group-hover:opacity-100 text-gray-400 hover:text-red-500 transition-all"
+                                                className="rounded-[3px] p-1.5 text-[#7a8ba6] opacity-0 transition-all hover:bg-red-50 hover:text-red-600 group-hover:opacity-100"
                                             >
-                                                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
                                                 </svg>
                                             </button>
                                         </div>
                                     ))
                                 ) : (
-                                    <div className="text-center py-10 text-gray-500">검색 결과가 없습니다.</div>
+                                    <div className="py-10 text-center text-sm text-[#4b6086]">검색 결과가 없습니다.</div>
                                 )}
                             </div>
                             {/* 페이지네이션 */}
                             {totalPages > 1 && (
-                                <div className="p-4 border-t border-gray-100 flex justify-center items-center gap-4 bg-gray-50/50">
+                                <div className="flex items-center justify-center gap-4 border-t border-[#dce2e8] bg-[#f4f6f8] px-4 py-2.5">
                                     <button
+                                        type="button"
                                         onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
                                         disabled={currentPage === 1}
-                                        className="p-2 rounded-full hover:bg-gray-200 disabled:opacity-30 disabled:hover:bg-transparent transition-colors"
+                                        className="rounded-[3px] p-1.5 text-[#4b6086] transition-colors hover:bg-[#e2e8f0] disabled:opacity-30 disabled:hover:bg-transparent"
                                     >
-                                        <svg className="w-5 h-5 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 19l-7-7 7-7" />
                                         </svg>
                                     </button>
-                                    <span className="text-sm font-medium text-gray-600">
+                                    <span className="text-[13px] font-medium text-[#4b6086]">
                                         {currentPage} / {totalPages}
                                     </span>
                                     <button
+                                        type="button"
                                         onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
                                         disabled={currentPage === totalPages}
-                                        className="p-2 rounded-full hover:bg-gray-200 disabled:opacity-30 disabled:hover:bg-transparent transition-colors"
+                                        className="rounded-[3px] p-1.5 text-[#4b6086] transition-colors hover:bg-[#e2e8f0] disabled:opacity-30 disabled:hover:bg-transparent"
                                     >
-                                        <svg className="w-5 h-5 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" />
                                         </svg>
                                     </button>
@@ -864,16 +870,16 @@ function CreditorListContent() {
                     </div>
                 )
             }
-        </MainLayout >
+        </MainLayout>
     );
 }
 
 export default function CreditorListPage() {
     return (
         <React.Suspense fallback={
-            <MainLayout>
+            <MainLayout wide>
                 <div className="flex justify-center items-center py-20">
-                    <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
+                    <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-[#137975]"></div>
                 </div>
             </MainLayout>
         }>
