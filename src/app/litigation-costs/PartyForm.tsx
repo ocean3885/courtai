@@ -51,6 +51,7 @@ import { appealRole, appealValueIssues, inferAppellantSelection, reviewScopeKeys
 import { isTotalStamp } from './stampCosts';
 import { stageClaimStructure } from './relationValues';
 import { appealCounterFilingCandidates, appealCounterFilingIds, availableFeeParties, hasCounterAppeal, isNewAppealCounter } from './appealCounter';
+import { partialCounterCase } from './partialCounterExample';
 import { useCaseDraft } from './useCaseDraft';
 import { patchCaseStage, changeAppealValues, createStageCost } from './caseCommands';
 import { listSavedCases, loadLitigationCase, saveLitigationCase, deleteLitigationCase, type SavedLitigationCase } from './caseRepository';
@@ -336,11 +337,12 @@ function hasStageData(s: Stage): boolean {
   );
 }
 
-export default function PartyForm({ account = 'guest' }: { account?: string } = {}) {
+export default function PartyForm({ account = 'guest', example = false }: { account?: string; example?: boolean } = {}) {
+  const sample = useMemo(() => example ? partialCounterCase() : null, [example]);
   const { court, setCourt, caseNumber, setCaseNumber, applicationDate, setApplicationDate,
     parties, setParties, stages, setStages, activeStageLevel, setActiveStageLevel,
-    showAllStages, setShowAllStages, applicationCosts, setApplicationCosts } = useCaseDraft(initialParties,
-      () => [{ ...stage('first', '1심'), members: { a: member('1'), b: member('1') } }]);
+    showAllStages, setShowAllStages, applicationCosts, setApplicationCosts } = useCaseDraft(sample?.parties ?? initialParties,
+      () => sample?.stages ?? [{ ...stage('first', '1심'), members: { a: member('1'), b: member('1') } }], sample?.applicationCosts);
   const [notification, setNotification] = useState({ message: '', autoDismiss: false });
   const notice = notification.message;
   const [savedCases, setSavedCases] = useState<SavedLitigationCase[]>([]);
@@ -377,6 +379,7 @@ export default function PartyForm({ account = 'guest' }: { account?: string } = 
   const [written, setWritten] = useState('');
 
   useEffect(() => {
+    if (example) return;
     let live = true;
     queueMicrotask(() => {
       if (!live) return;
@@ -387,10 +390,10 @@ export default function PartyForm({ account = 'guest' }: { account?: string } = 
       } catch { setStorage('failed'); }
     });
     return () => { live = false; };
-  }, [backupKey]);
+  }, [backupKey, example]);
 
   useEffect(() => {
-    if (storage !== 'ready' || backup) return;
+    if (example || storage !== 'ready' || backup) return;
     const write = () => {
       try {
         if (dirty) sessionStorage.setItem(backupKey, JSON.stringify({ savedAt: Date.now(), data: JSON.parse(snapshot) }));
@@ -404,7 +407,7 @@ export default function PartyForm({ account = 'guest' }: { account?: string } = 
       clearTimeout(timer);
       window.removeEventListener('pagehide', write);
     };
-  }, [storage, backup, dirty, snapshot, backupKey]);
+  }, [storage, backup, dirty, snapshot, backupKey, example]);
 
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {
@@ -566,6 +569,7 @@ export default function PartyForm({ account = 'guest' }: { account?: string } = 
   }
 
   async function saveCurrentCase(editedNotes?: StatementNotes) {
+    if (example) return;
     const previousSave = saveQueue.current;
     if (isLoadingSaved || deletingId !== null || (!editedNotes && (previousSave || caseOperationPending))) return;
     setIsSaving(true);
@@ -1403,19 +1407,33 @@ export default function PartyForm({ account = 'guest' }: { account?: string } = 
                 <span className="lc-count" aria-hidden="true" data-count={orderWarnings} />}</button>)}
         </nav>
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            className={button}
-            disabled={caseOperationPending}
-            onClick={openSavedModal}
-          >
-            불러오기
-          </button>
-          <button type="button" className={button} disabled={caseOperationPending} onClick={startNewCase}>새 자료</button>
-          <button id="lc-save" type="button" aria-keyshortcuts="Control+S Meta+S" className="lc-primary" disabled={caseOperationPending}
-            onClick={() => void saveCurrentCase()}>
-            {isSaving ? '저장 중...' : recordId ? '수정 저장' : '저장'}
-          </button>
+          {example ? <>
+            <strong className="text-sm text-teal-900">연습용 · 저장 안 됨</strong>
+            <button type="button" className={button} onClick={() => {
+              if (dirty && !window.confirm('예제에서 수정한 내용을 지우고 처음 값으로 돌아갈까요?')) return;
+              const data = partialCounterCase();
+              applyCase(data, null);
+              setBaseline(JSON.stringify({ court: '', caseNumber: '', applicationDate: '', parties: data.parties,
+                stages: data.stages, applicationCosts: data.applicationCosts }));
+              setNotice('예제를 처음 값으로 되돌렸습니다.', true);
+            }}>예제 초기화</button>
+          </> : <>
+            <a className="lc-example-link" href="/litigation-costs?example=partial-counter" target="_blank" rel="noopener noreferrer"
+              aria-label="일부반소 예제 열기 (새 탭)">일부반소 예제 ↗</a>
+            <button
+              type="button"
+              className={button}
+              disabled={caseOperationPending}
+              onClick={openSavedModal}
+            >
+              불러오기
+            </button>
+            <button type="button" className={button} disabled={caseOperationPending} onClick={startNewCase}>새 자료</button>
+            <button id="lc-save" type="button" aria-keyshortcuts="Control+S Meta+S" className="lc-primary" disabled={caseOperationPending}
+              onClick={() => void saveCurrentCase()}>
+              {isSaving ? '저장 중...' : recordId ? '수정 저장' : '저장'}
+            </button>
+          </>}
           {recordId !== null && (
             confirmDeleteId === recordId && !savedModalOpen ? (
               <div className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-red-50 px-2 py-1">
@@ -1468,6 +1486,17 @@ export default function PartyForm({ account = 'guest' }: { account?: string } = 
           })}
         </nav>}
       </div>
+      <details className="lc-guide" open={example}>
+        <summary>복잡사건 입력 안내 · 본소와 일부반소</summary>
+        {example && <p>이 탭에서 자유롭게 수정하고 계산해 보세요. 계정과 임시 자료에 저장되지 않습니다. 원래 사건으로 돌아가려면 이 탭을 닫으세요.</p>}
+        <ol>
+          <li><strong>① 사건·비용 입력</strong> 1심 원고를 지정한 뒤, 반소가 제기된 심급에서 반소와 일부반소를 선택합니다. 반소에 참여하는 당사자만 체크하세요. 항소심에서는 기존 반소에 대한 불복과 신규 반소를 구분하세요.</li>
+          <li><strong>청구와 비용</strong> 공동 지급을 구하는 청구는 상대방을 한 행에 묶어 소가를 한 번만 입력합니다. 본소나 반소에만 든 비용은 발생 범위를 지정하고 공통비용은 배분 기준을 확인하세요.</li>
+          <li><strong>② 부담주문 입력</strong> 판결에 따라 심급과 청구 범위, 당사자, 부담률을 지정합니다. 신청비용에 적용할 주문이 여러 개이면 주문을 지정하거나 부담률을 직접 입력하세요.</li>
+          <li><strong>③ 계산 결과</strong> 당사자별 산식과 지급 방향을 확인합니다. 일부반소 사건은 신청비용을 포함한 양쪽 합계에서 각각 10원 미만을 버린 뒤 상계합니다.</li>
+        </ol>
+        {example && <p>예제 원본 · 가·나·다·라가 A·B에게 본소를 제기하고 A만 가·나에게 반소를 제기했습니다. 항소심 소송총비용 주문을 적용하면 상환액 8건의 합계는 15,245,400원입니다.</p>}
+      </details>
       {storage === 'failed' && <p role="status" className="lc-recovery">
         이 탭의 임시 자료를 읽거나 저장하지 못했습니다. 화면을 닫기 전에 계정에 저장하세요.
       </p>}
@@ -1685,7 +1714,7 @@ export default function PartyForm({ account = 'guest' }: { account?: string } = 
         data-pane={stages.some(s => s.id === pane) ? 'stage' : pane} className="scroll-mt-40 space-y-4">
         <div className="rounded-xl border border-blue-200 bg-blue-50/40 p-4">
           <h2 id="cost-inputs-title" className="text-xl font-bold text-slate-900">① 사건·당사자·지출비용</h2>
-          <p className="mt-1 text-sm text-slate-600">참여 당사자와 심급별 지출 내역을 입력하세요. 판결의 부담 기준은 ②에서 따로 정합니다. 작성 중에도 저장할 수 있습니다.</p>
+          <p className="mt-1 text-sm text-slate-600">참여 당사자와 심급별 지출 내역을 입력하세요. 판결의 부담 기준은 ②에서 따로 정합니다.{!example && ' 작성 중에도 저장할 수 있습니다.'}</p>
         </div>
       {/* 1. 사건·당사자 */}
       <Section id="cost-parties" title="사건·당사자" open>
@@ -2311,7 +2340,7 @@ export default function PartyForm({ account = 'guest' }: { account?: string } = 
         </div>
         <CostReview preview={preview} onPreviewChange={setPreview} parties={parties} stages={stages} applicationCosts={applicationCosts}
           applicationCaseNumber={caseNumber} label={label} onGoToExpense={goToExpense}
-          statementNotes={statementNotes} onStatementNotesChange={saveStatementNotes}
+          statementNotes={statementNotes} onStatementNotesChange={example ? undefined : saveStatementNotes}
           onGoToOrders={() => goToStep('cost-orders')} onGoToApplication={() => goToStep('cost-inputs', 'cost-application')}
           onGoToApplicationBasis={() => goToStep('cost-orders', 'application-burden')} />
         {stages.some(stage => stage.rules.length > 0) && <details className="rounded-xl border border-slate-200 bg-white p-4">
@@ -2339,15 +2368,15 @@ export default function PartyForm({ account = 'guest' }: { account?: string } = 
             <span>피신청인 측 <b>{won(summary.totals.opponent)}</b></span>
           </div>
           <div className="lc-actions">
-            <span title="임시 자료는 이 탭에서만 복구할 수 있습니다. 계정에 보관하려면 저장하세요.">
+            {example ? <span>연습용 · 저장 안 됨</span> : <span title="임시 자료는 이 탭에서만 복구할 수 있습니다. 계정에 보관하려면 저장하세요.">
               {isSaving ? '저장 중' : !dirty ? recordId ? '저장 완료' : '새 자료' :
                 storage === 'failed' ? '미저장 · 임시저장 불가' : backup ? '미저장 · 복구 대기' :
                 written === snapshot ? '미저장 · 탭 임시보관' : '미저장'}
-            </span>
+            </span>}
             {summary.issues.length > 0 && <button type="button" className="lc-warning" aria-controls="lc-issues" aria-expanded={showIssues}
               onClick={() => setShowIssues(!showIssues)}>입력 확인 {summary.issues.length}건</button>}
-            <button type="button" className={button} disabled={caseOperationPending} onClick={startNewCase}>신규</button>
-            <button type="button" className={button} disabled={caseOperationPending} onClick={() => void saveCurrentCase()}>저장</button>
+            {!example && <button type="button" className={button} disabled={caseOperationPending} onClick={startNewCase}>신규</button>}
+            {!example && <button type="button" className={button} disabled={caseOperationPending} onClick={() => void saveCurrentCase()}>저장</button>}
             <button type="button" className="lc-primary" onClick={() => goToStep('cost-results')}>계산</button>
             <button type="button" className={button} disabled={!summary.ready}
               title={summary.ready ? '계산서 미리보기 · PDF 인쇄 · HWPX 저장' : '비용과 부담주문을 확인하세요.'}

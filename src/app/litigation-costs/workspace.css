@@ -307,3 +307,30 @@
   .lc-workspace .lc-print .no-print:first-child { border-bottom-color: var(--rule); }
 }
 @media screen { .lc-count[data-count]::before { content: "! " attr(data-count); } }
+
+@media screen {
+  .lc-example-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--control);
+    padding: 3px 10px;
+    border: 1px solid var(--accent);
+    border-radius: 3px;
+    color: #096966;
+    background: white;
+    font-weight: 600;
+  }
+  .lc-example-link:hover { background: var(--tint); }
+  .lc-guide {
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--accent);
+    padding: 6px 12px;
+    font-size: 13px;
+    line-height: 1.6;
+  }
+  .lc-guide summary { cursor: pointer; font-weight: 600; }
+  .lc-guide ol { margin: 6px 0; }
+  .lc-guide li { padding: 3px 0; border-top: 1px solid var(--line); }
+  .lc-guide strong { display: inline-block; min-width: 124px; color: #096966; }
+  .lc-guide p { margin-top: 5px; background: var(--tint); padding: 4px 8px; }
+}

@@ -286,3 +286,49 @@ test('신청인이 지급할 때 계산서에서 큰 금액인 ②를 먼저 표
   assert.ok(summary.startsWith('상계 후 ② − ①'));
   assert.ok(summary.endsWith('= ' + row.payable.n.toLocaleString('ko-KR') + '원'));
 });
+
+test('1심 일부반소에서 본소 전부 부담과 반소 절반 부담을 분리하고 불참자는 본소분만 받는다', () => {
+  const data = example();
+  data.parties = data.parties.filter(p => ['a','b','A'].includes(p.id));
+  const stage = data.stages[0];
+  stage.members = Object.fromEntries(data.parties.map(p => [p.id, stage.members[p.id]]));
+  stage.partialCounter.counterDefendantIds = ['a'];
+  stage.useClaimRelations = stage.useCounterClaimRelations = false;
+  stage.orderInput = 'entered';
+  const rule = data.stages[1].rules[0];
+  stage.rules = [
+    { ...rule, claim: '본소', scope: '1심 비용', mode: '2측 전부 부담' },
+    { ...rule, claim: '반소', scope: '1심 비용', id: 'other', left: ['a'], n: '1', d: '2' },
+  ];
+  const cost = stage.costs[4];
+  stage.costs = [
+    { ...cost, ids: ['a','b'], paid: '120', refund: '0', claim: '공통', claimSplit: '균분' },
+    { ...cost, id: 'otherCost', payer: 'A', ids: ['A'], shared: false, paid: '40', refund: '0', claim: '반소' },
+  ];
+  data.stages = [stage];
+  data.applicationCosts = [];
+  const result = calculate(data);
+  assert.deepEqual(result.errors, []);
+  assert.deepEqual(result.settlements.map(row => [row.a.id, row.offset.forward.n, row.offset.reverse.n, row.payable.n]),
+    [['a', 60n, 20n, 40n], ['b', 30n, 0n, 30n]]);
+  const html = require('react-dom/server').renderToStaticMarkup(require('react').createElement(
+    get('CostStatementModal').CostStatementModal, { ...data, label: p => p.name, onClose() {} }));
+  assert.match(html, /60원 − 20원 = 40원/);
+  assert.match(html, /30원 − 0원 = 30원/);
+});
+
+test('일부반소 신청비용의 자동 부담률이 서로 다르면 별도 주문 지정 전까지 정산을 보류한다', () => {
+  const data = example();
+  const rules = data.stages[1].rules;
+  rules[0].claim = '본소';
+  rules.push({ ...rules[0], id: 'counterRule', claim: '반소', n: '4' });
+  const result = calculate(data);
+  assert.match(result.errors.join(' '), /부담비율이 달라/);
+  assert.deepEqual(result.settlements, []);
+  const references = Object.fromEntries(['a','b','c','d'].map(owner => [owner,
+    Object.fromEntries(['A','B'].map(id => [id, { stageId: 's1', ruleId: ['c','d'].includes(owner) ? 'r3' : id === 'A' ? 'r1' : 'r2' }]))]));
+  for (const cost of data.applicationCosts) cost.application = { opponentIds: ['A','B'], orderReferences: references };
+  const linked = calculate(data);
+  assert.deepEqual(linked.errors, []);
+  assert.equal(linked.settlements.length, 8);
+});

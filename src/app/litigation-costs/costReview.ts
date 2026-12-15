@@ -710,7 +710,7 @@ function routeOwnerPortions(cost: Cost, stages: Stage[], index: number, parties:
       cost.stampEntry === 'expansion' ? cost.id : undefined, parties);
     const effectiveClaim = portion.claim ?? (!s.counter ? '본소' : undefined);
     const opponents = effectiveClaim ? claimOpponentIds(s, owner, parties, effectiveClaim) : undefined;
-    if (opponents) {
+    if (opponents && effectiveClaim && usesClaimRelations(s, effectiveClaim)) {
       const issue = claimRelationIssue(s, parties, effectiveClaim);
       if (issue) throw Error(issue);
     }
