@@ -332,3 +332,19 @@ test('일부반소 신청비용의 자동 부담률이 서로 다르면 별도 �
   assert.deepEqual(linked.errors, []);
   assert.equal(linked.settlements.length, 8);
 });
+
+test('청구 관계 한 칸의 오류를 비용별로 중복 안내하지 않고 해당 행을 식별한다', () => {
+  const { parties, stages, applicationCosts } = example();
+  const summary = () => get('workspaceTools').workspaceSummary(parties, stages, applicationCosts);
+  const row = stages[0].claimRelations[0];
+  const original = row.amount;
+  row.amount = '';
+  const { issues, ready } = summary();
+  assert.equal(ready, false);
+  assert.equal(issues.length, 1);
+  assert.equal(issues[0].stageId, stages[0].id);
+  assert.deepEqual(issues[0].relation, { claim: '본소', id: row.id, field: 'amount',
+    costIds: ['c1', 'c2', 'c3', 'c5', 'c7'] });
+  row.amount = original;
+  assert.equal(summary().ready, true);
+});

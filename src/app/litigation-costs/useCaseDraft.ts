@@ -1,7 +1,7 @@
 'use client';
 
-import { useState } from 'react';
-import { type Cost, type Level, type Party, type Stage } from './caseInput';
+import { useRef, useState } from 'react';
+import { type Cost, type Party, type Stage } from './caseInput';
 
 // Draft state is separate from request status, dialogs and calculation results.
 export function useCaseDraft(initialParties: Party[], createStages: () => Stage[], initialCosts: Cost[] = []) {
@@ -10,10 +10,10 @@ export function useCaseDraft(initialParties: Party[], createStages: () => Stage[
   const [applicationDate, setApplicationDate] = useState('');
   const [parties, setParties] = useState<Party[]>(initialParties);
   const [stages, setStages] = useState<Stage[]>(createStages);
-  const [activeStageLevel, setActiveStageLevel] = useState<Level>('1심');
-  const [showAllStages, setShowAllStages] = useState(false);
+  const [pane, setPane] = useState('all');
+  const positions = useRef<Record<string, number>>({});
   const [applicationCosts, setApplicationCosts] = useState<Cost[]>(initialCosts);
   return { court, setCourt, caseNumber, setCaseNumber, applicationDate, setApplicationDate,
-    parties, setParties, stages, setStages, activeStageLevel, setActiveStageLevel,
-    showAllStages, setShowAllStages, applicationCosts, setApplicationCosts };
+    parties, setParties, stages, setStages, pane, setPane,
+    positions, applicationCosts, setApplicationCosts };
 }

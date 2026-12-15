@@ -81,7 +81,7 @@ test('1심 주문 반영 후 삭제 버튼 옆에 요약이 표시되며 원문�
   assert.match(text(header()), /피신청인\(원고\) 전부 부담/);
   stages[0].members.b.role = '';
   assert.match(text(header()), /피신청인 전부 부담/);
-  const memo = () => nodes(render(), n => n.type === 'details' && text(n).includes('판결문 부담주문 원문·메모'))[0];
+  const memo = () => nodes(render(), n => n.type === 'details' && text(n).startsWith('판결문 부담주문 원문·메모'))[0];
   assert(!memo().props.open);
   assert.match(text(memo()), /원문·메모 \(선택\)/);
   const note = '판결문 원문 참고';
@@ -147,7 +147,7 @@ test('저장된 신청인 전부 부담과 원문 기록은 상태를 표시하�
   appeal.rules = [{ ...suggestedOrder(appeal, parties, 1, 'appeal'), mode: '원문만 기록', text: originalText }];
   assert.match(text(render()), /신청인 전부 부담.*1심 비용/);
   assert.match(text(appealSection()), /주문 1원문만 기록/);
-  const memo = nodes(appealSection(), n => n.type === 'details' && text(n).includes('판결문 부담주문 원문·메모'))[0];
+  const memo = nodes(appealSection(), n => n.type === 'details' && text(n).startsWith('판결문 부담주문 원문·메모'))[0];
   assert.equal(memo.props.open, true);
   assert.equal(nodes(appealSection(), n => n.type === 'textarea')[0].props.value, originalText);
   assert.equal(appeal.rules[0].mode, '원문만 기록');

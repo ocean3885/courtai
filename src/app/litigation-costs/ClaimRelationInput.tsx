@@ -159,6 +159,7 @@ function ClaimMatrixTable({
         className={`${input.replace('mt-1 ', '').replace('h-11', 'h-9').replace('py-2', 'py-1')} text-right tabular-nums text-sm`}
         value={formatAmountInput(value)}
         placeholder={covered.length ? "별도 금액만 입력" : "청구 없음"}
+        data-relation={existing?.id}
         aria-label={`${pair} 안분 기준 소가 (원)`}
         inputMode="numeric"
         aria-invalid={invalid}
@@ -217,9 +218,9 @@ function ClaimMatrixTable({
               {extraRows.map((row, idx) => {
                 const selected = claimPlaintiffs(row);
                 return (
-                  <tr key={row.id}>
+                  <tr key={row.id} data-relation={row.id}>
                     <th scope="row">{idx + 1}</th>
-                    <td>
+                    <td data-side="plaintiff">
                       <div className="flex flex-wrap gap-x-3 gap-y-1">
                         {plaintiffs.map(p => (
                           <label key={p.id} className="inline-flex items-center gap-1">
@@ -230,7 +231,7 @@ function ClaimMatrixTable({
                         ))}
                       </div>
                     </td>
-                    <td>
+                    <td data-side="defendant">
                       <div className="flex flex-wrap gap-x-3 gap-y-1">
                         {defendants.map(d => (
                           <label key={d.id} className="inline-flex items-center gap-1">
@@ -246,6 +247,13 @@ function ClaimMatrixTable({
                         change={amount => onChange(rows.map(item => item.id === row.id ? { ...item, amount } : item))} />
                     </td>
                     <td>
+                      <button type="button" className={button} disabled={rows.length >= 500}
+                        aria-label={`${scopePrefix}공통 청구 ${idx + 1} 상대방 복사`}
+                        onClick={() => onChange([...rows, {
+                          id: crypto.randomUUID(), common: true, amount: '',
+                          plaintiffId: plaintiffs.length === 1 ? plaintiffs[0].id : '',
+                          defendantIds: [...row.defendantIds],
+                        }])}>상대방 복사</button>
                       <button type="button" className={button} aria-label={`${scopePrefix}공통 청구 ${idx + 1} 삭제`}
                         onClick={() => onChange(rows.filter(item => item.id !== row.id))}>삭제</button>
                     </td>
@@ -474,6 +482,16 @@ export function ClaimRelationInput({
         {pRole}와 {dRole} 사이의 청구별 소가를 표에 입력해 공동 변호사보수·인지대 귀속과 상대방 배분 비율에 사용합니다.
         공동 지급을 구하는 경우 공통 청구 한 행에 당사자를 모두 선택하고 금액을 한 번만 입력하세요. 변호사보수 한도는 {level} {claim} 전체 소가를 사용합니다.
       </p>
+      {canAdd && !rows.length && (natural(stageValue) ?? 0n) > 0n && (
+        <div className="lc-fill-values">
+          <button type="button" className={button} onClick={() => change([{
+            id: crypto.randomUUID(), common: true, plaintiffId: plaintiffs[0].id,
+            additionalPlaintiffIds: plaintiffs.slice(1).map(p => p.id),
+            defendantIds: defendants.map(p => p.id), amount: stageValue,
+          }])}>전체 소가로 공통 청구 1건 입력</button>
+          <span>{pRole} {plaintiffs.length}명 → {dRole} {defendants.length}명 · {num(BigInt(stageValue))}원</span>
+        </div>
+      )}
       {(rows.length > 0 || allocateScope) && (
         <label className="flex items-center gap-2 text-sm">
           <input

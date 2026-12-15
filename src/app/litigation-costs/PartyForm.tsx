@@ -1,5 +1,10 @@
 'use client';
 
+import { PartyGrid } from './PartyGrid';
+import { partyLimit, partyNumber, pasteParties } from './partyBatch';
+import type { ClipboardEvent } from 'react';
+import { StageOverview } from './StageOverview';
+import { suggestAmounts, individualPatch } from './allocationReuse';
 import { PriorAllocation } from './PriorAllocation';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { moveField, readBackup, workspaceSummary, type InputIssue } from './workspaceTools';
@@ -26,7 +31,6 @@ import {
   type Rule,
   type Group,
   type PartySide,
-  type AppealClaimValues,
   type AppealValues,
   type ClaimExpansion,
   type Party,
@@ -36,7 +40,8 @@ import {
   type Cost,
 } from './caseInput';
 import { CostReview } from './CostReview';
-import { ClaimAllocationSection, openStageAllocation } from './ClaimAllocationSection';
+import { ClaimAllocationSection, allocationId, openStageAllocation } from './ClaimAllocationSection';
+import { orderInputId } from './burdenOrders';
 import { BurdenOrderSection } from './BurdenOrderSection';
 import { ApplicationBurdenSection } from './ApplicationBurdenSection';
 import { commonApplicationBasis } from './applicationCosts';
@@ -54,9 +59,11 @@ import { isTotalStamp } from './stampCosts';
 import { stageClaimStructure } from './relationValues';
 import { appealCounterFilingCandidates, appealCounterFilingIds, availableFeeParties, hasCounterAppeal, isNewAppealCounter } from './appealCounter';
 import { ExamplePicker } from './ExamplePicker';
+import { blankAppealClaim, blankStage as stage } from './caseSetup';
+import { CaseSetup } from './CaseSetup';
 import type { CaseExample } from './examples';
 import { useCaseDraft } from './useCaseDraft';
-import { patchCaseStage, changeAppealValues, createStageCost } from './caseCommands';
+import { patchCaseStage, changeAppealValues, createStageCost, copyExpenseSettings } from './caseCommands';
 import { listSavedCases, loadLitigationCase, saveLitigationCase, deleteLitigationCase, type SavedLitigationCase } from './caseRepository';
 
 const roleOptionsByLevel: Record<Level, readonly string[]> = {
@@ -82,35 +89,6 @@ const initialParties: Party[] = [
 const member = (number = ''): Member => ({
   role: '', number, numberIsDefault: number ? true : undefined, value: '', counterRole: '',
 });
-const blankAppealClaim = (): AppealClaimValues => ({
-  appellantSide: '미선택',
-  plaintiff: { partyIds: [], amount: '' }, defendant: { partyIds: [], amount: '' },
-});
-const partyNumber = (party: Party, list: Party[]): string => {
-  const sameSideParties = list.filter((candidate) =>
-    candidate.group === party.group &&
-    (party.group !== '신청외' || isApplicantSideParty(candidate) === isApplicantSideParty(party))
-  );
-  return String(sameSideParties.findIndex((candidate) => candidate.id === party.id) + 1);
-};
-const stage = (id: string, level: Level = '1심'): Stage => ({
-  id,
-  level,
-  valueMode: '합산',
-  applicantValueMode: '합산',
-  opponentValueMode: '합산',
-  number: '',
-  value: '',
-  useIndividualValues: false,
-  allocationByClaim: true,
-  members: {},
-  counter: '',
-  counterValue: '',
-  costs: [],
-  rules: [],
-  orderInput: 'pending',
-});
-
 function defaultFirstOrder(stageId: string): Rule {
   return {
     id: stageId + '-default-order',
@@ -145,14 +123,49 @@ const stageCheckbox =
 const natural = (v: string) => (/^\d{1,16}$/.test(v) ? BigInt(v) : null);
 const won = (v: bigint) => v.toLocaleString('ko-KR') + '원';
 
-function PartyDirectory({ parties, stages, label, add, remove, rename, number, visit }: {
+function PartyDirectory({ parties, stages, label, add, remove, rename, number, visit, applyBatch }: {
   parties: Party[]; stages: Stage[]; label: (p: Party) => string;
   add: (group: Group, side: PartySide) => string; remove: (p: Party) => void;
   rename: (id: string, value: string) => void; number: (id: string, value: string) => void;
+  applyBatch: (parties: Party[], stages: Stage[]) => void;
   visit: (stage: Stage, level: Level) => void;
 }) {
   const [selected, select] = useState('');
   const [query, search] = useState('');
+  const [bulk, setBulk] = useState(false);
+  const [feedback, setFeedback] = useState('');
+  const root = useRef<HTMLDivElement>(null);
+  const focusId = useRef('');
+  useEffect(() => {
+    if (!focusId.current || !root.current) return;
+    const field = bulk
+      ? Array.from(root.current.querySelectorAll<HTMLInputElement>('input[data-party]')).find(el => el.dataset.party === focusId.current)
+      : root.current.querySelector<HTMLInputElement>('.lc-person input');
+    focusId.current = '';
+    field?.focus();
+    field?.select();
+  }, [bulk, selected, parties]);
+
+  function paste(e: ClipboardEvent, p: Party) {
+    const text = e.clipboardData.getData('text/plain');
+    if (!/[\r\n\t]/.test(text)) return;
+    e.preventDefault();
+    if (e.target instanceof HTMLInputElement && e.target.inputMode === 'numeric') {
+      setFeedback('여러 행은 이름 칸에 붙여넣으세요.');
+      return;
+    }
+    const result = pasteParties(parties, stages, p, text, uid);
+    if ('error' in result) {
+      setFeedback(result.error || '입력 내용을 확인하세요.');
+      return;
+    }
+    applyBatch(result.parties, result.stages);
+    setBulk(true);
+    search('');
+    select(result.last);
+    focusId.current = result.last;
+    setFeedback(result.count + '명 입력 완료');
+  }
   const matches = parties.filter(p => label(p).includes(query.trim()));
   const party = matches.find(p => p.id === selected) || matches[0];
   const first = stages.find((s, i) => stageLevel(s, i) === '1심');
@@ -165,13 +178,34 @@ function PartyDirectory({ parties, stages, label, add, remove, rename, number, v
     if (top < panel.scrollTop) panel.scrollTop = top;
     else if (row.offsetTop + row.offsetHeight > panel.scrollTop + panel.clientHeight)
       panel.scrollTop = row.offsetTop + row.offsetHeight - panel.clientHeight;
-  }, [party?.id, query]);
+  }, [party?.id, query, bulk]);
   const identity = (p: Party) => label({ ...p, name: '' });
   const create = (group: Group, side: PartySide) => {
     search('');
-    select(add(group, side));
+    setFeedback('');
+    focusId.current = add(group, side);
+    select(focusId.current);
   };
-  return <div className="lc-directory">
+  const actions = <>
+    <button type="button" aria-pressed={bulk} onClick={() => {
+      setBulk(!bulk);
+      setFeedback('');
+      search('');
+    }}>{bulk ? '개별 입력' : '일괄 입력'}</button>
+    <button type="button" disabled={parties.length >= partyLimit} onClick={() => create('신청인', '신청인측')}>+ 신청인 추가</button>
+    <button type="button" disabled={parties.length >= partyLimit} onClick={() => create('피신청인', '피신청인측')}>+ 피신청인 추가</button>
+    <button type="button" disabled={parties.length >= partyLimit} onClick={() => create('신청외', '신청인측')}>+ 신청인 측 신청외</button>
+    <button type="button" disabled={parties.length >= partyLimit} onClick={() => create('신청외', '피신청인측')}>+ 피신청인 측 신청외</button>
+  </>;
+  return <div ref={root}>
+    {bulk ? <>
+      <div className="lc-heading">
+        <strong>당사자 일괄 입력 · {parties.length}명</strong>
+        <div className="flex flex-wrap gap-1">{actions}</div>
+      </div>
+      <PartyGrid parties={parties} first={first} label={label} rename={rename} number={number} paste={paste}
+        remove={remove} edit={p => { select(p.id); setBulk(false); setFeedback(''); focusId.current = p.id; }} />
+    </> : <div className="lc-directory">
     <div>
       <div className="lc-heading">
         <strong>당사자 목록 · {parties.length}명</strong>
@@ -191,14 +225,11 @@ function PartyDirectory({ parties, stages, label, add, remove, rename, number, v
       <div className="lc-heading">
         <strong>당사자 정보 입력</strong>
         <div className="flex flex-wrap gap-1">
-          <button type="button" onClick={() => create('신청인', '신청인측')}>+ 신청인 추가</button>
-          <button type="button" onClick={() => create('피신청인', '피신청인측')}>+ 피신청인 추가</button>
-          <button type="button" onClick={() => create('신청외', '신청인측')}>+ 신청인 측 신청외</button>
-          <button type="button" onClick={() => create('신청외', '피신청인측')}>+ 피신청인 측 신청외</button>
+          {actions}
         </div>
       </div>
       {party ? <>
-        <div className="lc-person" key={party.id}>
+        <div className="lc-person" key={party.id} onPaste={e => paste(e, party)}>
           <Field label={identity(party) + ' 이름'} value={party.name}
             change={name => { select(party.id); search(''); rename(party.id, name); }} />
           {first?.members[party.id] && <label className="lc-field"><span>1심 번호</span>
@@ -221,6 +252,8 @@ function PartyDirectory({ parties, stages, label, add, remove, rename, number, v
         </div>
       </> : <p className="p-2">목록에서 당사자를 선택하거나 새로 추가하세요.</p>}
     </div>
+    </div>}
+    {feedback && <p className="lc-batch-message" role="status">{feedback}</p>}
   </div>;
 }
 
@@ -372,11 +405,11 @@ function hasStageData(s: Stage): boolean {
   );
 }
 
-export default function PartyForm({ account = 'guest', example }: { account?: string; example?: CaseExample } = {}) {
+export default function PartyForm({ account = 'guest', example, template }: { account?: string; example?: CaseExample; template?: CaseExample } = {}) {
   const sample = useMemo(() => example?.create(), [example]);
   const { court, setCourt, caseNumber, setCaseNumber, applicationDate, setApplicationDate,
-    parties, setParties, stages, setStages, activeStageLevel, setActiveStageLevel,
-    showAllStages, setShowAllStages, applicationCosts, setApplicationCosts } = useCaseDraft(sample?.parties ?? initialParties,
+    parties, setParties, stages, setStages, pane, setPane,
+    positions, applicationCosts, setApplicationCosts } = useCaseDraft(sample?.parties ?? initialParties,
       () => sample?.stages ?? [{ ...stage('first', '1심'), members: { a: member('1'), b: member('1') } }], sample?.applicationCosts);
   const [notification, setNotification] = useState({ message: '', autoDismiss: false });
   const notice = notification.message;
@@ -394,12 +427,11 @@ export default function PartyForm({ account = 'guest', example }: { account?: st
   const [caseRevision, setCaseRevision] = useState(0);
   const omittedOrdersRef = useRef<Record<string, Rule[]>>({});
   const [mainSideChange, setMainSideChange] = useState<{ id: string; target: string } | null>(null);
-  const [navigation, setNavigation] = useState<{ step: WorkflowStep; target?: string; fallback?: string }>({ step: 'cost-inputs' });
+  const [navigation, setNavigation] = useState<{ step: WorkflowStep; target?: string; fallback?: string; restore?: number; relation?: InputIssue['relation'] }>({ step: 'cost-inputs' });
   const [statementNotes, setStatementNotes] = useState<StatementNotes>();
   const saveQueue = useRef<Promise<number | null> | null>(null);
   const caseOperationPending = isSaving || isLoadingSaved || deletingId !== null;
 
-  const [pane, setPane] = useState('all');
   const [showIssues, setShowIssues] = useState(false);
   const [preview, setPreview] = useState(false);
   const summary = useMemo(() => workspaceSummary(parties, stages, applicationCosts), [parties, stages, applicationCosts]);
@@ -466,13 +498,15 @@ export default function PartyForm({ account = 'guest', example }: { account?: st
   function inspect(issue: InputIssue) {
     setShowIssues(false);
     if (issue.target === 'order' || issue.target === 'basis') {
-      goToStep('cost-orders', issue.target === 'basis' ? 'application-burden' : issue.stageId ? 'lc-orders-' + issue.stageId : 'cost-orders');
+      const stageTarget = issue.stageId ? 'lc-orders-' + issue.stageId : 'cost-orders';
+      goToStep('cost-orders', issue.target === 'basis' ? 'application-burden'
+        : issue.stageId && issue.ruleId ? orderInputId(issue.stageId, issue.ruleId) : stageTarget, stageTarget);
     } else if (issue.costId) goToExpense(issue.stageId, issue.costId);
     else if (issue.target === 'application') goToStep('cost-inputs', 'cost-application');
     else {
-      const i = stages.findIndex(s => s.id === issue.stageId);
-      if (i >= 0) setActiveStageLevel(stageLevel(stages[i], i));
-      goToStep('cost-inputs', issue.stageId ? 'cost-stage-' + issue.stageId : 'cost-inputs');
+      if (issue.stageId && issue.relation) {
+        goToStep('cost-inputs', allocationId(issue.stageId, issue.relation.claim), 'cost-stage-' + issue.stageId, issue.relation);
+      } else goToStep('cost-inputs', issue.stageId ? 'cost-stage-' + issue.stageId : 'cost-inputs');
     }
   }
 
@@ -492,12 +526,31 @@ export default function PartyForm({ account = 'guest', example }: { account?: st
 
   useEffect(() => {
     if (!navigation.target) return;
+    if (navigation.restore !== undefined) {
+      document.getElementById(navigation.step)?.focus({ preventScroll: true });
+      window.scrollTo(0, navigation.restore);
+      return;
+    }
     const target = document.getElementById(navigation.target) ||
       (navigation.fallback ? document.getElementById(navigation.fallback) : null) ||
       document.getElementById(navigation.step);
     if (!target) return;
     for (let details = target.closest('details'); details; details = details.parentElement?.closest('details') ?? null) {
       details.open = true;
+    }
+    const relation = navigation.relation;
+    if (relation) {
+      const row = Array.from(target.querySelectorAll<HTMLElement>('[data-relation]'))
+        .find(node => node.dataset.relation === relation.id);
+      const field = row?.matches('input') ? row : row?.querySelector<HTMLElement>(
+        relation.field === 'amount' ? 'input[inputmode=numeric]' : '[data-side=' + relation.field + '] input'
+      );
+      const location = field ?? target.querySelector<HTMLElement>('.lc-fold > summary') ?? target;
+      for (let parent = location.closest('details'); parent; parent = parent.parentElement?.closest('details') ?? null)
+        parent.open = true;
+      location.focus({ preventScroll: true });
+      location.scrollIntoView({ block: 'center', inline: 'nearest' });
+      return;
     }
     if (navigation.target !== navigation.step) {
       target.classList.add('lc-locate');
@@ -513,10 +566,23 @@ export default function PartyForm({ account = 'guest', example }: { account?: st
     target.scrollIntoView({ block: 'start' });
   }, [navigation]);
 
-  function goToStep(step: WorkflowStep, target: string = step, fallback?: string) {
-    setPane('all');
+  function goToStep(step: WorkflowStep, target: string = step, fallback?: string, relation?: InputIssue['relation']) {
+    const changing = step !== navigation.step;
+    if (changing && typeof window !== 'undefined') positions.current[navigation.step] = window.scrollY;
+    if (step === 'cost-inputs' && target !== step) {
+      const section = fallback ?? target;
+      if (section === 'cost-application') setPane('application');
+      else if (section.startsWith('cost-stage-')) setPane(section.slice('cost-stage-'.length));
+    }
     setShowIssues(false);
-    setNavigation({ step, target, fallback });
+    setNavigation({ step, target, fallback, relation,
+      restore: changing && target === step ? positions.current[step] : undefined });
+  }
+
+  function selectPane(id: string) {
+    setPane(id);
+    goToStep('cost-inputs', id === 'all' ? 'cost-inputs' : id === 'application' ? 'cost-application'
+      : id === 'basic' || id === 'people' ? 'cost-parties' : 'cost-stage-' + id);
   }
 
   function openSavedModal() {
@@ -545,8 +611,6 @@ export default function PartyForm({ account = 'guest', example }: { account?: st
   }
 
   function applyCase(data: LitigationCostCaseData, id: number | null) {
-    const firstStage = data.stages[0];
-    const level = firstStage ? stageLevel(firstStage, 0) : '1심';
     setCourt(data.court);
     setCaseNumber(data.caseNumber);
     setApplicationDate(data.applicationDate);
@@ -557,8 +621,8 @@ export default function PartyForm({ account = 'guest', example }: { account?: st
     setRecordId(id);
     setConfirmDeleteId(null);
     setSavedModalOpen(false);
-    setShowAllStages(false);
-    setActiveStageLevel(level);
+    positions.current = {};
+    setPane('all');
     setMainSideChange(null);
     goToStep('cost-inputs');
     omittedOrdersRef.current = {};
@@ -671,9 +735,13 @@ export default function PartyForm({ account = 'guest', example }: { account?: st
     return [groupText, bucket.findIndex((q) => q.id === p.id) + 1, p.name].filter(Boolean).join(' ');
   };
   const presentLevels = stages.map((s, i) => stageLevel(s, i));
-  const currentActiveLevel: Level = presentLevels.includes(activeStageLevel)
-    ? activeStageLevel
-    : presentLevels[0] || '1심';
+  const panes = [
+    ['all', '전체'], ['basic', '기본사항'], ['people', '당사자'],
+    ...stages.map((stage, i) => [stage.id, stageLevel(stage, i)]), ['application', '신청비용'],
+  ];
+  const paneIndex = panes.findIndex(([id]) => id === pane);
+  const previousPane = paneIndex > 1 ? panes[paneIndex - 1] : undefined;
+  const nextPane = paneIndex > 0 ? panes[paneIndex + 1] : undefined;
   const firstStage = stages.find((s, index) => stageLevel(s, index) === '1심');
   const firstPlaintiffSide = firstStage && (firstStage.mainValueTarget || inferFirstStagePlaintiffSide(firstStage, parties));
 
@@ -770,12 +838,8 @@ export default function PartyForm({ account = 'guest', example }: { account?: st
   }, [applyFirstStagePartyDefaults, firstPlaintiffSide, parties, stages, setStages]);
 
   function toggleStageLevel(lv: Level, checked: boolean) {
-    setPane('all');
     if (checked) {
-      if (presentLevels.includes(lv)) {
-        setActiveStageLevel(lv);
-        return;
-      }
+      if (presentLevels.includes(lv)) return;
       setNotice('');
       setStages((old) => {
         const defaultMembers = lv === '1심'
@@ -794,7 +858,6 @@ export default function PartyForm({ account = 'guest', example }: { account?: st
         );
         return sortStagesByLevel([...old, { ...next, members: defaultMembers, rules }]);
       });
-      setActiveStageLevel(lv);
       return;
     }
     const target = stages.find((s, i) => stageLevel(s, i) === lv);
@@ -955,6 +1018,8 @@ export default function PartyForm({ account = 'guest', example }: { account?: st
     const allBundles = s[bundleKey] || [];
     const sideBundles = allBundles.filter((row) => isApplicantBundle(row) === isAppSide);
     const individualValuesEnabled = hasCounterValue ? s.useCounterIndividualValues === true : s.useIndividualValues !== false;
+    const suggestion = individualValuesEnabled && !sideBundles.length
+      ? suggestAmounts(s, claim, sidePeople, stageClaimValueWithExpansion(s, claim)) : undefined;
     const columnLayout = 'grid-cols-1';
     const compactControl =
       'block w-full min-w-0 rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-2 focus:outline-blue-600';
@@ -1021,6 +1086,15 @@ export default function PartyForm({ account = 'guest', example }: { account?: st
         {individualValuesEnabled && sidePeople.length > 1 && <p className="text-xs text-slate-500">
           합산·흡수·기타는 당사자별·관계별 소가와 전체 소가의 관계를 기록합니다.
         </p>}
+        {suggestion && <div className="lc-fill-values">
+          <button type="button" className={button}
+            aria-label={claim + ' ' + sideTitle + ' ' + suggestion.action}
+            onClick={() => patchStage(s.id, individualPatch(s, claim, suggestion.values))}>
+            {suggestion.action}
+          </button>
+          <span>빈칸 {suggestion.values.size}명 · 1인당 {won(suggestion.base)}
+            {suggestion.extra > 0 && ` (위에서 ${suggestion.extra}명은 1원씩 추가)`}</span>
+        </div>}
         {sidePeople.length === 0 ? (
           <p className={small}>참여 중인 {isAppSide ? '신청인' : '피신청인'}이 없습니다.</p>
         ) : sidePeople.length === 1 ? (() => {
@@ -1191,8 +1265,6 @@ export default function PartyForm({ account = 'guest', example }: { account?: st
   }
 
   function goToExpense(stageId: string | undefined, costId: string) {
-    const index = stages.findIndex(stage => stage.id === stageId);
-    if (index >= 0) setActiveStageLevel(stageLevel(stages[index], index));
     goToStep('cost-inputs', expenseInputId(stageId, costId), stageId ? 'cost-stage-' + stageId : 'cost-application');
   }
 
@@ -1465,7 +1537,15 @@ export default function PartyForm({ account = 'guest', example }: { account?: st
             >
               불러오기
             </button>
-            <button type="button" className={button} disabled={caseOperationPending} onClick={startNewCase}>새 자료</button>
+            <button type="button" className={button} disabled={caseOperationPending} onClick={startNewCase}>신규</button>
+            <CaseSetup template={template} pending={caseOperationPending || storage === 'loading'} backup={Boolean(backup)}
+              create={data => {
+                if (caseOperationPending || backup || !canReplace()) return false;
+                applyCase(data, null);
+                selectPane('basic');
+                setNotice('새 사건을 구성했습니다. 기본사항과 당사자, 심급별 참여 범위를 확인하세요.', true);
+                return true;
+              }} />
             <button id="lc-save" type="button" aria-keyshortcuts="Control+S Meta+S" className="lc-primary" disabled={caseOperationPending}
               onClick={() => void saveCurrentCase()}>
               {isSaving ? '저장 중...' : recordId ? '수정 저장' : '저장'}
@@ -1503,26 +1583,27 @@ export default function PartyForm({ account = 'guest', example }: { account?: st
           )}
         </div>
         {navigation.step === 'cost-inputs' && <nav className="lc-subnav" aria-label="입력 구역">
-          {[
-            ['all', '전체'], ['basic', '기본사항'], ['people', '당사자'],
-            ...stages.map((s, i) => [s.id, stageLevel(s, i)]), ['application', '신청비용'],
-          ].map(([id, name]) => {
-            const index = stages.findIndex(s => s.id === id);
+          {panes.map(([id, name]) => {
             const count = summary.issues.filter(issue => issue.target === 'input' && issue.stageId === id ||
               id === 'application' && issue.target === 'application').length;
             return <button type="button" key={id} aria-pressed={pane === id}
-              onClick={() => {
-                if (index >= 0) {
-                  setActiveStageLevel(stageLevel(stages[index], index));
-                  setShowAllStages(false);
-                }
-                goToStep('cost-inputs', index >= 0 ? 'cost-stage-' + id :
-                  id === 'application' ? 'cost-application' : id === 'all' ? 'cost-inputs' : 'cost-parties');
-                setPane(id);
-              }}>{name}{count > 0 && <span className="lc-count">! {count}</span>}</button>;
+              onClick={() => selectPane(id)}>{name}{count > 0 && <span className="lc-count">! {count}</span>}</button>;
           })}
         </nav>}
       </div>
+      <details className="lc-progress">
+        <summary>진행 현황 · 당사자 {parties.length}명 · 심급 {stages.length}개 · 비용 {stages.reduce((n, s) => n + s.costs.length, applicationCosts.length)}건
+          {' · '}{summary.issues.length ? `확인 필요 ${summary.issues.length}건` : summary.ready ? '계산 가능' : '입력 중'}</summary>
+        <div>
+          <button type="button" onClick={() => selectPane('basic')}>기본사항 · {court && caseNumber && applicationDate ? '입력됨' : '입력 확인'}</button>
+          <button type="button" onClick={() => selectPane('people')}>당사자명 · {parties.filter(p => p.name.trim()).length}/{parties.length}명</button>
+          {stages.map((s, i) => <button type="button" key={s.id} onClick={() => selectPane(s.id)}>
+            {stageLevel(s, i)} · {Object.keys(s.members).length}명 · 비용 {s.costs.length}건</button>)}
+          <button type="button" onClick={() => selectPane('application')}>신청비용 · {applicationCosts.length}건</button>
+          <button type="button" onClick={() => goToStep('cost-orders')}>부담주문 · {stages.reduce((n, s) => n + s.rules.length, 0)}건 · 상급심 적용 {stages.filter(s => s.orderInput === 'inherit').length}개 심급</button>
+          {summary.issues.length > 0 && <button type="button" onClick={() => setShowIssues(true)}>확인 항목 펼치기</button>}
+        </div>
+      </details>
       {example ? <details className="lc-guide" open>
         <summary>예시 {example.no} · {example.title} · 사건 해설</summary>
         <ol>
@@ -1536,6 +1617,7 @@ export default function PartyForm({ account = 'guest', example }: { account?: st
         </ol>
         <p>연습용 자료는 계정과 임시 자료에 저장되지 않습니다. 원래 사건으로 돌아가려면 이 탭을 닫으세요.</p>
         <button type="button" className={button} onClick={() => goToStep('cost-results')}>계산 결과 보기</button>
+        <a className="ml-3 underline" href={`/litigation-costs?template=${example.id}`} target="_blank" rel="noopener noreferrer">이 유형으로 새 사건 작성</a>
       </details> : <details className="lc-guide">
         <summary>복잡사건 입력 안내 · 본소와 일부반소</summary>
         <ol>
@@ -1781,13 +1863,10 @@ export default function PartyForm({ account = 'guest', example }: { account?: st
         </div>
 
         <PartyDirectory key={caseRevision} parties={parties} stages={stages} label={label}
+          applyBatch={(next, nextStages) => { setNotice(''); setParties(next); setStages(nextStages); }}
           add={addParty} remove={dropParty} number={changeFirstStageNumber}
           rename={(id, name) => setParties(old => old.map(p => p.id === id ? { ...p, name } : p))}
-          visit={(stage, level) => {
-            setShowAllStages(false);
-            setActiveStageLevel(level);
-            goToStep('cost-inputs', 'cost-stage-' + stage.id);
-          }} />
+          visit={stage => selectPane(stage.id)} />
 
         {(parties.length > 2 || stages.length > 1) && (
           <details className="rounded-lg border border-slate-200 bg-slate-50/40 px-3.5 py-2.5">
@@ -1860,47 +1939,9 @@ export default function PartyForm({ account = 'guest', example }: { account?: st
             );
           })}
         </div>
-        {stages.length > 1 && (
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-medium text-slate-600">화면 표시:</span>
-            {stages.map((s, i) => {
-              const lv = stageLevel(s, i);
-              const isSelected = !showAllStages && currentActiveLevel === lv;
-              return (
-                <button
-                  key={s.id}
-                  type="button" aria-pressed={isSelected}
-                  onClick={() => {
-                    setShowAllStages(false);
-                    setActiveStageLevel(lv);
-                    setPane(s.id);
-                  }}
-                  className={`rounded-md border px-3 py-1.5 text-sm font-semibold ${
-                    isSelected
-                      ? 'border-slate-900 bg-slate-900 text-white'
-                      : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  {lv}만 보기
-                </button>
-              );
-            })}
-            <button
-              type="button"
-              onClick={() => { setPane('all'); setShowAllStages((v) => !v); }}
-              className={`rounded-md border px-3 py-1.5 text-sm font-medium ${
-                showAllStages
-                  ? 'border-slate-900 bg-slate-900 text-white'
-                  : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-100'
-              }`}
-            >
-              {showAllStages ? '심급 탭으로 접기' : '전 심급 한눈에 펼치기'}
-            </button>
-          </div>
-        )}
       </div>
 
-      {stages.length === 0 && (
+      {stages.length === 0 && (pane === 'basic' || pane === 'all') && (
         <p className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-sm text-slate-600">
           위 ‘포함할 본안 심급’에서 입력할 심급(1심 · 항소심 · 상고심)을 하나 이상 체크하세요.
         </p>
@@ -1909,8 +1950,7 @@ export default function PartyForm({ account = 'guest', example }: { account?: st
       {/* 3. 선택된 심급 카드 */}
       {stages.map((s, index) => {
         const sLevel = stageLevel(s, index);
-        const isVisible = showAllStages || stages.length === 1 || currentActiveLevel === sLevel;
-        if (!isVisible) return null;
+        if (pane !== 'all' && pane !== s.id) return null;
 
         const scopeKeys = reviewScopeKeys(s);
         const reviewValues = s[scopeKeys.values];
@@ -1929,6 +1969,35 @@ export default function PartyForm({ account = 'guest', example }: { account?: st
           s.members[p.id].role && (!appellantSelection || s.members[p.id].role !== appealRole(p, appellantSelection))
         );
         const showParticipantChecks = sLevel !== '1심' || stages.length > 1 || parties.length > 2;
+        const changeParticipants = (ids: string[], bulk = false) => {
+          // Check all removals before replacing members so a blocked bulk action is atomic.
+          for (const removed of people.filter(p => !ids.includes(p.id))) {
+            const links = partyLinks(s, removed.id);
+            const entry = s.members[removed.id];
+            const automaticRole = sLevel === '1심' && s.mainValueTarget
+              ? (isApplicantSideParty(removed) === (s.mainValueTarget === '신청인측') ? '원고' : '피고')
+              : sLevel === '항소심' && !reviewValues && appellantSelection ? appealRole(removed, appellantSelection) : '';
+            const manualDetails = bulk && (entry.counterRole || (entry.number && !entry.numberIsDefault) ||
+              (entry.role && entry.role !== automaticRole));
+            const hasDetails = upperStage || bulk ? entry.value || entry.counterValue || manualDetails : memberHasEntries(entry);
+            if (links.length || hasDetails) {
+              setNotice(links.length ? `${label(removed)}: ${links.join(', ')}의 연결을 먼저 정리하세요.` :
+                `${label(removed)}의 지위·번호·소가 입력을 먼저 확인하세요.`);
+              return;
+            }
+          }
+          setNotice('');
+          patchStage(s.id, {
+            members: Object.fromEntries(parties.filter(p => ids.includes(p.id)).map(p => {
+              if (s.members[p.id]) return [p.id, s.members[p.id]];
+              const role = sLevel === '항소심' && !reviewValues && appellantSelection
+                ? appealRole(p, appellantSelection) : '';
+              return [p.id, { ...member(partyNumber(p, parties)), role }];
+            })),
+          });
+        };
+        const prior = upperStage ? previous ?? stages[index - 1] : undefined;
+        const missingPrior = prior ? parties.filter(p => prior.members[p.id] && !s.members[p.id]) : [];
         const hasAvailableFeeParty = (people: Party[]) => isNewAppealCounter(s)
           ? (['본소', '반소'] as const).some(claim => availableFeeParties(s, people, claim).length > 0)
           : availableFeeParties(s, people).length > 0;
@@ -1986,6 +2055,20 @@ export default function PartyForm({ account = 'guest', example }: { account?: st
             )}
             {showParticipantChecks && (
               <div className="space-y-2">
+                <div className="lc-heading">
+                  <strong>{sLevel} 참여 {people.length} / {parties.length}명</strong>
+                  <div className="flex flex-wrap gap-1">
+                    {prior && <button type="button" disabled={!missingPrior.length}
+                      title="현재 참여자는 유지하고 이전 심급 참여자 중 빠진 사람만 추가합니다."
+                      onClick={() => changeParticipants([...people, ...missingPrior].map(p => p.id))}>
+                      {stageLevel(prior, stages.indexOf(prior))} 참여자 가져오기
+                    </button>}
+                    <button type="button" disabled={people.length === parties.length}
+                      onClick={() => changeParticipants(parties.map(p => p.id))}>전체 선택</button>
+                    <button type="button" disabled={!people.length}
+                      onClick={() => changeParticipants([], true)}>전체 해제</button>
+                  </div>
+                </div>
                 <Checks
                   title={sLevel + ' 참여 당사자'}
                   choices={parties.map((p) => ({
@@ -1994,32 +2077,7 @@ export default function PartyForm({ account = 'guest', example }: { account?: st
                     label: label(p),
                   }))}
                   selected={people.map((p) => p.id)}
-                  change={(ids) => {
-                    const removed = people.find((p) => !ids.includes(p.id));
-                    if (removed) {
-                      const id = removed.id;
-                      const links = partyLinks(s, id);
-                      const member = s.members[id];
-                      const hasDetails = upperStage
-                        ? Boolean(member.value || member.counterValue)
-                        : memberHasEntries(member);
-                      if (links.length || hasDetails) {
-                        setNotice(links.length ? `${label(removed)}: ${links.join(', ')}의 연결을 먼저 정리하세요.` : `${label(removed)}의 지위·번호·소가 입력을 먼저 정리하세요.`);
-                        return;
-                      }
-                    }
-                    setNotice('');
-                    patchStage(s.id, {
-                      members: Object.fromEntries(ids.map((id) => {
-                        if (s.members[id]) return [id, s.members[id]];
-                        const party = parties.find((candidate) => candidate.id === id);
-                        const number = upperStage && party ? partyNumber(party, parties) : '';
-                        const role = sLevel === '항소심' && !reviewValues && party && appellantSelection
-                          ? appealRole(party, appellantSelection) : '';
-                        return [id, { ...member(number), role }];
-                      })),
-                    });
-                  }}
+                  change={changeParticipants}
                 />
                 {upperStage && <p className="text-xs leading-relaxed text-slate-600">
                   {sLevel}에 참여한 신청인·피신청인을 먼저 모두 선택하세요. 본소·반소 {action} 범위에는 여기서 선택한 당사자만 표시됩니다. 각 {action} 범위에서는 실제 {action}한 당사자를 선택하세요.
@@ -2238,6 +2296,15 @@ export default function PartyForm({ account = 'guest', example }: { account?: st
                 {s.costs.length > 0 && <ExpenseActions />}
               </div>
             </div>
+            <StageOverview stage={s} parties={parties} label={label} level={sLevel}
+              onEdit={id => goToExpense(s.id, id)}
+              onCopy={source => {
+                const copy = copyExpenseSettings(source, uid());
+                if (!copy || s.costs.length >= 500) return;
+                patchStage(s.id, { costs: [...s.costs, copy] });
+                goToExpense(s.id, copy.id);
+                setNotice('귀속자와 배분 설정을 복사했습니다. 새 비용의 금액을 입력하세요.', true);
+              }} />
             {/* 3-1 & 3-2 통합: 좌측(신청인 측 지출비용) / 우측(피신청인 측 지출비용) */}
             <div className="lc-expenses grid items-start gap-3.5 lg:grid-cols-2">
               {/* 좌측 컬럼: 신청인 측 */}
@@ -2368,7 +2435,12 @@ export default function PartyForm({ account = 'guest', example }: { account?: st
 
       </div>
 
-        <div className="flex justify-end"><button type="button" className={button} onClick={() => goToStep('cost-orders')}>다음 · ② 부담주문 입력 →</button></div>
+        <div className="flex flex-wrap justify-end gap-2">
+          {previousPane && <button type="button" className={button} onClick={() => selectPane(previousPane[0])}>← 이전 · {previousPane[1]}</button>}
+          {nextPane
+            ? <button type="button" className={button} onClick={() => selectPane(nextPane[0])}>다음 · {nextPane[1]} 입력 →</button>
+            : <button type="button" className={button} onClick={() => goToStep('cost-orders')}>다음 · ② 부담주문 입력 →</button>}
+        </div>
       </section>
 
       <section id="cost-orders" hidden={navigation.step !== 'cost-orders'} tabIndex={-1} aria-labelledby="cost-orders-title" className="scroll-mt-40 space-y-4">
@@ -2378,6 +2450,7 @@ export default function PartyForm({ account = 'guest', example }: { account?: st
         </div>
         {!stages.length && <p className="text-sm text-slate-600">①에서 본안 심급과 참여 당사자를 먼저 선택하세요.</p>}
         <BurdenOrderSection applicationCosts={applicationCosts} key={caseRevision} showSummary={false} stages={stages} parties={parties} label={label} omittedOrdersRef={omittedOrdersRef}
+          locate={navigation.step === 'cost-orders' ? target => goToStep('cost-orders', target) : undefined}
           onUpdateStageRules={(stageId, rules, orderInput, omittedRules) => patchStage(stageId, {
             rules, orderInput: orderInput || (rules.length ? 'entered' : 'pending'),
             ...(omittedRules !== undefined ? { omittedRules } : {}),
@@ -2395,7 +2468,7 @@ export default function PartyForm({ account = 'guest', example }: { account?: st
           <h2 id="cost-results-title" className="text-xl font-bold text-slate-900">③ 계산 결과</h2>
         </div>
         <CostReview preview={preview} onPreviewChange={setPreview} parties={parties} stages={stages} applicationCosts={applicationCosts}
-          applicationCaseNumber={caseNumber} label={label} onGoToExpense={goToExpense}
+          applicationCourt={court} applicationCaseNumber={caseNumber} label={label} onGoToExpense={goToExpense}
           statementNotes={statementNotes} onStatementNotesChange={example ? undefined : saveStatementNotes}
           onGoToOrders={() => goToStep('cost-orders')} onGoToApplication={() => goToStep('cost-inputs', 'cost-application')}
           onGoToApplicationBasis={() => goToStep('cost-orders', 'application-burden')} />
@@ -2414,7 +2487,7 @@ export default function PartyForm({ account = 'guest', example }: { account?: st
           <div className="flex items-center justify-between"><strong>입력 확인 · {summary.issues.length}건</strong>
             <button type="button" onClick={() => setShowIssues(false)}>닫기</button></div>
           {summary.issues.map((issue, i) => <button type="button" key={i} onClick={() => inspect(issue)}>
-            <span>{issue.message}</span><u>{issue.target === 'order' ? '부담주문' : issue.target === 'basis' ? '신청비용 기준' : '입력 위치'} 이동</u>
+            <span>{issue.message}{issue.relation && issue.relation.costIds.length > 1 && ` (관련 비용 ${issue.relation.costIds.length}건)`}</span><u>{issue.target === 'order' ? '부담주문' : issue.target === 'basis' ? '신청비용 기준' : '입력 위치'} 이동</u>
           </button>)}
         </div>}
         <div className="lc-balance">

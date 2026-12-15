@@ -95,3 +95,34 @@ export function priorAllocation(source: Stage, target: Stage, parties: Party[], 
   }
   return { partialCounter, rows, available, values };
 }
+
+// Only fill empty cells on the chosen side. Never split a saved joint claim into individual amounts.
+export function suggestAmounts(s: Stage, claim: Claim, people: Party[], whole: bigint | null) {
+  if (people.length < 2 || whole === null || whole <= 0n || !valid(String(whole))) return;
+  const counter = claim === '반소';
+  const side = isApplicantSideParty(people[0]);
+  const mode = sideValueRelation(s, side, counter);
+  if (mode === '기타' || usesClaimRelations(s, claim) ||
+      people.some(p => !s.members[p.id] || isApplicantSideParty(p) !== side) ||
+      (counter ? s.counterValues : s.mainValues)?.some(row => people.some(p => row.ids.includes(p.id))) ||
+      stageClaimRelations(s, claim).some(row =>
+        people.filter(p => claimPlaintiffs(row).includes(p.id) || row.defendantIds.includes(p.id)).length > 1)) return;
+
+  const empty: string[] = [];
+  let remaining = whole;
+  for (const p of people) {
+    const value = s.members[p.id][counter ? 'counterValue' : 'value'];
+    if (!value) empty.push(p.id);
+    else if (!valid(value) || BigInt(value) > whole) return;
+    else if (mode === '합산') remaining -= BigInt(value);
+  }
+  if (!empty.length) return;
+  const count = BigInt(empty.length);
+  if (mode === '합산' && remaining < count) return;
+  const base = mode === '흡수' ? whole : remaining / count;
+  const extra = mode === '흡수' ? 0 : Number(remaining % count);
+  const values = new Map(empty.map((id, i) => [id, String(base + (i < extra ? 1n : 0n))]));
+  const action = mode === '흡수' ? '전체 소가 적용' : empty.length === 1 ? '잔액 채우기'
+    : empty.length === people.length ? '전체 소가 균등 배분' : '잔액 균등 배분';
+  return { action, base, extra, values };
+}

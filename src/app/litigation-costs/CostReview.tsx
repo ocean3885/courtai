@@ -30,6 +30,7 @@ type Props = {
   parties: Party[];
   stages: Stage[];
   applicationCosts: Cost[];
+  applicationCourt?: string;
   applicationCaseNumber?: string;
   label: (p: Party) => string;
   onGoToExpense: (stageId: string | undefined, costId: string) => void;
@@ -458,7 +459,7 @@ function StatementTextEditor({ title, initialText, requireText = false, onApply,
   </div>;
 }
 
-export function CostReview({ preview, onPreviewChange, parties, stages, applicationCosts, applicationCaseNumber, label, onGoToExpense,
+export function CostReview({ preview, onPreviewChange, parties, stages, applicationCosts, applicationCourt, applicationCaseNumber, label, onGoToExpense,
   onGoToOrders, onGoToApplication, onGoToApplicationBasis, statementNotes, onStatementNotesChange }: Props) {
   const [localPreview, setLocalPreview] = useState(false);
   const showStatementModal = preview ?? localPreview;
@@ -857,6 +858,7 @@ export function CostReview({ preview, onPreviewChange, parties, stages, applicat
           parties={parties}
           stages={stages}
           applicationCosts={applicationCosts}
+          applicationCourt={applicationCourt}
           applicationCaseNumber={applicationCaseNumber}
           label={label}
           onClose={() => setShowStatementModal(false)}

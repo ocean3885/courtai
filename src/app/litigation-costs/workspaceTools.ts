@@ -1,3 +1,4 @@
+import { claimRelationIssue, invalidRelation } from './relationValues';
 import { isApplicantCost, stageLevel, type Cost, type Party, type Stage } from './caseInput';
 import { orderIssues, orderScopeIssues } from './burdenOrders';
 import { expenseNet } from './costReview';
@@ -8,6 +9,8 @@ export type InputIssue = {
   message: string;
   stageId?: string;
   costId?: string;
+  ruleId?: string;
+  relation?: NonNullable<ReturnType<typeof invalidRelation>> & { claim: '본소' | '반소'; costIds: string[] };
   target: 'input' | 'application' | 'order' | 'basis';
 };
 
@@ -39,6 +42,25 @@ export function workspaceSummary(parties: Party[], stages: Stage[], application:
     const stage = link ? stages.find(s => s.id === link.stageId)
       : stages.find((s, i) => message.startsWith(stageLevel(s, i)));
     if (link && stage?.costs.some(c => c.id === link.costId && incomplete.has(c))) return;
+    // A shared allocation row can block several expenses. Keep unrelated expense errors separate.
+    if (stage && link && stage.mainValueTarget) {
+      for (const claim of ['본소', '반소'] as const) {
+        const reason = claimRelationIssue(stage, parties, claim);
+        if (!reason || !message.endsWith(reason)) continue;
+        const row = invalidRelation(stage, parties, claim);
+        if (!row) continue;
+        const existing = issues.find(issue => issue.stageId === stage.id && issue.relation?.claim === claim &&
+          issue.relation.id === row.id);
+        if (existing?.relation) {
+          existing.relation.costIds.push(link.costId);
+        } else {
+          const field = row.field === 'amount' ? '안분 기준 소가' : row.field === 'plaintiff' ? '원고' : '피고';
+          issues.push({ target: 'input', stageId: stage.id, relation: { ...row, claim, costIds: [link.costId] },
+            message: `${stageLevel(stage, stages.indexOf(stage))} · ${claim} 청구 관계의 ${field}를 확인하세요.` });
+        }
+        return;
+      }
+    }
     const order = /주문|부담률/.test(message);
     issues.push({ message, target: order ? 'order' : 'input', stageId: stage?.id, costId: order ? undefined : link?.costId });
   });
@@ -51,8 +73,11 @@ export function workspaceSummary(parties: Party[], stages: Stage[], application:
   for (const [index, stage] of stages.entries()) {
     stage.rules.forEach((rule, i) => {
       for (const message of [...orderIssues(stage, rule, parties), ...orderScopeIssues(rule, stages)]) {
-        if (!issues.some(issue => issue.stageId === stage.id && issue.message.endsWith(message)))
-          issues.push({ target: 'order', stageId: stage.id, message: `${stageLevel(stage, index)} 주문 ${i + 1} · ${message}` });
+        const existing = issues.find(issue => issue.stageId === stage.id && !issue.ruleId && issue.message.endsWith(message));
+        if (existing) {
+          existing.target = 'order';
+          existing.ruleId = rule.id;
+        } else issues.push({ target: 'order', stageId: stage.id, ruleId: rule.id, message: `${stageLevel(stage, index)} 주문 ${i + 1} · ${message}` });
       }
     });
   }

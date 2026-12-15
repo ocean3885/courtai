@@ -185,6 +185,16 @@
   .lc-directory .lc-list button[aria-pressed=true]:enabled:hover { color: #105958; background: var(--tint); box-shadow: inset 3px 0 var(--accent); font-weight: bold; }
   .lc-person { display: grid; grid-template-columns: 2fr minmax(200px, 1fr) auto; align-items: center; }
   .lc-person button { grid-column: -2; }
+  .lc-party-grid { max-height: min(46vh, 420px); overflow: auto; isolation: isolate; border: 1px solid var(--line); }
+  .lc-party-grid table { width: 100%; min-width: 560px; text-align: center; }
+  .lc-party-grid thead { position: sticky; top: 0; z-index: 1; }
+  .lc-party-grid tbody th { width: 155px; background: var(--label); font-weight: normal; }
+  .lc-party-grid tbody tr:focus-within > * { background: var(--tint); }
+  .lc-party-grid td input { width: 100%; }
+  .lc-party-grid td:has([data-col="number"]) { width: 90px; }
+  .lc-party-grid td:last-child { width: 130px; white-space: nowrap; }
+  .lc-party-grid td button + button { color: #a42621; margin-left: 4px; }
+  .lc-batch-message { padding: 5px 8px; background: #fff7e4; color: #71410a; }
   .lc-stages { padding: 5px 9px; background: #f4f6f8; border-block: 1px solid #ccd5df; }
   .lc-workspace .lc-expenses { gap: 14px; }
   .lc-expenses > div { border-color: var(--line); background: white; }
@@ -197,7 +207,6 @@
   .lc-workspace label.bg-blue-700 input { accent-color: white; }
   .lc-workspace label.bg-blue-50 { background: var(--tint); border-color: #6ca8a4; }
   .lc-stages label, .lc-stage-fields > label { padding: 4px 10px; }
-  .lc-stages button[aria-pressed] { border-radius: 3px 3px 0 0; }
   .lc-workspace #cost-review tr.font-semibold:last-child > * { background: var(--tint); }
   .lc-workspace #cost-review ol h4 strong { color: #096864; font-size: 16px; }
   .lc-workspace #cost-orders .lc-field > span { margin-block: -3px; }
@@ -232,7 +241,7 @@
   #cost-inputs:is([data-pane="stage"], [data-pane="application"]) #cost-parties,
   #cost-inputs:is([data-pane="basic"], [data-pane="people"], [data-pane="application"]) > details[id^="cost-stage-"],
   #cost-inputs:not([data-pane="all"], [data-pane="application"]) .lc-application,
-  #cost-inputs:is([data-pane="people"], [data-pane="application"]) .lc-stages { display: none; }
+  #cost-inputs:is([data-pane="people"], [data-pane="stage"], [data-pane="application"]) .lc-stages { display: none; }
 
   .lc-toolbar .lc-subnav {
     display: flex;
@@ -345,6 +354,8 @@
 
 @media screen {
   .lc-workspace .lc-joint :is(th, td):is(:first-child, :last-child) { width: 64px; text-align: center; }
+  .lc-workspace .lc-joint :is(th, td):last-child { width: 166px; white-space: nowrap; }
+  .lc-joint button + button { margin-left: 4px; }
   .lc-workspace .lc-joint .lc-field { display: block; padding: 0; border: 0; }
   .lc-workspace .lc-joint .lc-field > span:first-child { display: none; }
   .lc-workspace .lc-joint .lc-field input { width: 100%; margin: 0; }
@@ -413,4 +424,59 @@
     .lc-example-row > :nth-child(3) { grid-column: 2; }
     .lc-example-head { display: none; }
   }
+}
+
+@media screen {
+  .lc-mode-tip, .lc-fill-values, .lc-overview p { font-size: 13px; color: #41556b; }
+  .lc-fill-values, .lc-values > div {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 5px 12px;
+    padding: 5px 8px; background: #f3f8f8; border-block: 1px solid var(--line);
+  }
+  .lc-overview { min-width: 0; border: 1px solid var(--line); font-size: 13px; }
+  .lc-overview summary { cursor: pointer; background: #edf2f7; padding: 6px 9px; font-weight: bold; }
+  .lc-overview summary span { color: #89460e; }
+  .lc-overview table { width: 100%; min-width: 800px; }
+  .lc-overview tbody th { background: var(--label); }
+  .lc-overview small { display: block; font-size: 12px; color: #41556b; }
+  .lc-overview tfoot { background: var(--tint); font-weight: bold; }
+  .lc-overview button, .lc-fill-values button { border: 1px solid #b0c6cd; background: white; color: #126462; }
+  .lc-overview button + button { margin-left: 4px; }
+  .lc-overview p { padding: 6px 9px; }
+}
+
+@media screen {
+  .lc-order-overview { min-width: 0; border: 1px solid var(--line); background: white; font-size: 13px; }
+  .lc-order-overview table { width: 100%; min-width: 730px; }
+  .lc-order-overview th[scope=row] { white-space: nowrap; width: 128px; background: var(--label); }
+  .lc-order-overview td:last-child { white-space: nowrap; text-align: center; }
+  .lc-order-overview button { color: #106962; background: white; border: 1px solid #b1c7c7; }
+  .lc-order-overview button:hover { background: var(--tint); border-color: var(--accent); }
+  .lc-coverage { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 14px; padding: 7px; background: #f2f7f8; }
+  .lc-coverage > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px; }
+  .lc-order-overview .lc-order-warning, .lc-order-fold .lc-order-warning { color: #903811; }
+  .lc-order-overview > p { background: #fff7e5; padding: 4px 10px; }
+  .lc-order-fold > summary, .lc-coverage summary { cursor: pointer; }
+  .lc-order-fold > summary { padding: 6px 10px; font-weight: bold; background: #e6f1f1; border-bottom: 1px solid #a6c8ca; }
+  .lc-order-fold[open] > summary { margin-bottom: 8px; }
+  .lc-order-fold > summary::after { content: '펼치기'; float: right; font-weight: normal; }
+  .lc-order-fold[open] > summary::after { content: '접기'; }
+}
+
+@media screen {
+  .lc-workspace .lc-setup { width: min(520px, 96vw); }
+  .lc-setup-body { display: grid; gap: 14px; padding: 16px; overflow: auto; }
+  .lc-setup-body > label, .lc-setup-grid label { display: grid; gap: 4px; min-width: 0; font-weight: 600; }
+  .lc-setup-body select, .lc-setup-grid input { width: 100%; min-width: 0; font-weight: 400; }
+  .lc-setup-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .lc-setup-body fieldset { display: flex; gap: 8px 16px; flex-wrap: wrap; }
+  .lc-setup-body legend { margin-bottom: 6px; font-weight: 600; }
+  .lc-setup-body fieldset label { display: flex; align-items: center; gap: 5px; }
+  .lc-setup-body p { padding: 9px; background: #f1f6fa; line-height: 1.6; }
+  .lc-setup footer, .lc-progress div { display: flex; gap: 6px; flex-wrap: wrap; }
+  .lc-setup footer { justify-content: flex-end; }
+  .lc-progress { border-block: 1px solid var(--line); background: #f4f8fb; padding: 6px 10px; }
+  .lc-progress summary { cursor: pointer; color: #294668; font-weight: 600; }
+  .lc-progress div { margin-top: 6px; }
+  .lc-progress button { color: #095e61; background: white; border: 1px solid #b9cdd8; padding: 3px 7px; }
+  .lc-progress button:hover { background: var(--tint); }
 }

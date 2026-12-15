@@ -177,6 +177,11 @@ export function ClaimAllocationSection({ stage: s, level, claim, parties, label,
             <span className="text-xs font-normal text-slate-500">(상대방별 청구 비율이 다르거나 일부 상대방에게만 청구한 경우)</span>
           </label>
         </div>
+        <p className="lc-mode-tip">
+          {mode === 'equal' ? '각 당사자의 몫이 같으면 비용 항목에서 균분을 선택하세요. 기존 비용의 배분 설정은 유지됩니다.'
+            : mode === 'individual' ? '당사자마다 금액이 다르면 각자의 소가를 입력하세요. 같은 금액을 공동으로 청구하면 공통소가로 묶으세요.'
+            : '상대방별 금액은 표에 입력하세요. 여러 명이 함께 청구하는 금액은 공통 청구 한 행에만 입력하세요.'}
+        </p>
         {hasSavedMatrix && (
           <dialog aria-label={`${claim} 안분 기준 변경`} className="m-auto max-h-[85vh] w-[min(94vw,560px)] overflow-auto rounded border border-slate-300 bg-white p-4 text-sm backdrop:bg-slate-900/35">
             <h4 className="font-semibold">{claim} 안분 기준 변경 · {usesMatrix ? '기본 입력으로 전환' : '보관된 상세표 사용'}</h4>

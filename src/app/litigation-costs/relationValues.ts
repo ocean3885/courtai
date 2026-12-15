@@ -41,21 +41,23 @@ export function claimRelationParties(
   };
 }
 
-export function claimRelationIssue(stage: Stage, parties: Party[], claim: '본소' | '반소' = '본소'): string {
-  if (!stage.mainValueTarget) return '본소 원고 측을 선택하세요.';
+export function invalidRelation(stage: Stage, parties: Party[], claim: '본소' | '반소') {
   const { plaintiffs, defendants } = claimRelationParties(stage, parties, claim);
   const pIds = new Set(plaintiffs.map(p => p.id));
   const dIds = new Set(defendants.map(p => p.id));
   for (const row of stageClaimRelations(stage, claim)) {
-    if (
-      !row.plaintiffId ||
-      claimPlaintiffs(row).some(id => !pIds.has(id)) ||
-      !row.defendantIds.length ||
-      row.defendantIds.some(id => !dIds.has(id)) ||
-      !/^\d{1,16}$/.test(row.amount)
-    ) {
-      return `${claim} 청구 관계마다 ${claim === '반소' ? '반소원고, 반소피고' : '원고, 상대 피고'}와 비용 안분 기준 소가를 확인하세요.`;
-    }
+    if (!row.plaintiffId || claimPlaintiffs(row).some(id => !pIds.has(id)))
+      return { id: row.id, field: 'plaintiff' } as const;
+    if (!row.defendantIds.length || row.defendantIds.some(id => !dIds.has(id)))
+      return { id: row.id, field: 'defendant' } as const;
+    if (!/^\d{1,16}$/.test(row.amount)) return { id: row.id, field: 'amount' } as const;
+  }
+}
+
+export function claimRelationIssue(stage: Stage, parties: Party[], claim: '본소' | '반소' = '본소'): string {
+  if (!stage.mainValueTarget) return '본소 원고 측을 선택하세요.';
+  if (invalidRelation(stage, parties, claim)) {
+    return `${claim} 청구 관계마다 ${claim === '반소' ? '반소원고, 반소피고' : '원고, 상대 피고'}와 비용 안분 기준 소가를 확인하세요.`;
   }
   return '';
 }

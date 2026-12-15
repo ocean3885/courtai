@@ -14,7 +14,9 @@ export default function LitigationCostsPage() {
 }
 
 function Workspace() {
-  const id = useSearchParams().get('example');
+  const params = useSearchParams();
+  const id = params.get('example');
+  const template = examples.find(item => item.id === params.get('template'));
   const example = examples.find(item => item.id === id);
   const { user } = useAuth();
   const account = user ? String(user.id) : 'guest';
@@ -31,7 +33,7 @@ function Workspace() {
           </p>
         </div>
         <div data-case-form>
-          <PartyForm key={example ? `example-${example.id}-${account}` : account} account={account} example={example} />
+          <PartyForm key={example ? `example-${example.id}-${account}` : account} account={account} example={example} template={template} />
         </div>
       </div>
     </MainLayout>

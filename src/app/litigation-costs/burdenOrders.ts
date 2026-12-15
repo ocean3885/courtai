@@ -220,3 +220,26 @@ export function matchingClaimTargets(main: Rule, counter: Rule) {
   });
   return settings(main) === settings(counter);
 }
+
+export const orderInputId = (stageId: string, ruleId: string) =>
+  `lc-rule-${stageId.length}-${stageId}-${ruleId}`;
+
+export function separateBurdenPreset(stage: Stage, rules: Rule[], plaintiffOnLeft: boolean, newId: string) {
+  const pair = rules.length === 1 ? splitClaimOrders(stage, rules[0], newId) : rules;
+  return pair.map(rule => ({
+    ...rule,
+    mode: (rule.claim === '본소') === plaintiffOnLeft ? '1측 전부 부담' : '2측 전부 부담',
+  }));
+}
+
+// Only partition an ordinary order. Explicit links and joint liabilities must remain intact.
+export function canSplitPartyOrder(rule: Rule, side: 'left' | 'right') {
+  return rule[side].length >= 2 && !rule.leftLiability && !rule.rightLiability && !rule.leftWeights && !rule.rightWeights &&
+    rule.scope !== '선택 비용' && !rule.targetCostIds && !rule.targetStageIds &&
+    rule.mode !== '원문만 기록' && !isReviewBurdenMode(rule.mode);
+}
+
+export function splitPartyOrder(rule: Rule, side: 'left' | 'right', newId: () => string) {
+  if (!canSplitPartyOrder(rule, side)) return;
+  return rule[side].map((id, i) => ({ ...rule, id: i === 0 ? rule.id : newId(), [side]: [id] }));
+}
