@@ -1,6 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { moveField, readBackup, workspaceSummary, type InputIssue } from './workspaceTools';
+import type { LitigationCostCaseData } from '@/lib/litigation-cost-validation';
 import { ordinaryFeeLimit } from './ordinaryFee';
 import { formatAmountInput, changeAmountInput } from './amountInput';
 import { Field, Pick, input, button, small } from './formControls';
@@ -333,7 +335,7 @@ function hasStageData(s: Stage): boolean {
   );
 }
 
-export default function PartyForm() {
+export default function PartyForm({ account = 'guest' }: { account?: string } = {}) {
   const { court, setCourt, caseNumber, setCaseNumber, applicationDate, setApplicationDate,
     parties, setParties, stages, setStages, activeStageLevel, setActiveStageLevel,
     showAllStages, setShowAllStages, applicationCosts, setApplicationCosts } = useCaseDraft(initialParties,
@@ -359,6 +361,86 @@ export default function PartyForm() {
   const saveQueue = useRef<Promise<number | null> | null>(null);
   const caseOperationPending = isSaving || isLoadingSaved || deletingId !== null;
 
+  const [pane, setPane] = useState('all');
+  const [showIssues, setShowIssues] = useState(false);
+  const [preview, setPreview] = useState(false);
+  const summary = useMemo(() => workspaceSummary(parties, stages, applicationCosts), [parties, stages, applicationCosts]);
+  const snapshot = useMemo(() => JSON.stringify({ court, caseNumber, applicationDate, parties, stages, applicationCosts, statementNotes }),
+    [court, caseNumber, applicationDate, parties, stages, applicationCosts, statementNotes]);
+  const [baseline, setBaseline] = useState(snapshot);
+  const dirty = baseline !== snapshot;
+  const orderWarnings = summary.issues.filter(issue => issue.target === 'order' || issue.target === 'basis').length;
+  const backupKey = 'court-easy:litigation:tab:v1:' + account;
+  const [backup, setBackup] = useState<ReturnType<typeof readBackup> | null>(null);
+  const [storage, setStorage] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const [written, setWritten] = useState('');
+
+  useEffect(() => {
+    let live = true;
+    queueMicrotask(() => {
+      if (!live) return;
+      try {
+        const saved = sessionStorage.getItem(backupKey);
+        if (saved) setBackup(readBackup(saved));
+        setStorage('ready');
+      } catch { setStorage('failed'); }
+    });
+    return () => { live = false; };
+  }, [backupKey]);
+
+  useEffect(() => {
+    if (storage !== 'ready' || backup) return;
+    const write = () => {
+      try {
+        if (dirty) sessionStorage.setItem(backupKey, JSON.stringify({ savedAt: Date.now(), data: JSON.parse(snapshot) }));
+        else sessionStorage.removeItem(backupKey);
+        setWritten(snapshot);
+      } catch { setStorage('failed'); }
+    };
+    const timer = window.setTimeout(write, dirty ? 400 : 0);
+    window.addEventListener('pagehide', write);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('pagehide', write);
+    };
+  }, [storage, backup, dirty, snapshot, backupKey]);
+
+  useEffect(() => {
+    function shortcut(event: KeyboardEvent) {
+      if (event.isComposing || event.defaultPrevented) return;
+      if (event.key === 'Escape') {
+        if (preview) setPreview(false);
+        else if (savedModalOpen) { setSavedModalOpen(false); setConfirmDeleteId(null); }
+        else setShowIssues(false);
+        return;
+      }
+      if (document.querySelector('[role="dialog"]') || preview || savedModalOpen) return;
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's' && !event.altKey && !event.shiftKey) {
+        event.preventDefault();
+        if (!event.repeat) document.getElementById('lc-save')?.click();
+      }
+    }
+    window.addEventListener('keydown', shortcut);
+    return () => window.removeEventListener('keydown', shortcut);
+  }, [preview, savedModalOpen]);
+
+  function inspect(issue: InputIssue) {
+    setShowIssues(false);
+    if (issue.target === 'order' || issue.target === 'basis') {
+      goToStep('cost-orders', issue.target === 'basis' ? 'application-burden' : issue.stageId ? 'lc-orders-' + issue.stageId : 'cost-orders');
+    } else if (issue.costId) goToExpense(issue.stageId, issue.costId);
+    else if (issue.target === 'application') goToStep('cost-inputs', 'cost-application');
+    else {
+      const i = stages.findIndex(s => s.id === issue.stageId);
+      if (i >= 0) setActiveStageLevel(stageLevel(stages[i], i));
+      goToStep('cost-inputs', issue.stageId ? 'cost-stage-' + issue.stageId : 'cost-inputs');
+    }
+  }
+
+  function canReplace() {
+    return !dirty || typeof window === 'undefined' || window.confirm('저장하지 않은 현재 입력을 버리고 진행할까요?');
+  }
+
   function setNotice(message: string, autoDismiss = false) {
     setNotification({ message, autoDismiss });
   }
@@ -378,11 +460,20 @@ export default function PartyForm() {
     for (let details = target.closest('details'); details; details = details.parentElement?.closest('details') ?? null) {
       details.open = true;
     }
-    target.focus({ preventScroll: true });
+    if (navigation.target !== navigation.step) {
+      target.classList.add('lc-locate');
+      window.setTimeout(() => target.classList.remove('lc-locate'), 1800);
+    }
+    const field = target.id.startsWith('cost-expense-') && Array.from(target.querySelectorAll<HTMLInputElement>(
+      'input:not([readonly], [disabled], [type=checkbox], [type=radio])'
+    )).find(input => input.getClientRects().length && (input.getAttribute('aria-invalid') === 'true' || !input.value));
+    (field || target).focus({ preventScroll: true });
     target.scrollIntoView({ block: 'start' });
   }, [navigation]);
 
   function goToStep(step: WorkflowStep, target: string = step, fallback?: string) {
+    setPane('all');
+    setShowIssues(false);
     setNavigation({ step, target, fallback });
   }
 
@@ -411,31 +502,39 @@ export default function PartyForm() {
       });
   }
 
+  function applyCase(data: LitigationCostCaseData, id: number | null) {
+    const firstStage = data.stages[0];
+    const level = firstStage ? stageLevel(firstStage, 0) : '1심';
+    setCourt(data.court);
+    setCaseNumber(data.caseNumber);
+    setApplicationDate(data.applicationDate);
+    setParties(data.parties);
+    setStages(data.stages);
+    setApplicationCosts(data.applicationCosts);
+    setStatementNotes(data.statementNotes);
+    setRecordId(id);
+    setConfirmDeleteId(null);
+    setSavedModalOpen(false);
+    setShowAllStages(false);
+    setActiveStageLevel(level);
+    setMainSideChange(null);
+    goToStep('cost-inputs');
+    omittedOrdersRef.current = {};
+    setCaseRevision((revision) => revision + 1);
+    setBaseline(id === null ? '' : JSON.stringify({
+      court: data.court, caseNumber: data.caseNumber, applicationDate: data.applicationDate,
+      parties: data.parties, stages: data.stages, applicationCosts: data.applicationCosts, statementNotes: data.statementNotes,
+    }));
+  }
+
   async function loadSavedCase(id: string) {
-    if (caseOperationPending) return;
+    if (caseOperationPending || !canReplace()) return;
     setIsLoadingSaved(true);
     setNotice('');
     try {
       const result = await loadLitigationCase(id);
       const data = result.data;
-      const firstStage = data.stages[0];
-      const level = firstStage ? stageLevel(firstStage, 0) : '1심';
-      setCourt(data.court);
-      setCaseNumber(data.caseNumber);
-      setApplicationDate(data.applicationDate);
-      setParties(data.parties);
-      setStages(data.stages);
-      setApplicationCosts(data.applicationCosts);
-      setStatementNotes(data.statementNotes);
-      setRecordId(result.id);
-      setConfirmDeleteId(null);
-      setSavedModalOpen(false);
-      setShowAllStages(false);
-      setActiveStageLevel(level);
-      setMainSideChange(null);
-      goToStep('cost-inputs');
-      omittedOrdersRef.current = {};
-      setCaseRevision((revision) => revision + 1);
+      applyCase(data, result.id);
       setNotice('저장 자료를 불러왔습니다.');
     } catch (error) {
       setNotice(error instanceof Error ? error.message : '저장 자료를 불러오지 못했습니다.');
@@ -481,6 +580,7 @@ export default function PartyForm() {
       try {
         const result = await saveLitigationCase(id, data);
         setRecordId(result.id);
+        setBaseline(editedNotes ? JSON.stringify({ ...JSON.parse(snapshot), statementNotes: editedNotes }) : snapshot);
         setConfirmDeleteId(null);
         saveSucceeded = true;
         return result.id;
@@ -507,24 +607,14 @@ export default function PartyForm() {
   }
 
   function resetCase() {
-    setCourt('');
-    setCaseNumber('');
-    setApplicationDate('');
-    setParties(initialParties.map((party) => ({ ...party })));
-    setStages([{ ...stage('first', '1심'), members: { a: member('1'), b: member('1') } }]);
-    setActiveStageLevel('1심');
-    setShowAllStages(false);
-    setApplicationCosts([]);
-    setStatementNotes(undefined);
-    setRecordId(null);
-    setConfirmDeleteId(null);
-    goToStep('cost-inputs');
-    omittedOrdersRef.current = {};
-    setCaseRevision((revision) => revision + 1);
+    const empty = { court: '', caseNumber: '', applicationDate: '', parties: initialParties.map(p => ({ ...p })),
+      stages: [{ ...stage('first', '1심'), members: { a: member('1'), b: member('1') } }], applicationCosts: [] };
+    applyCase({ schemaVersion: 1, ...empty }, null);
+    setBaseline(JSON.stringify(empty));
   }
 
   function startNewCase() {
-    if (caseOperationPending) return;
+    if (caseOperationPending || !canReplace()) return;
     resetCase();
     setNotice('새 자료를 입력합니다.');
   }
@@ -637,6 +727,7 @@ export default function PartyForm() {
   }, [applyFirstStagePartyDefaults, firstPlaintiffSide, parties, stages, setStages]);
 
   function toggleStageLevel(lv: Level, checked: boolean) {
+    setPane('all');
     if (checked) {
       if (presentLevels.includes(lv)) {
         setActiveStageLevel(lv);
@@ -1285,15 +1376,24 @@ export default function PartyForm() {
   }
 
   return (
-    <div className="space-y-3.5">
+    <div className="space-y-3.5" onKeyDown={e => {
+      if (e.key !== 'Enter' || e.nativeEvent.isComposing || e.altKey || e.ctrlKey || e.metaKey ||
+          !(e.target instanceof HTMLInputElement) || e.target.closest('[role="dialog"]')) return;
+      moveField(e.target, e.shiftKey);
+    }} onFocus={e => {
+      if (e.target instanceof HTMLInputElement && e.target.inputMode === 'numeric' && !e.target.readOnly &&
+          e.target.classList.contains('tabular-nums')) e.target.select();
+    }}>
       {/* 상단 고정 네비게이션 바 */}
       <div className="lc-toolbar sticky top-16 z-10 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white/95 px-3.5 py-2.5 shadow-xs backdrop-blur">
         <nav aria-label="소송비용 입력 흐름" className="flex flex-wrap gap-2">
           {workflowSteps.map(([id, title]) => <button key={id} type="button" onClick={() => goToStep(id)}
+            aria-description={id === 'cost-orders' && orderWarnings ? `입력 확인 ${orderWarnings}건` : undefined}
             aria-current={navigation.step === id ? 'step' : undefined}
             className={`rounded-md border px-3 py-1.5 text-sm font-semibold ${navigation.step === id
               ? 'border-blue-500 bg-blue-50 text-blue-950'
-              : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-blue-300 hover:bg-blue-50'}`}>{title}</button>)}
+              : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-blue-300 hover:bg-blue-50'}`}>{title}{id === 'cost-orders' && orderWarnings > 0 &&
+                <span className="lc-count" aria-hidden="true" data-count={orderWarnings} />}</button>)}
         </nav>
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -1305,7 +1405,7 @@ export default function PartyForm() {
             불러오기
           </button>
           <button type="button" className={button} disabled={caseOperationPending} onClick={startNewCase}>새 자료</button>
-          <button type="button" className="lc-primary" disabled={caseOperationPending}
+          <button id="lc-save" type="button" aria-keyshortcuts="Control+S Meta+S" className="lc-primary" disabled={caseOperationPending}
             onClick={() => void saveCurrentCase()}>
             {isSaving ? '저장 중...' : recordId ? '수정 저장' : '저장'}
           </button>
@@ -1340,7 +1440,45 @@ export default function PartyForm() {
             )
           )}
         </div>
+        {navigation.step === 'cost-inputs' && <nav className="lc-subnav" aria-label="입력 구역">
+          {[
+            ['all', '전체'], ['basic', '기본사항'], ['people', '당사자'],
+            ...stages.map((s, i) => [s.id, stageLevel(s, i)]), ['application', '신청비용'],
+          ].map(([id, name]) => {
+            const index = stages.findIndex(s => s.id === id);
+            const count = summary.issues.filter(issue => issue.target === 'input' && issue.stageId === id ||
+              id === 'application' && issue.target === 'application').length;
+            return <button type="button" key={id} aria-pressed={pane === id}
+              onClick={() => {
+                if (index >= 0) {
+                  setActiveStageLevel(stageLevel(stages[index], index));
+                  setShowAllStages(false);
+                }
+                goToStep('cost-inputs', index >= 0 ? 'cost-stage-' + id :
+                  id === 'application' ? 'cost-application' : id === 'all' ? 'cost-inputs' : 'cost-parties');
+                setPane(id);
+              }}>{name}{count > 0 && <span className="lc-count">! {count}</span>}</button>;
+          })}
+        </nav>}
       </div>
+      {storage === 'failed' && <p role="status" className="lc-recovery">
+        이 탭의 임시 자료를 읽거나 저장하지 못했습니다. 화면을 닫기 전에 계정에 저장하세요.
+      </p>}
+      {backup && <div className="lc-recovery" role="status">
+        <strong>이 탭에 임시 저장된 입력이 있습니다.</strong>
+        <span>{new Date(backup.savedAt).toLocaleString('ko-KR')} · 선택 전까지 자동저장 일시 중지</span>
+        <button type="button" className="lc-primary" disabled={caseOperationPending} onClick={() => {
+          if (!canReplace()) return;
+          applyCase(backup.data, null);
+          setBackup(null);
+          setNotice('사본으로 복구했습니다. 저장하면 새 사건으로 등록됩니다.');
+        }}>사본 복구</button>
+        <button type="button" className={button} onClick={() => {
+          if (!window.confirm('이 탭의 임시 자료를 삭제할까요?')) return;
+          try { sessionStorage.removeItem(backupKey); setBackup(null); }
+          catch { setStorage('failed'); }
+        }}>임시 자료 삭제</button>
+      </div>}
 
       {/* 저장 자료 불러오기 & 삭제 모달 */}
       {savedModalOpen && (
@@ -1536,7 +1674,8 @@ export default function PartyForm() {
         </div>
       )}
 
-      <section id="cost-inputs" hidden={navigation.step !== 'cost-inputs'} tabIndex={-1} aria-labelledby="cost-inputs-title" className="scroll-mt-40 space-y-4">
+      <section id="cost-inputs" hidden={navigation.step !== 'cost-inputs'} tabIndex={-1} aria-labelledby="cost-inputs-title"
+        data-pane={stages.some(s => s.id === pane) ? 'stage' : pane} className="scroll-mt-40 space-y-4">
         <div className="rounded-xl border border-blue-200 bg-blue-50/40 p-4">
           <h2 id="cost-inputs-title" className="text-xl font-bold text-slate-900">① 사건·당사자·지출비용</h2>
           <p className="mt-1 text-sm text-slate-600">참여 당사자와 심급별 지출 내역을 입력하세요. 판결의 부담 기준은 ②에서 따로 정합니다. 작성 중에도 저장할 수 있습니다.</p>
@@ -1650,6 +1789,7 @@ export default function PartyForm() {
                   onClick={() => {
                     setShowAllStages(false);
                     setActiveStageLevel(lv);
+                    setPane(s.id);
                   }}
                   className={`rounded-md border px-3 py-1.5 text-sm font-semibold ${
                     isSelected
@@ -1663,7 +1803,7 @@ export default function PartyForm() {
             })}
             <button
               type="button"
-              onClick={() => setShowAllStages((v) => !v)}
+              onClick={() => { setPane('all'); setShowAllStages((v) => !v); }}
               className={`rounded-md border px-3 py-1.5 text-sm font-medium ${
                 showAllStages
                   ? 'border-slate-900 bg-slate-900 text-white'
@@ -2098,7 +2238,7 @@ export default function PartyForm() {
       })}
 
       {/* 3. 소송비용액확정신청 */}
-      <div className="space-y-3.5">
+      <div className="lc-application space-y-3.5">
         <Section id="cost-application" title="소송비용액확정신청" open>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs text-slate-600">소송비용액확정신청에 지출한 비용을 입력하세요.</p>
@@ -2162,7 +2302,7 @@ export default function PartyForm() {
         <div className="rounded-xl border border-blue-200 bg-blue-50/40 p-4">
           <h2 id="cost-results-title" className="text-xl font-bold text-slate-900">③ 계산 결과</h2>
         </div>
-        <CostReview parties={parties} stages={stages} applicationCosts={applicationCosts}
+        <CostReview preview={preview} onPreviewChange={setPreview} parties={parties} stages={stages} applicationCosts={applicationCosts}
           applicationCaseNumber={caseNumber} label={label} onGoToExpense={goToExpense}
           statementNotes={statementNotes} onStatementNotesChange={saveStatementNotes}
           onGoToOrders={() => goToStep('cost-orders')} onGoToApplication={() => goToStep('cost-inputs', 'cost-application')}
@@ -2177,6 +2317,37 @@ export default function PartyForm() {
           <button type="button" onClick={() => goToStep('cost-orders')}>← ② 부담주문 수정</button>
         </div>
       </section>}
+      <div className="lc-bottom" aria-label="지출 합계 및 사건 작업" role="region">
+        {showIssues && <div id="lc-issues" className="lc-issues">
+          <div className="flex items-center justify-between"><strong>입력 확인 · {summary.issues.length}건</strong>
+            <button type="button" onClick={() => setShowIssues(false)}>닫기</button></div>
+          {summary.issues.map((issue, i) => <button type="button" key={i} onClick={() => inspect(issue)}>
+            <span>{issue.message}</span><u>{issue.target === 'order' ? '부담주문' : issue.target === 'basis' ? '신청비용 기준' : '입력 위치'} 이동</u>
+          </button>)}
+        </div>}
+        <div className="lc-balance">
+          <div className="lc-totals" title="납부액에서 환급액을 뺀 금액입니다. 신청비용은 신청인 측에 포함하며 보수 한도와 부담 비율 적용 전입니다.">
+            <span>실지출{summary.partial ? ' (미완성 제외)' : ''}</span>
+            <span>신청인 측 <b>{won(summary.totals.applicant)}</b></span>
+            <span>피신청인 측 <b>{won(summary.totals.opponent)}</b></span>
+          </div>
+          <div className="lc-actions">
+            <span title="임시 자료는 이 탭에서만 복구할 수 있습니다. 계정에 보관하려면 저장하세요.">
+              {isSaving ? '저장 중' : !dirty ? recordId ? '저장 완료' : '새 자료' :
+                storage === 'failed' ? '미저장 · 임시저장 불가' : backup ? '미저장 · 복구 대기' :
+                written === snapshot ? '미저장 · 탭 임시보관' : '미저장'}
+            </span>
+            {summary.issues.length > 0 && <button type="button" className="lc-warning" aria-controls="lc-issues" aria-expanded={showIssues}
+              onClick={() => setShowIssues(!showIssues)}>입력 확인 {summary.issues.length}건</button>}
+            <button type="button" className={button} disabled={caseOperationPending} onClick={startNewCase}>신규</button>
+            <button type="button" className={button} disabled={caseOperationPending} onClick={() => void saveCurrentCase()}>저장</button>
+            <button type="button" className="lc-primary" onClick={() => goToStep('cost-results')}>계산</button>
+            <button type="button" className={button} disabled={!summary.ready}
+              title={summary.ready ? '계산서 미리보기 · PDF 인쇄 · HWPX 저장' : '비용과 부담주문을 확인하세요.'}
+              onClick={() => { goToStep('cost-results'); setPreview(true); }}>계산서 출력</button>
+          </div>
+        </div>
+      </div>
       {notice && (
         <div
           role="status"

@@ -24,6 +24,8 @@ import {
 } from './statementPresentation';
 
 type Props = {
+  preview?: boolean;
+  onPreviewChange?: (open: boolean) => void;
   parties: Party[];
   stages: Stage[];
   applicationCosts: Cost[];
@@ -449,9 +451,11 @@ function StatementTextEditor({ title, initialText, requireText = false, onApply,
   </div>;
 }
 
-export function CostReview({ parties, stages, applicationCosts, applicationCaseNumber, label, onGoToExpense,
+export function CostReview({ preview, onPreviewChange, parties, stages, applicationCosts, applicationCaseNumber, label, onGoToExpense,
   onGoToOrders, onGoToApplication, onGoToApplicationBasis, statementNotes, onStatementNotesChange }: Props) {
-  const [showStatementModal, setShowStatementModal] = useState(false);
+  const [localPreview, setLocalPreview] = useState(false);
+  const showStatementModal = preview ?? localPreview;
+  const setShowStatementModal = onPreviewChange ?? setLocalPreview;
   const [activeEdit, setActiveEdit] = useState<string | null>(null);
   const [footnoteLibraryModal, setFootnoteLibraryModal] = useState<FootnoteLibraryModalInitialView | null>(null);
   const calculation = useMemo(() => calculateLitigationCosts(parties, stages, applicationCosts), [parties, stages, applicationCosts]);
@@ -550,6 +554,17 @@ export function CostReview({ parties, stages, applicationCosts, applicationCaseN
           )}
         </div>
       </div>
+
+      {hasExpenses && <div className="lc-report" aria-label="인정 비용 요약">
+        <div><span>신청인 측 인정액</span><strong>{won(calculation.totals.applicant)}</strong></div>
+        <div><span>피신청인 측 인정액</span><strong>{won(calculation.totals.respondent)}</strong></div>
+        <div><span>인정액 합계 · 부담률 적용 전</span><strong>{won(calculation.totals.applicant + calculation.totals.respondent)}</strong></div>
+        <div>{calculation.errors.length || settlements.some(row => row.missing) ? '확인 필요 · 일부 내역 제외' :
+          applicationUnallocated ? '신청비용 미배분' : '계산 완료'}
+          {!!settlements.length && <button type="button" className="underline" onClick={() =>
+            document.getElementById('lc-settlements')?.scrollIntoView({ block: 'start' })}>상환액 보기 ↓</button>}
+        </div>
+      </div>}
 
       {/* 2. 오류 및 안내 메시지 */}
       {!lines.length && !errors.length && !application.lines.length && (
@@ -745,7 +760,7 @@ export function CostReview({ parties, stages, applicationCosts, applicationCaseN
       </div>}
 
       {/* 5. 2. 상환하여야 할 소송비용액 */}
-      {!!settlements.length && <div className="space-y-2.5" aria-label="최종 상환액 및 계산 내역">
+      {!!settlements.length && <div id="lc-settlements" className="space-y-2.5 scroll-mt-40" aria-label="최종 상환액 및 계산 내역">
         <h3 className={heading}>
           {settlementSectionTitle(parties, report, applicationUnallocated)}{' '}
           <span className="text-sm font-normal text-slate-500">(최종 상환액 및 계산 내역)</span>

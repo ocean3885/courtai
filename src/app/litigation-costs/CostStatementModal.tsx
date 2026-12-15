@@ -180,6 +180,7 @@ export function CostStatementModal({
 }: Props) {
   const [caseNumberOverride, setCaseNumber] = useState<string | null>(null);
   const caseNumber = caseNumberOverride ?? applicationCaseNumber ?? '';
+  const [zoom, setZoom] = useState(100);
   const [isEditingCaseNumber, setIsEditingCaseNumber] = useState(false);
 
   const calculation = suppliedCalculation ?? calculateLitigationCosts(parties, stages, applicationCosts);
@@ -248,7 +249,7 @@ export function CostStatementModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-2 sm:p-4 md:p-6 overflow-y-auto">
+    <div role="dialog" aria-modal="true" aria-label="소송비용계산서 미리보기" className="lc-print fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-2 sm:p-4 md:p-6 overflow-y-auto">
       {/* 인쇄 스타일 */}
       <style>{`
         @media print {
@@ -303,7 +304,10 @@ export function CostStatementModal({
             <span className="text-base font-bold text-slate-800">📄 소송비용계산서 양식 미리보기</span>
             <span className="rounded bg-blue-100 px-2 py-0.5 text-xs font-semibold text-blue-800">법원 표준 서식</span>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <label>배율 <select value={zoom} onChange={e => setZoom(Number(e.target.value))}>
+              {[75, 90, 100, 125, 150].map(value => <option key={value} value={value}>{value}%</option>)}
+            </select></label>
             <button
               type="button"
               onClick={handleDownloadHwpx}
@@ -337,12 +341,16 @@ export function CostStatementModal({
           <span><strong>HWPX 저장</strong>으로 한글 문서 파일을 바로 내려받거나, 인쇄 대화상자에서 대상 프린터를 <strong>&apos;PDF로 저장&apos;</strong>으로 선택하시면 PDF 파일로 다운로드됩니다.</span>
           <span className="text-slate-500 font-normal">A4 기준</span>
         </div>
+        {printBlocked && <p role="status" className="no-print border-b border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-950">
+          미리보기 전용입니다. 비용과 부담주문의 입력 오류를 해결하면 인쇄와 HWPX 저장이 가능합니다.
+        </p>}
         {statement.needsReview && <p role="status" className="no-print border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900">
           산출 근거가 바뀐 편집 문구가 있습니다. 계산 결과 화면에서 해당 문구를 확인할 수 있습니다.
         </p>}
 
         {/* 문서 본문 영역 (출력 대상) */}
-        <div className="flex-1 overflow-y-auto bg-slate-100/50 p-3 sm:p-6 md:p-10">
+        <div className="lc-paper flex-1 overflow-auto bg-slate-100/50 p-3 sm:p-6 md:p-10"
+          style={{ '--lc-zoom': zoom / 100 } as React.CSSProperties}>
           <div
             id="cost-statement-printable"
             className="mx-auto min-h-[297mm] max-w-[210mm] border border-slate-200 bg-white p-4 font-serif text-slate-900 shadow-sm sm:p-8 md:p-12"
@@ -374,7 +382,7 @@ export function CostStatementModal({
                       className="cursor-pointer hover:bg-slate-100 px-1 py-0.5 rounded border border-dashed border-transparent hover:border-slate-300 no-print-border"
                       title="클릭하여 사건번호 변경"
                     >
-                      {caseNumber || '사건번호 입력'}
+                      {caseNumber || <span className="no-print">사건번호 입력</span>}
                     </span>
                   )}
                 </span>

@@ -363,7 +363,7 @@ export function BurdenOrderSection({ stages, applicationCosts = [], parties, lab
           stages.some(s => s.costs.some(c => [c.ruleId, c.mainRuleId, c.counterRuleId].includes(r.id))) ||
           applicationCosts.some(c => Object.values(c.application?.orderReferences || {}).some(row =>
             Object.values(row).some(ref => ref.stageId === stage.id && ref.ruleId === r.id)))));
-        return <div key={stage.id} className="space-y-4 rounded-lg border border-slate-200 bg-slate-50/50 p-4">
+        return <div key={stage.id} id={'lc-orders-' + stage.id} tabIndex={-1} className="space-y-4 rounded-lg border border-slate-200 bg-slate-50/50 p-4">
           <h3 className="text-sm font-bold text-slate-900">{level} 판결 주문 {stage.number && <span className="font-normal text-slate-500">({stage.number})</span>}</h3>
           <p className="text-xs font-semibold text-slate-600">입력 상태: {omitted ? '상급심 주문 적용' : stage.rules.length ? '직접 입력' : '미입력'}</p>
           {(canOmit || omitted) && <label className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700">
