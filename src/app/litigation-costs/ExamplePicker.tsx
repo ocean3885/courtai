@@ -1,24 +1,40 @@
 'use client';
 
 import { useState } from 'react';
-import { categories, searchExamples } from './examples';
+import { categories, searchExamples, type CaseExample } from './examples';
 import { button } from './formControls';
 
 function show(dialog: HTMLDialogElement | null) {
   dialog?.showModal();
 }
 
-export function ExamplePicker({ practice }: { practice: boolean }) {
+export function ExamplePicker({
+  practice,
+  onSelect,
+}: {
+  practice: boolean;
+  onSelect?: (example: CaseExample) => boolean;
+}) {
   const [open, setOpen] = useState(false);
   return <>
     <button type="button" className="lc-example-link" aria-haspopup="dialog" onClick={() => setOpen(true)}>
       {practice ? '다른 예시' : '예시'}
     </button>
-    <ExampleDialog open={open} close={() => setOpen(false)} />
+    <ExampleDialog open={open} practice={practice} onSelect={onSelect} close={() => setOpen(false)} />
   </>;
 }
 
-function ExampleDialog({ open, close }: { open: boolean; close: () => void }) {
+function ExampleDialog({
+  open,
+  practice,
+  onSelect,
+  close,
+}: {
+  open: boolean;
+  practice: boolean;
+  onSelect?: (example: CaseExample) => boolean;
+  close: () => void;
+}) {
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('전체');
   if (!open) return null;
@@ -42,16 +58,42 @@ function ExampleDialog({ open, close }: { open: boolean; close: () => void }) {
         <div className="lc-example-row lc-example-head" aria-hidden="true">
           <span>번호</span><span>사례명 · 판결 주문</span><span>심급</span><span>원고 / 피고</span><span>난이도</span>
         </div>
-        {rows.map(row => <a className="lc-example-row" key={row.id}
-          href={`/litigation-costs?example=${row.id}`} target="_blank" rel="noopener noreferrer"
-          onClick={e => e.currentTarget.closest('dialog')?.close()}>
-          <span>{row.no}</span>
-          <span><b>{row.title}</b><small>{row.order}</small></span>
-          <span>{row.level}</span><span>{row.sides}</span><span>{row.difficulty} ↗</span>
-        </a>)}
+        {rows.map(row => (
+          <a
+            className="lc-example-row"
+            key={row.id}
+            href={`/litigation-costs?example=${row.id}`}
+            target={practice ? undefined : '_blank'}
+            rel={practice ? undefined : 'noopener noreferrer'}
+            onClick={e => {
+              const dialog = e.currentTarget.closest('dialog');
+              if (!practice) {
+                dialog?.close();
+                return;
+              }
+              if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+                dialog?.close();
+                return;
+              }
+              if (onSelect) {
+                e.preventDefault();
+                if (onSelect(row)) dialog?.close();
+              }
+            }}
+          >
+            <span>{row.no}</span>
+            <span><b>{row.title}</b><small>{row.order}</small></span>
+            <span>{row.level}</span><span>{row.sides}</span><span>{practice ? row.difficulty : `${row.difficulty} ↗`}</span>
+          </a>
+        ))}
         {!rows.length && <p className="p-5 text-center">일치하는 예시가 없습니다. 다른 검색어나 유형을 선택하세요.</p>}
       </div>
-      <footer><b aria-live="polite">{rows.length}건</b> · 선택하면 연습용 새 탭에 자동 입력됩니다. 작성 중인 사건은 유지됩니다.</footer>
+      <footer>
+        <b aria-live="polite">{rows.length}건</b> ·{' '}
+        {practice
+          ? '선택하면 현재 탭에서 다른 예시로 전환됩니다. 바로 수정해 내 사건으로 저장할 수 있습니다.'
+          : '선택하면 새 탭에 예시가 입력됩니다. 바로 수정해 내 사건으로 저장할 수 있습니다.'}
+      </footer>
     </dialog>
   );
 }

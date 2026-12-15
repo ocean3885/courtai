@@ -1,7 +1,6 @@
 import type { LitigationCostCaseData } from '@/lib/litigation-cost-validation';
-import { levels, type AppealClaimValues, type Level, type Party, type PartySide, type Stage } from './caseInput';
+import { type AppealClaimValues, type Cost, type Level, type Party, type Stage } from './caseInput';
 import type { CaseExample } from './examples';
-import { partyLimit } from './partyBatch';
 
 export const blankAppealClaim = (): AppealClaimValues => ({
   appellantSide: '미선택',
@@ -25,64 +24,10 @@ export const blankStage = (id: string, level: Level = '1심'): Stage => ({
   orderInput: 'pending',
 });
 
-export const claims = ['본소만', '본소·반소', '일부반소'] as const;
-export type Configuration = {
-  applicants: number;
-  opponents: number;
-  plaintiff: PartySide;
-  selected: Level[];
-  claim: typeof claims[number];
-};
-
-export function setupError(config: Configuration) {
-  const { applicants, opponents, selected, claim } = config;
-  if (!levels.some(level => selected.includes(level))) return '심급을 하나 이상 선택하세요.';
-  if (![applicants, opponents].every(n => Number.isInteger(n) && n > 0) || applicants + opponents > partyLimit)
-    return `양측 각 1명 이상, 총 ${partyLimit}명 이내로 입력하세요.`;
-  if (claim === '일부반소' && applicants + opponents < 3) return '일부반소는 한쪽이 2명 이상이어야 합니다.';
-}
-
-export function createConfiguredCase(config: Configuration): LitigationCostCaseData {
-  const error = setupError(config);
-  if (error) throw Error(error);
-  const { applicants, opponents, selected, plaintiff, claim } = config;
-  const parties: Party[] = [];
-  for (const group of ['신청인', '피신청인'] as const) {
-    const prefix = group === '신청인' ? 'a' : 'b';
-    const count = group === '신청인' ? applicants : opponents;
-    for (let i = 0; i < count; i++) parties.push({ id: prefix + (i || ''), group, name: '' });
-  }
-  const stages = levels.filter(level => selected.includes(level)).map(level => {
-    const s = blankStage('stage-' + levels.indexOf(level), level);
-    s.mainValueTarget = plaintiff;
-    parties.forEach((p, i) => {
-      s.members[p.id] = {
-        number: String((i < applicants ? i : i - applicants) + 1), numberIsDefault: true,
-        role: level === '1심' ? (p.group + '측' === plaintiff ? '원고' : '피고') : '',
-        value: '', counterRole: '',
-      };
-    });
-    if (claim !== '본소만') {
-      s.counter = '반소';
-      s.counterFeeMode = '합산';
-      if (claim === '일부반소') s.partialCounter = { counterPlaintiffIds: [], counterDefendantIds: [] };
-      if (level === '항소심') s.appealCounterMode = 'prior';
-    }
-    if (level !== '1심') {
-      const scope = { main: blankAppealClaim(), counter: s.counter ? blankAppealClaim() : undefined };
-      const manual = { value: '', counterValue: '' };
-      if (level === '항소심') { s.appealValues = scope; s.appealManualValues = manual; }
-      else { s.cassationValues = scope; s.cassationManualValues = manual; }
-    }
-    return s;
-  });
-  return { schemaVersion: 1, court: '', applicationDate: '', caseNumber: '', parties, stages, applicationCosts: [] };
-}
-
 export const templateDefaults = { costs: true, orders: false, names: false, amounts: false };
 
 export function createExampleCase(example: CaseExample, options = templateDefaults): LitigationCostCaseData {
-  // Always start with the factory's original structure, independent of practice edits.
+  // Always start with the factory's original structure, independent of edits.
   const data = structuredClone(example.create());
   data.court = data.caseNumber = data.applicationDate = '';
   delete data.statementNotes;
@@ -136,4 +81,44 @@ export function createExampleCase(example: CaseExample, options = templateDefaul
     }
   }
   return data;
+}
+
+export function findExamplePlaceholderWarnings(
+  example: CaseExample,
+  data: { parties: Party[]; stages: Stage[]; applicationCosts: Cost[] },
+): string[] {
+  const sample = example.create();
+  const warnings: string[] = [];
+
+  const sampleNames = new Map(sample.parties.map(p => [p.id, p.name.trim()]));
+  const unchangedNames = data.parties
+    .map(p => {
+      const orig = sampleNames.get(p.id);
+      return orig && p.name.trim() === orig ? orig : null;
+    })
+    .filter((name): name is string => Boolean(name));
+  if (unchangedNames.length > 0) {
+    warnings.push(`당사자명(${unchangedNames.slice(0, 3).join(', ')}${unchangedNames.length > 3 ? ' 등' : ''})`);
+  }
+
+  const extractAmounts = (stages: Stage[], appCosts: Cost[]) => [
+    ...stages.flatMap(s => [
+      s.value.trim(),
+      s.counterValue.trim(),
+      ...s.costs.map(c => c.paid.trim()),
+    ]),
+    ...appCosts.map(c => c.paid.trim()),
+  ].filter(Boolean);
+
+  const sampleAmounts = extractAmounts(sample.stages, sample.applicationCosts);
+  const currentAmounts = extractAmounts(data.stages, data.applicationCosts);
+  if (
+    sampleAmounts.length > 0 &&
+    sampleAmounts.length === currentAmounts.length &&
+    sampleAmounts.every((amt, i) => amt === currentAmounts[i])
+  ) {
+    warnings.push('소가·비용 금액(예시 원본과 동일)');
+  }
+
+  return warnings;
 }

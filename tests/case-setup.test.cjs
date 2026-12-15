@@ -2,31 +2,15 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const load = require('./load-ts.cjs')();
 const get = name => load('src/app/litigation-costs/' + name + '.ts');
-const { createConfiguredCase, createExampleCase } = get('caseSetup');
+const { createExampleCase, findExamplePlaceholderWarnings } = get('caseSetup');
 const { examples } = get('examples');
 const { readBackup, workspaceSummary } = get('workspaceTools');
-const config = { applicants: 2, opponents: 1, plaintiff: '피신청인측', claim: '일부반소', selected: ['상고심', '1심', '항소심'] };
+
 function roundTrip(data) {
   const result = readBackup(JSON.stringify({ data, savedAt: Date.now() })).data;
   workspaceSummary(result.parties, result.stages, result.applicationCosts);
   return result;
 }
-
-test('직접 구성은 심급 순서와 원고 측을 적용하고 반소 참여자와 상소 범위는 비워 둔다', () => {
-  const data = roundTrip(createConfiguredCase(config));
-  const [first, appeal, last] = data.stages;
-  assert.deepEqual(data.stages.map(s => s.level), ['1심', '항소심', '상고심']);
-  assert.equal(first.members.b.role, '원고');
-  assert.equal(first.members.a.role, '피고');
-  assert.deepEqual(first.partialCounter.counterPlaintiffIds, []);
-  assert.equal(appeal.appealValues.counter.appellantSide, '미선택');
-  assert.equal(last.cassationValues.main.appellantSide, '미선택');
-  for (const invalid of [{ applicants: 1 }, { opponents: 499 }, { opponents: 0 }, { selected: [] }])
-    assert.throws(() => createConfiguredCase({ ...config, ...invalid }));
-  const single = roundTrip(createConfiguredCase({ ...config, selected: ['항소심'], claim: '본소만' }));
-  assert.equal(single.stages[0].counter, '');
-  assert.equal(single.stages[0].appealValues.counter, undefined);
-});
 
 test('모든 예시의 기본 서식에서 이름, 금액, 증빙, 주문을 제거하고 원본을 보존한다', () => {
   for (const example of examples) {
@@ -39,7 +23,7 @@ test('모든 예시의 기본 서식에서 이름, 금액, 증빙, 주문을 제
   }
 });
 
-test('비용과 주문의 독립 선택 및 금액 포함 복원', () => {
+test('비용과 주문의 독립 선택 및 금액·이름 비우기/복원', () => {
   for (const example of examples) for (const costs of [true, false]) for (const orders of [true, false]) {
     const data = roundTrip(createExampleCase(example, { costs, orders, names: true, amounts: true }));
     const original = example.create();
@@ -49,5 +33,32 @@ test('비용과 주문의 독립 선택 및 금액 포함 복원', () => {
       assert.equal(s.rules.length, orders ? original.stages[i].rules.length : 0);
     });
     if (costs && orders) assert.equal(workspaceSummary(data.parties, data.stages, data.applicationCosts).payableTotal, BigInt(example.original));
+
+    if (costs && orders) {
+      const cleared = roundTrip(createExampleCase(example, { costs: true, orders: true, names: false, amounts: false }));
+      assert.ok(cleared.parties.every(p => !p.name));
+      assert.equal(cleared.stages.length, original.stages.length);
+      cleared.stages.forEach((s, i) => {
+        assert.equal(s.costs.length, original.stages[i].costs.length);
+        assert.equal(s.rules.length, original.stages[i].rules.length);
+      });
+    }
   }
+});
+
+test('findExamplePlaceholderWarnings는 예시 원본 당사자명·금액 잔존 여부를 감지한다', () => {
+  const example = examples.find(row => row.id === 'basic-win');
+  const data = example.create();
+  const initialWarnings = findExamplePlaceholderWarnings(example, data);
+  assert.equal(initialWarnings.length, 2);
+  assert.match(initialWarnings[0], /당사자명/);
+  assert.match(initialWarnings[1], /소가·비용 금액/);
+
+  data.parties.forEach((p, idx) => { p.name = `실제당사자${idx + 1}`; });
+  const amountOnlyWarnings = findExamplePlaceholderWarnings(example, data);
+  assert.equal(amountOnlyWarnings.length, 1);
+  assert.match(amountOnlyWarnings[0], /소가·비용 금액/);
+
+  data.stages[0].value = '40000000';
+  assert.deepEqual(findExamplePlaceholderWarnings(example, data), []);
 });

@@ -44,7 +44,7 @@ function makeLabel(parties) {
   };
 }
 
-function renderStamp(stage, parties, side, section = 'expense') {
+function renderStamp(stage, parties, side, section = 'expense', issues) {
   const label = makeLabel(parties);
   const stampCosts = () => stage.costs.filter(c => c.kind === '인지대');
   return () => expand(AppealStampSection({
@@ -56,6 +56,7 @@ function renderStamp(stage, parties, side, section = 'expense') {
     costs: stampCosts(),
     legacy: null,
     section,
+    issues,
     onCostsChange: costs => { stage.costs = costs; },
   }));
 }
@@ -326,7 +327,7 @@ test('본소·기존 반소 동시 항소 시 카드 내 배분 방식을 유지
 });
 
 for (const level of ['항소심', '상고심']) {
-  test(level + ' 인지대는 빈 폼을 접고 입력 내역을 펼치며 삭제하면 다시 접는다', () => {
+  test(level + ' 인지대는 단일 접힘 카드에서 빈 입력칸과 입력 금액 요약을 함께 유지한다', () => {
     const parties = [{ id: 'a', group: '신청인', name: '갑' }];
     const stage = {
       id: level, level, costs: [], rules: [], counter: '',
@@ -336,15 +337,19 @@ for (const level of ['항소심', '상고심']) {
           defendant: { partyIds: [], amount: '' } },
       },
     };
-    const render = renderStamp(stage, parties, '신청인측');
-    const panel = () => nodes(render(), n => n.type === 'details' && text(n).startsWith(level + ' 인지대 입력'))[0];
-    assert.equal(panel().props.open, false);
+    const render = renderStamp(stage, parties, '신청인측', 'all', []);
+    const panel = () => nodes(render(), n => n.type === 'details' && n.props.className === 'lc-fold')[0];
+    const nestedDetails = () => nodes(panel().props.children, n => n.type === 'details' && n.props.className === 'lc-fold');
+    assert.equal(nestedDetails().length, 0);
+    assert.equal(panel().props['data-incomplete'], undefined);
+    assert.match(text(panel().props.children[0]), new RegExp(`인지대 \\(${level}\\).*미입력 \\(선택\\)`));
+    assert.doesNotMatch(text(render()), /제외하려면 삭제/);
     assert.deepEqual(stage.costs, []);
     enterAmount(panel(), '납부액 (원)', '1000');
-    assert.equal(panel().props.open, true);
     assert.equal(stage.costs[0].paid, '1000');
+    assert.match(text(panel().props.children[0]), new RegExp(`인지대 \\(${level}\\).*1,000원`));
     clickText(panel(), '삭제');
-    assert.equal(panel().props.open, false);
     assert.deepEqual(stage.costs, []);
+    assert.match(text(panel().props.children[0]), /미입력 \(선택\)/);
   });
 }

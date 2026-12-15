@@ -167,7 +167,7 @@ test('청구별 항소 인지대의 명칭·귀속·인정액을 화면과 PDF�
   assert.equal(result.mainTotals.applicant, 400n);
   for (const type of [View, Statement]) {
     const content = text(html(type, f, { calculation: result }));
-    assert(content.includes('반소 항소 인지대 · 피고 불복분'));
+    assert(content.includes('인지대 (반소항소 · 피고 불복분)'));
     assert(content.includes('400'));
   }
 });

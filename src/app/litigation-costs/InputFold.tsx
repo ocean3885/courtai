@@ -8,13 +8,6 @@ function reveal(node: HTMLDetailsElement | null) {
   if (node) node.open = true;
 }
 
-function revealWarning(node: HTMLDetailsElement | null) {
-  if (!node) return;
-  node.open = true;
-  const stamp = node.closest<HTMLDetailsElement>('.lc-stamp-entered');
-  if (stamp) stamp.open = true;
-}
-
 export function InputFold({ title, info, amount, incomplete, warning, children }: {
   title: ReactNode;
   info?: ReactNode;
@@ -24,7 +17,7 @@ export function InputFold({ title, info, amount, incomplete, warning, children }
   children: ReactNode;
 }) {
   return (
-    <details className="lc-fold" ref={warning ? revealWarning : incomplete ? reveal : undefined}
+    <details className="lc-fold" ref={warning || incomplete ? reveal : undefined}
       data-incomplete={incomplete || undefined} data-warning={warning || undefined}>
       <summary>
         {title}

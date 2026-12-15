@@ -136,6 +136,7 @@
   }
   .lc-workspace #cost-inputs > details[id] > summary + div { padding-top: 0; margin-top: 0; border: none; }
   .lc-case, .lc-stage-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .lc-stage-fields { align-items: center; }
   .lc-stage-fields > div { min-width: 0; max-width: none; }
   .lc-stage-fields .lc-field > span:first-child { flex-basis: 120px; }
   .lc-workspace .lc-field, .lc-roles {
@@ -206,7 +207,15 @@
   .lc-workspace label.bg-blue-700 { background: var(--accent); border-color: var(--accent); }
   .lc-workspace label.bg-blue-700 input { accent-color: white; }
   .lc-workspace label.bg-blue-50 { background: var(--tint); border-color: #6ca8a4; }
-  .lc-stages label, .lc-stage-fields > label { padding: 4px 10px; }
+  .lc-stages label { padding: 4px 10px; }
+  .lc-workspace .lc-stage-check {
+    height: var(--control);
+    min-height: var(--control);
+    padding: 0 10px;
+    align-self: center;
+    justify-self: start;
+    white-space: nowrap;
+  }
   .lc-workspace #cost-review tr.font-semibold:last-child > * { background: var(--tint); }
   .lc-workspace #cost-review ol h4 strong { color: #096864; font-size: 16px; }
   .lc-workspace #cost-orders .lc-field > span { margin-block: -3px; }
@@ -296,7 +305,11 @@
   .lc-workspace [role=dialog] > :first-child:not(.no-print) { border-radius: 4px; }
   .lc-workspace .lc-print > div { max-width: min(97vw, 1300px); }
   .lc-print .no-print { padding: 6px 12px; }
-  .lc-paper #cost-statement-printable { zoom: var(--lc-zoom); width: 210mm; }
+  .lc-paper #cost-statement-printable { zoom: var(--lc-zoom); width: 210mm; overflow-wrap: normal; }
+  .lc-paper #cost-statement-printable table :is(td, th) { border-color: #000; }
+  .lc-paper #cost-statement-printable thead :is(td, th) { background: #f8fafc; color: #0f172a; border-color: #000; }
+  .lc-paper #cost-statement-printable tbody tr:hover { background: transparent; }
+  .lc-paper #cost-statement-printable tr.font-bold > * { background: #f8fafc; color: #0f172a; }
   @container costs (width < 900px) {
     .lc-toolbar .lc-subnav button { flex: auto; padding-inline: 6px; }
     .lc-balance { padding: 4px; }
@@ -463,20 +476,9 @@
 }
 
 @media screen {
-  .lc-workspace .lc-setup { width: min(520px, 96vw); }
-  .lc-setup-body { display: grid; gap: 14px; padding: 16px; overflow: auto; }
-  .lc-setup-body > label, .lc-setup-grid label { display: grid; gap: 4px; min-width: 0; font-weight: 600; }
-  .lc-setup-body select, .lc-setup-grid input { width: 100%; min-width: 0; font-weight: 400; }
-  .lc-setup-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-  .lc-setup-body fieldset { display: flex; gap: 8px 16px; flex-wrap: wrap; }
-  .lc-setup-body legend { margin-bottom: 6px; font-weight: 600; }
-  .lc-setup-body fieldset label { display: flex; align-items: center; gap: 5px; }
-  .lc-setup-body p { padding: 9px; background: #f1f6fa; line-height: 1.6; }
-  .lc-setup footer, .lc-progress div { display: flex; gap: 6px; flex-wrap: wrap; }
-  .lc-setup footer { justify-content: flex-end; }
   .lc-progress { border-block: 1px solid var(--line); background: #f4f8fb; padding: 6px 10px; }
   .lc-progress summary { cursor: pointer; color: #294668; font-weight: 600; }
-  .lc-progress div { margin-top: 6px; }
+  .lc-progress div { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
   .lc-progress button { color: #095e61; background: white; border: 1px solid #b9cdd8; padding: 3px 7px; }
   .lc-progress button:hover { background: var(--tint); }
 }

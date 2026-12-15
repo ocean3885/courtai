@@ -1,7 +1,7 @@
 'use client';
 
 import { Suspense } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { MainLayout } from '@/components/layout';
 
@@ -14,9 +14,9 @@ export default function LitigationCostsPage() {
 }
 
 function Workspace() {
+  const router = useRouter();
   const params = useSearchParams();
   const id = params.get('example');
-  const template = examples.find(item => item.id === params.get('template'));
   const example = examples.find(item => item.id === id);
   const { user } = useAuth();
   const account = user ? String(user.id) : 'guest';
@@ -29,11 +29,16 @@ function Workspace() {
         <div className="lc-title">
           <h1 className="text-lg font-bold text-slate-900">소송비용액확정{example && ` · 예시 ${example.no} ${example.title}`}</h1>
           <p className="text-sm text-slate-600">
-            Enter 다음 입력 · Shift + Enter 이전 입력{!example && ' · Ctrl + S 계정 저장'}
+            Enter 다음 입력 · Shift + Enter 이전 입력 · Ctrl + S 계정 저장
           </p>
         </div>
         <div data-case-form>
-          <PartyForm key={example ? `example-${example.id}-${account}` : account} account={account} example={example} template={template} />
+          <PartyForm
+            key={example ? `example-${example.id}-${account}` : account}
+            account={account}
+            example={example}
+            onSelectExample={(next) => router.push(`/litigation-costs?example=${next.id}`)}
+          />
         </div>
       </div>
     </MainLayout>

@@ -250,7 +250,7 @@ function OrderEditor({ stage, stages, index, rule, parties, label, change, sides
           {!stages.some(s => s.costs.length) && <p className="text-xs text-slate-500">①에서 지출 비용을 먼저 추가하세요.</p>}
         </fieldset>}
       </div>}
-      {level !== '1심' && reviewScopeValues(stage)?.counter && rule.claim === '반소' && <label className="block space-y-1 text-xs font-semibold text-slate-700">
+      {level !== '1심' && reviewScopeValues(stage)?.counter && rule.claim === '반소' && <label className="block max-w-md space-y-1 text-xs font-semibold text-slate-700">
         <span>반소 주문 적용 불복 부분</span>
         <select className={input} value={rule.appealPart || ''} onChange={e => change({ appealPart: (e.target.value || undefined) as Rule['appealPart'] })}>
           <option value="">반소 전체</option>
@@ -281,31 +281,38 @@ function OrderEditor({ stage, stages, index, rule, parties, label, change, sides
         {!issues.length && <p>{reviewBurdenDescription(reviewBurdenBasis(stage, rule))}</p>}
       </div>}
       {!paired && rule.mode === '비율로 분담' && <RatioEditor rule={rule} change={change} sides={sides} />}
-      {(['left', 'right'] as const).map(side => {
-        const liabilityKey = `${side}Liability` as const;
-        const weightsKey = `${side}Weights` as const;
-        if (rule[side].length < 2 && !rule[liabilityKey]) return null;
-        return <fieldset key={side} className="space-y-2 rounded-lg border border-slate-200 bg-white p-3">
-          <legend className="px-1 text-xs font-semibold text-slate-700">{side === 'left' ? '신청인 측' : '상대방 측'} 공동소송인 사이의 분담</legend>
-          <select className={input} aria-label={`${side === 'left' ? '신청인 측' : '상대방 측'} 공동소송인 분담 방식`}
-            value={rule[liabilityKey] || ''} onChange={e => change({ [liabilityKey]: e.target.value || undefined })}>
-            <option value="">기본 배분 기준 사용 (비용별 균분·안분)</option>
-            <option value="연대">연대 부담</option>
-            <option value="직접 비율">당사자별 분담 비율 직접 입력</option>
-          </select>
-          {rule[liabilityKey] === '직접 비율' && <>
-            <p className="text-xs text-slate-600">2 : 1이면 각 당사자는 해당 측 부담액의 2/3, 1/3을 분담합니다.</p>
-            {rule[side].map(id => {
-              const party = parties.find(p => p.id === id);
-              return <label key={id} className="block space-y-1 text-xs text-slate-700">
-                <span>{party ? label(party) : '당사자 확인 필요'} 분담 비율</span>
-                <input className={input} inputMode="numeric" value={rule[weightsKey]?.[id] || ''}
-                  onChange={e => change({ [weightsKey]: { ...rule[weightsKey], [id]: e.target.value.replace(/\D/g, '').slice(0, 16) } })} />
-              </label>;
+      {(() => {
+        const liabilitySides = (['left', 'right'] as const).filter(side => rule[side].length >= 2 || Boolean(rule[`${side}Liability`]));
+        if (!liabilitySides.length) return null;
+        return (
+          <div className={liabilitySides.length > 1 ? 'grid items-start gap-3 sm:grid-cols-2' : 'max-w-md'}>
+            {liabilitySides.map(side => {
+              const liabilityKey = `${side}Liability` as const;
+              const weightsKey = `${side}Weights` as const;
+              return <fieldset key={side} className="space-y-2 rounded-lg border border-slate-200 bg-white p-3">
+                <legend className="px-1 text-xs font-semibold text-slate-700">{side === 'left' ? '신청인 측' : '상대방 측'} 공동소송인 사이의 분담</legend>
+                <select className={input} aria-label={`${side === 'left' ? '신청인 측' : '상대방 측'} 공동소송인 분담 방식`}
+                  value={rule[liabilityKey] || ''} onChange={e => change({ [liabilityKey]: e.target.value || undefined })}>
+                  <option value="">기본 배분 기준 사용 (비용별 균분·안분)</option>
+                  <option value="연대">연대 부담</option>
+                  <option value="직접 비율">당사자별 분담 비율 직접 입력</option>
+                </select>
+                {rule[liabilityKey] === '직접 비율' && <>
+                  <p className="text-xs text-slate-600">2 : 1이면 각 당사자는 해당 측 부담액의 2/3, 1/3을 분담합니다.</p>
+                  {rule[side].map(id => {
+                    const party = parties.find(p => p.id === id);
+                    return <label key={id} className="block space-y-1 text-xs text-slate-700">
+                      <span>{party ? label(party) : '당사자 확인 필요'} 분담 비율</span>
+                      <input className={input} inputMode="numeric" value={rule[weightsKey]?.[id] || ''}
+                        onChange={e => change({ [weightsKey]: { ...rule[weightsKey], [id]: e.target.value.replace(/\D/g, '').slice(0, 16) } })} />
+                    </label>;
+                  })}
+                </>}
+              </fieldset>;
             })}
-          </>}
-        </fieldset>;
-      })}
+          </div>
+        );
+      })()}
       {(rule.scope === '선택 비용' && !isExpansionStampOrder(stage, rule) || rule.leftLiability || rule.rightLiability) &&
         <p className="rounded bg-amber-50 p-3 text-xs text-amber-900">이 주문은 입력·저장할 수 있습니다. 지정 범위·공동소송인 분담의 자동 계산은 아직 지원하지 않습니다.</p>}
       {issues.map(issue => <p key={issue} role="alert" className="text-xs text-red-700">{issue}</p>)}

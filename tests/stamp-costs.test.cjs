@@ -122,7 +122,7 @@ test('청구별 입력은 공동귀속·관계별 소가·주문 제한 및 최�
     assert.deepEqual(before.errors, []);
     assert.deepEqual(after.errors, []);
     assert.deepEqual(snapshot(after), snapshot(before));
-    assert.equal(after.main.expenses[0].displayName, '반소 항소 인지대 · 피고 불복분');
+    assert.equal(after.main.expenses[0].displayName, '인지대 (반소항소 · 피고 불복분)');
     assert.equal(s.costs[0].counterRuleId, '반소');
   }
 });

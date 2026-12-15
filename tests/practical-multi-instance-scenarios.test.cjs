@@ -253,7 +253,7 @@ test('항소심 피고 2명 본소 항소·신규 반소 동시 제기(단독 �
 
   for (const type of [View, Statement]) {
     const content = text(html(type, f, { calculation: result }));
-    for (const expected of ['2,735,000원', '2,205,000원', '신규 반소 제기 인지대', '본소 항소 인지대']) {
+    for (const expected of ['2,735,000원', '2,205,000원', '인지대 (신규반소)', '인지대 (본소항소)']) {
       assert(content.includes(expected), `${type.name} missing ${expected}`);
     }
   }

@@ -169,6 +169,12 @@ test('결과에서 비고와 주석을 편집하고 저장한 뒤 화면과 인�
     assert(costTable);
     assert.doesNotMatch(costTable, /판결 주문 자동 적용/);
     assert.match(costTable, /기발생 12,273/);
+    if (type === Statement) {
+      assert.match(costTable, /class="[^"]*w-px whitespace-nowrap[^"]*">심급<\/th>/);
+      assert.match(costTable, /class="[^"]*w-px whitespace-nowrap[^"]*">비목<\/th>/);
+      assert.match(costTable, /class="[^"]*w-px whitespace-nowrap[^"]*">비용액<\/th>/);
+      assert.match(costTable, /class="[^"]*\[overflow-wrap:anywhere\]"/);
+    }
     assert.match(markup, /사건 전용 &lt;주석&gt;/);
     assert.doesNotMatch(markup, /변호사보수액은 대법원규칙에 의하여/);
     assert.doesNotMatch(markup, /문구 확인 필요/);

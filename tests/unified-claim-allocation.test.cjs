@@ -204,11 +204,11 @@ test('항소심(본소+기존 반소/신규 반소)과 상고심에서도 2단�
   assert.deepEqual(
     calcAppeal.main.lines.map(l => [l.kind, l.owner, l.debtor, money(l.amount)]),
     [
-      ['항소심 인지대 · 본소', 'a1', 'b1', '30,000원'],
-      ['항소심 인지대 · 반소 피고 불복분', 'a1', 'b1', '20,000원'],
-      ['항소심 인지대 · 반소 피고 불복분', 'a1', 'b2', '20,000원'],
-      ['항소심 인지대 · 본소', 'a2', 'b2', '10,000원'],
-      ['항소심 인지대 · 반소 피고 불복분', 'a2', 'b2', '20,000원'],
+      ['인지대 (항소심) · 본소', 'a1', 'b1', '30,000원'],
+      ['인지대 (항소심) · 반소 피고 불복분', 'a1', 'b1', '20,000원'],
+      ['인지대 (항소심) · 반소 피고 불복분', 'a1', 'b2', '20,000원'],
+      ['인지대 (항소심) · 본소', 'a2', 'b2', '10,000원'],
+      ['인지대 (항소심) · 반소 피고 불복분', 'a2', 'b2', '20,000원'],
     ],
   );
   const summaryTable = buildValueSummaryTable(parsedAppeal.stages, calcAppeal.stageResults, parsedAppeal.parties, p => p.name);

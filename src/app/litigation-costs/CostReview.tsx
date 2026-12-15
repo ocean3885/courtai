@@ -524,14 +524,14 @@ export function CostReview({ preview, onPreviewChange, parties, stages, applicat
 
   const subtotalRow = (title: string, applicant: bigint, respondent: bigint, invalid: boolean, remark: StatementText) => (
     <tr key={remark.id} className="border-t border-slate-200 bg-slate-50 font-semibold text-slate-900">
-      <th scope="row" colSpan={2} className="px-3 py-2 text-left">{title}</th>
+      <th scope="row" colSpan={2} className="w-px whitespace-nowrap px-3 py-2 text-left">{title}</th>
       {twoColumns ? <>
-        <td className="whitespace-nowrap border-l border-slate-200 px-3 py-2 text-right tabular-nums">{invalid ? '확인 필요' : won(applicant)}</td>
-        <td className="whitespace-nowrap border-l border-slate-200 px-3 py-2 text-right tabular-nums">{invalid ? '확인 필요' : won(respondent)}</td>
+        <td className="w-px whitespace-nowrap border-l border-slate-200 px-3 py-2 text-right tabular-nums">{invalid ? '확인 필요' : won(applicant)}</td>
+        <td className="w-px whitespace-nowrap border-l border-slate-200 px-3 py-2 text-right tabular-nums">{invalid ? '확인 필요' : won(respondent)}</td>
       </> : (
-        <td className="whitespace-nowrap border-l border-slate-200 px-3 py-2 text-right tabular-nums">{invalid ? '확인 필요' : won(applicant)}</td>
+        <td className="w-px whitespace-nowrap border-l border-slate-200 px-3 py-2 text-right tabular-nums">{invalid ? '확인 필요' : won(applicant)}</td>
       )}
-      <td className="relative border-l border-slate-200 p-0 text-sm font-normal text-slate-600">
+      <td className="relative w-full border-l border-slate-200 p-0 text-sm font-normal text-slate-600">
         {renderStatementText(remark, title + ' 비고')}
       </td>
     </tr>
@@ -698,19 +698,19 @@ export function CostReview({ preview, onPreviewChange, parties, stages, applicat
           <table className="w-full min-w-[780px] text-sm" aria-label="심급·비목별 인정 비용">
             <thead className="bg-slate-50 text-slate-700">
               <tr>
-                <th scope="col" rowSpan={twoColumns ? 2 : 1} className="px-3 py-2 text-left">심급</th>
-                <th scope="col" rowSpan={twoColumns ? 2 : 1} className="border-l border-slate-200 px-3 py-2 text-left">비목</th>
+                <th scope="col" rowSpan={twoColumns ? 2 : 1} className="w-px whitespace-nowrap px-3 py-2 text-left">심급</th>
+                <th scope="col" rowSpan={twoColumns ? 2 : 1} className="w-px whitespace-nowrap border-l border-slate-200 px-3 py-2 text-left">비목</th>
                 {twoColumns ? (
-                  <th scope="colgroup" colSpan={2} className="border-l border-slate-200 px-3 py-1.5 text-center">비용액</th>
+                  <th scope="colgroup" colSpan={2} className="w-px whitespace-nowrap border-l border-slate-200 px-3 py-1.5 text-center">비용액</th>
                 ) : (
-                  <th scope="col" className="border-l border-slate-200 px-3 py-2 text-right">비용액</th>
+                  <th scope="col" className="w-px whitespace-nowrap border-l border-slate-200 px-3 py-2 text-right">비용액</th>
                 )}
-                <th scope="col" rowSpan={twoColumns ? 2 : 1} className="border-l border-slate-200 px-3 py-2 text-left">비고 (산출 근거)</th>
+                <th scope="col" rowSpan={twoColumns ? 2 : 1} className="w-full whitespace-nowrap border-l border-slate-200 px-3 py-2 text-left">비고 (산출 근거)</th>
               </tr>
               {twoColumns && (
                 <tr className="border-t border-slate-200">
-                  <th scope="col" className="border-l border-slate-200 px-3 py-1.5 text-right">신청인</th>
-                  <th scope="col" className="border-l border-slate-200 px-3 py-1.5 text-right">피신청인</th>
+                  <th scope="col" className="w-px whitespace-nowrap border-l border-slate-200 px-3 py-1.5 text-right">신청인</th>
+                  <th scope="col" className="w-px whitespace-nowrap border-l border-slate-200 px-3 py-1.5 text-right">피신청인</th>
                 </tr>
               )}
             </thead>
@@ -719,24 +719,24 @@ export function CostReview({ preview, onPreviewChange, parties, stages, applicat
                 ...rows.map((row, index) => (
                   <tr key={`${stage.id}:${row.key}:${index}`} className="border-t border-slate-200 align-top">
                     {index === 0 && (
-                      <th scope="rowgroup" rowSpan={rows.length} className="whitespace-nowrap px-3 py-2.5 text-left font-medium text-slate-700">
+                      <th scope="rowgroup" rowSpan={rows.length} className="w-px whitespace-nowrap px-3 py-2.5 text-left font-medium text-slate-700">
                         {level}
                       </th>
                     )}
-                    <th scope="row" className="border-l border-slate-200 px-3 py-2.5 text-left font-medium text-slate-900">{row.label}</th>
+                    <th scope="row" className="w-px whitespace-nowrap border-l border-slate-200 px-3 py-2.5 text-left font-medium text-slate-900">{row.label}</th>
                     {twoColumns ? <>
-                      <td className="whitespace-nowrap border-l border-slate-200 px-3 py-2.5 text-right tabular-nums">
+                      <td className="w-px whitespace-nowrap border-l border-slate-200 px-3 py-2.5 text-right tabular-nums">
                         {row.applicant ? won(row.applicant.recognized) : '—'}
                       </td>
-                      <td className="whitespace-nowrap border-l border-slate-200 px-3 py-2.5 text-right tabular-nums">
+                      <td className="w-px whitespace-nowrap border-l border-slate-200 px-3 py-2.5 text-right tabular-nums">
                         {row.respondent ? won(row.respondent.recognized) : '—'}
                       </td>
                     </> : (
-                      <td className="whitespace-nowrap border-l border-slate-200 px-3 py-2.5 text-right tabular-nums">
+                      <td className="w-px whitespace-nowrap border-l border-slate-200 px-3 py-2.5 text-right tabular-nums">
                         {won((row.applicant ?? row.respondent)!.recognized)}
                       </td>
                     )}
-                    <td className="relative min-w-[260px] max-w-[460px] break-words border-l border-slate-200 p-0 text-sm leading-relaxed text-slate-600">
+                    <td className="relative w-full min-w-[260px] break-words border-l border-slate-200 p-0 text-sm leading-relaxed text-slate-600">
                       {renderStatementText(row.remark, `${level} ${row.label} 비고`)}
                     </td>
                   </tr>
@@ -747,16 +747,16 @@ export function CostReview({ preview, onPreviewChange, parties, stages, applicat
               {applicationRows.map(({ expense, remark }, index) => (
                 <tr key={`app:${expense.cost.id}:${index}`} className="border-t border-slate-200 align-top">
                   {index === 0 && (
-                    <th scope="rowgroup" rowSpan={application.expenses.length} className="whitespace-nowrap px-3 py-2.5 text-left font-medium text-slate-700">
+                    <th scope="rowgroup" rowSpan={application.expenses.length} className="w-px whitespace-nowrap px-3 py-2.5 text-left font-medium text-slate-700">
                       소송비용<br />확정신청
                     </th>
                   )}
-                  <th scope="row" className="border-l border-slate-200 px-3 py-2.5 text-left font-medium text-slate-900">
+                  <th scope="row" className="w-px whitespace-nowrap border-l border-slate-200 px-3 py-2.5 text-left font-medium text-slate-900">
                     {expense.cost.title || expense.cost.kind}
                   </th>
-                  <td className="whitespace-nowrap border-l border-slate-200 px-3 py-2.5 text-right tabular-nums">{won(expense.recognized)}</td>
-                  {twoColumns && <td className="border-l border-slate-200 px-3 py-2.5 text-right text-slate-400">—</td>}
-                  <td className="relative min-w-[260px] max-w-[460px] break-words border-l border-slate-200 p-0 text-sm leading-relaxed text-slate-600">
+                  <td className="w-px whitespace-nowrap border-l border-slate-200 px-3 py-2.5 text-right tabular-nums">{won(expense.recognized)}</td>
+                  {twoColumns && <td className="w-px whitespace-nowrap border-l border-slate-200 px-3 py-2.5 text-right text-slate-400">—</td>}
+                  <td className="relative w-full min-w-[260px] break-words border-l border-slate-200 p-0 text-sm leading-relaxed text-slate-600">
                     {renderStatementText(remark, `확정신청 ${expense.cost.title || expense.cost.kind} 비고`)}
                   </td>
                 </tr>

@@ -10,7 +10,7 @@ import { add, nothing, partialCostAllocation, allocationMemberValue, claimFeeOwn
   needsAppealPartAllocation, opponentAllocationGroups, product, recognizedExpenseAmount, resolveFeeBasisValue, resolveFeeLimit, type Amount, type FeeLimitDetail } from './costReview';
 import { isTotalStamp, stampCostLabel, stampScopeIssue, stampScopes } from './stampCosts';
 import { expansionClaimKey, expansionFeeClaims, isExpansionStampOrder } from './claimExpansions';
-import { counterPartyIds, availableFeeParties, isNewAppealCounter } from './appealCounter';
+import { counterPartyIds, availableFeeParties } from './appealCounter';
 const splitOptions = ['균분', '안분'] as const;
 const natural = (v: string) => (/^\d{1,16}$/.test(v) ? BigInt(v) : null);
 const won = (v: bigint) => v.toLocaleString('ko-KR') + '원';
@@ -18,6 +18,7 @@ const percent = new Intl.NumberFormat('ko-KR', { style: 'percent', maximumFracti
 type Props = { cost: Cost; stage?: Stage; parties: Party[]; stages: Stage[]; label: (party: Party) => string;
   update: (patch: Partial<Cost>) => void; remove?: () => void; section?: 'expense' | 'allocation' | 'all';
   issues?: InputIssue[];
+  optionalDraft?: boolean;
   ownershipPanel?: ReactNode;
   footerContent?: ReactNode;
   onOpenAllocation?: (claim: '본소' | '반소') => void };
@@ -96,7 +97,7 @@ function FeeAllocationPreview({ stage, parties, owners, label, recognized, kind,
   </div>;
 }
 
-export function CostEditor({ cost: c, stage: s, parties, stages, label, update, remove, issues, section = 'all', ownershipPanel, footerContent, onOpenAllocation }: Props) {
+export function CostEditor({ cost: c, stage: s, parties, stages, label, update, remove, issues, section = 'all', optionalDraft = false, ownershipPanel, footerContent, onOpenAllocation }: Props) {
   const showExpense = section !== 'allocation';
   const showAllocation = section !== 'expense';
   const paid = natural(c.paid),
@@ -345,7 +346,7 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
     </>
   ) : null;
 
-  const title = s && c.kind === '인지대' && !filingStamp && !(totalStamp && isNewAppealCounter(s))
+  const title = s && c.kind === '인지대'
     ? stampCostLabel(c, s, costClaim, costAppealPart) : c.kind;
   const editor = (
     <div key={c.id} id={showExpense ? expenseInputId(s?.id, c.id) : undefined} tabIndex={showExpense ? -1 : undefined}
@@ -381,9 +382,6 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
           </button>
         )}
       </div>
-
-      {s && (filingStamp || totalStamp && isNewAppealCounter(s)) &&
-        <p className="text-xs text-slate-600">{stampCostLabel(c, s, costClaim, costAppealPart)}</p>}
 
       {invalidOwner && <p role="alert">반소에 참여하지 않는 비용 귀속자가 있습니다. 반소 당사자 또는 비용 귀속자를 확인하세요.</p>}
       {stampIssue && (!filingStamp || c.paid || c.refund !== '0' || owners.length > 0) &&
@@ -849,8 +847,8 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
   const owner = s && first ? label(first) + (owners.length > 1 ? ` 외 ${owners.length - 1}명` : '') : '';
   const info = [owner, s?.counter && c.kind !== '인지대' && costClaim, c.title].filter(Boolean).join(' · ');
   return (
-    <InputFold title={<b>{title}</b>} info={info} incomplete={net === null || !owners.length}
-      warning={warning} amount={net === null ? '금액 입력' : won(net)}>
+    <InputFold title={<b>{title}</b>} info={info} incomplete={!optionalDraft && (net === null || !owners.length)}
+      warning={!optionalDraft && warning} amount={optionalDraft ? '미입력 (선택)' : net === null ? '금액 입력' : won(net)}>
       {issue && <p className="p-2 text-xs text-amber-800">{issue.message}</p>}
       {editor}
     </InputFold>

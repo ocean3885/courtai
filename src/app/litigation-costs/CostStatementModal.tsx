@@ -79,29 +79,29 @@ function PrintableValueTable({ table }: { table: ValueSummaryTable }) {
         <thead>
           {hasGroupedHeader ? <>
             <tr className="bg-slate-50">
-              <th scope="col" rowSpan={2} className={cell + ' text-left align-middle'}>구분</th>
+              <th scope="col" rowSpan={2} className={cell + ' whitespace-nowrap text-left align-middle'}>구분</th>
               {stageGroups.map(group => group.total.span === 1 ? (
-                <th key={group.cols[0].key} scope="col" rowSpan={2} className={cell + ' text-right align-middle'}>
+                <th key={group.cols[0].key} scope="col" rowSpan={2} className={cell + ' whitespace-nowrap text-right align-middle'}>
                   {group.cols[0].stageLabel} {group.cols[0].claimLabel}
                 </th>
               ) : (
-                <th key={group.total.key} scope="colgroup" colSpan={group.total.span} className={cell + ' text-center'}>
+                <th key={group.total.key} scope="colgroup" colSpan={group.total.span} className={cell + ' whitespace-nowrap text-center'}>
                   {group.stageLabel}
                 </th>
               ))}
             </tr>
             <tr className="bg-slate-50">
               {stageGroups.flatMap(group => group.total.span > 1 ? group.cols.map(col => (
-                <th key={col.key} scope="col" className={cell + ' text-right font-semibold'}>
+                <th key={col.key} scope="col" className={cell + ' whitespace-nowrap text-right font-semibold'}>
                   {col.claimLabel}
                 </th>
               )) : [])}
             </tr>
           </> : (
             <tr className="bg-slate-50">
-              <th scope="col" className={cell + ' text-left'}>구분</th>
+              <th scope="col" className={cell + ' whitespace-nowrap text-left'}>구분</th>
               {table.columns.map(col => (
-                <th key={col.key} scope="col" className={cell + ' text-right'}>{col.stageLabel} {col.claimLabel}</th>
+                <th key={col.key} scope="col" className={cell + ' whitespace-nowrap text-right'}>{col.stageLabel} {col.claimLabel}</th>
               ))}
             </tr>
           )}
@@ -110,12 +110,12 @@ function PrintableValueTable({ table }: { table: ValueSummaryTable }) {
           {table.rows.map(row => (
             <tr key={row.sideSummary ? `side:${row.partyId}` : `party:${row.partyId}`}
               className={row.sideSummary ? 'bg-slate-100/80 font-bold' : undefined}>
-              <th scope="row" className={`${cell} text-left ${row.sideSummary ? '' : row.indented ? 'pl-5 font-normal' : 'font-normal'}`}>{row.partyName}</th>
+              <th scope="row" className={`${cell} whitespace-nowrap text-left ${row.sideSummary ? '' : row.indented ? 'pl-5 font-normal' : 'font-normal'}`}>{row.partyName}</th>
               {row.cells.map((val, i) => {
                 const muted = !row.sideSummary && !/^-?[\d,]+$/.test(val) && val !== '미입력';
                 const sideMuted = row.sideSummary && (val === '—' || val === '단독');
                 return (
-                  <td key={table.columns[i].key} className={`${cell} text-right tabular-nums ${muted || sideMuted ? 'font-normal text-slate-500' : ''}`}>
+                  <td key={table.columns[i].key} className={`${cell} whitespace-nowrap text-right tabular-nums ${muted || sideMuted ? 'font-normal text-slate-500' : ''}`}>
                     {val}
                   </td>
                 );
@@ -123,15 +123,15 @@ function PrintableValueTable({ table }: { table: ValueSummaryTable }) {
             </tr>
           ))}
           {table.claimTotals && <tr className="border-t-2 border-black bg-slate-50/70">
-            <th scope="row" className={cell + ' text-left font-semibold'}>청구별 사건 소가</th>
-            {table.claimTotals.map((value, i) => <td key={table.columns[i].key} className={cell + ' text-right tabular-nums'}>
+            <th scope="row" className={cell + ' whitespace-nowrap text-left font-semibold'}>청구별 사건 소가</th>
+            {table.claimTotals.map((value, i) => <td key={table.columns[i].key} className={cell + ' whitespace-nowrap text-right tabular-nums'}>
               {value === null ? '미입력' : value.toLocaleString('ko-KR')}
             </td>)}
           </tr>}
           <tr className={`${table.claimTotals ? '' : 'border-t-2 border-black '}bg-slate-100/90 font-bold`}>
-            <th scope="row" className={cell + ' text-left'}>{table.totalLabel}</th>
+            <th scope="row" className={cell + ' whitespace-nowrap text-left'}>{table.totalLabel}</th>
             {table.totals.map(total => (
-              <td key={total.key} colSpan={total.span} className={`${cell} tabular-nums ${total.span > 1 ? 'text-center' : 'text-right'}`}>
+              <td key={total.key} colSpan={total.span} className={`${cell} whitespace-nowrap tabular-nums ${total.span > 1 ? 'text-center' : 'text-right'}`}>
                 {total.direct && table.totalLabel === '심급 전체 소가' && <span className="mr-1 text-[10px] font-normal text-slate-600">(직접 입력)</span>}
                 {total.span > 1 && total.combineMode && <span className="mr-1 text-[10px] font-normal text-slate-600">[{total.combineMode}]</span>}
                 {total.amount === null ? '확인 필요' : total.amount.toLocaleString('ko-KR')}
@@ -151,16 +151,16 @@ function PrintableValueTable({ table }: { table: ValueSummaryTable }) {
     <table className="w-full border-collapse border border-black text-xs" aria-label="소송목적의 값">
       <thead>
         <tr className="bg-slate-50">
-          <th scope="col" className={cell + ' text-left'}>구분</th>
-          {table.columns.map(col => <th key={col.key} scope="col" className={cell + ' text-right'}>{col.label}</th>)}
+          <th scope="col" className={cell + ' whitespace-nowrap text-left'}>구분</th>
+          {table.columns.map(col => <th key={col.key} scope="col" className={cell + ' whitespace-nowrap text-right'}>{col.label}</th>)}
         </tr>
       </thead>
       <tbody>
         {table.rows.map(row => (
           <tr key={row.label} className={row.label.startsWith('합계') ? 'border-t-2 border-black bg-slate-100/90 font-bold' : ''}>
-            <td className={cell}>{row.label}</td>
+            <td className={cell + ' whitespace-nowrap'}>{row.label}</td>
             {row.cells.map((val, i) => (
-              <td key={table.columns[i].key} className={cell + ' text-right tabular-nums'}>
+              <td key={table.columns[i].key} className={cell + ' whitespace-nowrap text-right tabular-nums'}>
                 {val === null ? '-' : formatWon(val)}
               </td>
             ))}
@@ -205,19 +205,22 @@ export function CostStatementModal({
   const valueTable = buildValueSummaryTable(stages, stageResults, parties, label);
   const report = buildSettlementReport(calculation);
   const footnotes = statement.customFootnotes.map(note => ({ ...note, id: 'custom:' + note.id }));
-  const renderRemarks = (remark: StatementText) => <div className="whitespace-pre-wrap break-words">{remark.text}</div>;
+  const renderRemarks = (remark: StatementText) => <div className="whitespace-pre-wrap [overflow-wrap:anywhere]">{remark.text}</div>;
 
   const cell = 'border border-black p-1.5';
+  const fixedCell = cell + ' w-px whitespace-nowrap';
+  const amountCell = fixedCell + ' text-right tabular-nums';
+  const remarkCell = cell + ' w-full align-top';
   const totalRow = (title: string, applicant: bigint, respondent: bigint, remark: StatementText) => (
     <tr key={remark.id} className="bg-slate-50 font-bold">
-      <td colSpan={2} className={cell}>{title}</td>
+      <td colSpan={2} className={fixedCell}>{title}</td>
       {twoColumns ? <>
-        <td className={cell + ' text-right tabular-nums'}>{invalid ? '확인 필요' : formatWon(applicant)}</td>
-        <td className={cell + ' text-right tabular-nums'}>{invalid ? '확인 필요' : formatWon(respondent)}</td>
+        <td className={amountCell}>{invalid ? '확인 필요' : formatWon(applicant)}</td>
+        <td className={amountCell}>{invalid ? '확인 필요' : formatWon(respondent)}</td>
       </> : (
-        <td className={cell + ' text-right tabular-nums'}>{invalid ? '확인 필요' : formatWon(applicant)}</td>
+        <td className={amountCell}>{invalid ? '확인 필요' : formatWon(applicant)}</td>
       )}
-      <td className={cell + ' text-xs font-normal'}>
+      <td className={remarkCell + ' text-xs font-normal'}>
         {renderRemarks(remark)}
       </td>
     </tr>
@@ -488,22 +491,22 @@ export function CostStatementModal({
                 <span className="text-xs">(단위 : 원, 원 미만 버림)</span>
               </div>
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[480px] border-collapse border border-black text-xs" aria-label="인정 비용 총액">
+                <table className="w-full border-collapse border border-black text-xs" aria-label="인정 비용 총액">
                   <thead>
                     <tr className="bg-slate-50">
-                      <th rowSpan={twoColumns ? 2 : 1} className={cell + (partial ? ' min-w-16' : '')}>심급</th>
-                      <th rowSpan={twoColumns ? 2 : 1} className={cell + (partial ? ' min-w-28' : '')}>비목</th>
+                      <th rowSpan={twoColumns ? 2 : 1} className={fixedCell + ' text-center'}>심급</th>
+                      <th rowSpan={twoColumns ? 2 : 1} className={fixedCell + ' text-center'}>비목</th>
                       {twoColumns ? (
-                        <th colSpan={2} className={cell}>비용액</th>
+                        <th colSpan={2} className={fixedCell + ' text-center'}>비용액</th>
                       ) : (
-                        <th className={cell}>비용액</th>
+                        <th className={fixedCell + ' text-center'}>비용액</th>
                       )}
-                      <th rowSpan={twoColumns ? 2 : 1} className={cell}>비고</th>
+                      <th rowSpan={twoColumns ? 2 : 1} className={cell + ' w-full text-center whitespace-nowrap'}>비고</th>
                     </tr>
                     {twoColumns && (
                       <tr className="bg-slate-50">
-                        <th className={cell}>신청인</th>
-                        <th className={cell}>피신청인</th>
+                        <th className={fixedCell + ' text-center'}>신청인</th>
+                        <th className={fixedCell + ' text-center'}>피신청인</th>
                       </tr>
                     )}
                   </thead>
@@ -511,15 +514,15 @@ export function CostStatementModal({
                     {stageRows.map(({ stage, level, rows, totals, subtotal }) => <Fragment key={stage.id}>
                       {rows.map((row, index) => (
                         <tr key={`${stage.id}:${row.key}:${index}`}>
-                          {index === 0 && <td rowSpan={rows.length} className={cell + ' text-center font-semibold'}>{level}</td>}
-                          <td className={cell}>{row.label}</td>
+                          {index === 0 && <td rowSpan={rows.length} className={fixedCell + ' text-center font-semibold'}>{level}</td>}
+                          <td className={fixedCell}>{row.label}</td>
                           {twoColumns ? <>
-                            <td className={cell + ' text-right tabular-nums'}>{row.applicant ? formatWon(row.applicant.recognized) : ''}</td>
-                            <td className={cell + ' text-right tabular-nums'}>{row.respondent ? formatWon(row.respondent.recognized) : ''}</td>
+                            <td className={amountCell}>{row.applicant ? formatWon(row.applicant.recognized) : ''}</td>
+                            <td className={amountCell}>{row.respondent ? formatWon(row.respondent.recognized) : ''}</td>
                           </> : (
-                            <td className={cell + ' text-right tabular-nums'}>{formatWon((row.applicant ?? row.respondent)!.recognized)}</td>
+                            <td className={amountCell}>{formatWon((row.applicant ?? row.respondent)!.recognized)}</td>
                           )}
-                          <td className={cell}>{renderRemarks(row.remark)}</td>
+                          <td className={remarkCell}>{renderRemarks(row.remark)}</td>
                         </tr>
                       ))}
                       {totalRow(`${level} 소계`, totals.applicant, totals.respondent, subtotal)}
@@ -528,12 +531,12 @@ export function CostStatementModal({
                     {applicationRows.map(({ expense, remark }, index) => (
                       <tr key={`app:${expense.cost.id}:${index}`}>
                         {index === 0 && (
-                          <td rowSpan={application.expenses.length} className={cell + ' text-center font-semibold'}>소송비용<br />확정신청</td>
+                          <td rowSpan={application.expenses.length} className={fixedCell + ' text-center font-semibold'}>소송비용<br />확정신청</td>
                         )}
-                        <td className={cell}>{expense.cost.title || expense.cost.kind}</td>
-                        <td className={cell + ' text-right tabular-nums'}>{formatWon(expense.recognized)}</td>
-                        {twoColumns && <td className={cell + ' text-right'}>-</td>}
-                        <td className={cell}>
+                        <td className={fixedCell}>{expense.cost.title || expense.cost.kind}</td>
+                        <td className={amountCell}>{formatWon(expense.recognized)}</td>
+                        {twoColumns && <td className={amountCell}>-</td>}
+                        <td className={remarkCell}>
                           {renderRemarks(remark)}
                         </td>
                       </tr>

@@ -59,8 +59,7 @@ import { isTotalStamp } from './stampCosts';
 import { stageClaimStructure } from './relationValues';
 import { appealCounterFilingCandidates, appealCounterFilingIds, availableFeeParties, hasCounterAppeal, isNewAppealCounter } from './appealCounter';
 import { ExamplePicker } from './ExamplePicker';
-import { blankAppealClaim, blankStage as stage } from './caseSetup';
-import { CaseSetup } from './CaseSetup';
+import { blankAppealClaim, blankStage as stage, createExampleCase, findExamplePlaceholderWarnings } from './caseSetup';
 import type { CaseExample } from './examples';
 import { useCaseDraft } from './useCaseDraft';
 import { patchCaseStage, changeAppealValues, createStageCost, copyExpenseSettings } from './caseCommands';
@@ -118,7 +117,7 @@ const sortStagesByLevel = (list: Stage[]): Stage[] =>
   );
 const uid = () => crypto.randomUUID();
 const stageCheckbox =
-  'inline-flex h-11 cursor-pointer items-center gap-2 rounded-lg border px-3.5 text-sm font-semibold';
+  'lc-stage-check inline-flex h-11 cursor-pointer items-center gap-2 rounded-lg border px-3.5 text-sm font-semibold';
 
 const natural = (v: string) => (/^\d{1,16}$/.test(v) ? BigInt(v) : null);
 const won = (v: bigint) => v.toLocaleString('ko-KR') + '원';
@@ -136,6 +135,11 @@ function PartyDirectory({ parties, stages, label, add, remove, rename, number, v
   const [feedback, setFeedback] = useState('');
   const root = useRef<HTMLDivElement>(null);
   const focusId = useRef('');
+  useEffect(() => {
+    if (!feedback) return;
+    const timer = setTimeout(() => setFeedback(''), 3500);
+    return () => clearTimeout(timer);
+  }, [feedback]);
   useEffect(() => {
     if (!focusId.current || !root.current) return;
     const field = bulk
@@ -279,11 +283,8 @@ function ExpenseActions() {
     <button key={String(expand)} type="button" className={button} onClick={e => {
       const root = e.currentTarget.closest('details[id^="cost-stage-"], #cost-application');
       root?.querySelectorAll<HTMLDetailsElement>('.lc-expenses .lc-fold, #cost-application .lc-fold').forEach(fold => {
-        if (expand) {
-          const stamp = fold.closest<HTMLDetailsElement>('.lc-stamp-entered');
-          if (stamp) stamp.open = true;
-          fold.open = true;
-        } else if (!fold.dataset.warning && !fold.dataset.incomplete) fold.open = false;
+        if (expand) fold.open = true;
+        else if (!fold.dataset.warning && !fold.dataset.incomplete) fold.open = false;
       });
     }}>{expand ? '비용 모두 펼치기' : '비용 접기'}</button>
   ))}</>;
@@ -405,7 +406,15 @@ function hasStageData(s: Stage): boolean {
   );
 }
 
-export default function PartyForm({ account = 'guest', example, template }: { account?: string; example?: CaseExample; template?: CaseExample } = {}) {
+export default function PartyForm({
+  account = 'guest',
+  example,
+  onSelectExample,
+}: {
+  account?: string;
+  example?: CaseExample;
+  onSelectExample?: (next: CaseExample) => void;
+} = {}) {
   const sample = useMemo(() => example?.create(), [example]);
   const { court, setCourt, caseNumber, setCaseNumber, applicationDate, setApplicationDate,
     parties, setParties, stages, setStages, pane, setPane,
@@ -440,13 +449,13 @@ export default function PartyForm({ account = 'guest', example, template }: { ac
   const [baseline, setBaseline] = useState(snapshot);
   const dirty = baseline !== snapshot;
   const orderWarnings = summary.issues.filter(issue => issue.target === 'order' || issue.target === 'basis').length;
-  const backupKey = 'court-easy:litigation:tab:v1:' + account;
+  const backupKey = 'court-easy:litigation:tab:v1:' + account + (example ? ':' + example.id : '');
   const [backup, setBackup] = useState<ReturnType<typeof readBackup> | null>(null);
   const [storage, setStorage] = useState<'loading' | 'ready' | 'failed'>('loading');
   const [written, setWritten] = useState('');
+  const [activeExample, setActiveExample] = useState<CaseExample | undefined>(example);
 
   useEffect(() => {
-    if (example) return;
     let live = true;
     queueMicrotask(() => {
       if (!live) return;
@@ -457,10 +466,10 @@ export default function PartyForm({ account = 'guest', example, template }: { ac
       } catch { setStorage('failed'); }
     });
     return () => { live = false; };
-  }, [backupKey, example]);
+  }, [backupKey]);
 
   useEffect(() => {
-    if (example || storage !== 'ready' || backup) return;
+    if (storage !== 'ready' || backup) return;
     const write = () => {
       try {
         if (dirty) sessionStorage.setItem(backupKey, JSON.stringify({ savedAt: Date.now(), data: JSON.parse(snapshot) }));
@@ -474,7 +483,7 @@ export default function PartyForm({ account = 'guest', example, template }: { ac
       clearTimeout(timer);
       window.removeEventListener('pagehide', write);
     };
-  }, [storage, backup, dirty, snapshot, backupKey, example]);
+  }, [storage, backup, dirty, snapshot, backupKey]);
 
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {
@@ -514,13 +523,14 @@ export default function PartyForm({ account = 'guest', example, template }: { ac
     return !dirty || typeof window === 'undefined' || window.confirm('저장하지 않은 현재 입력을 버리고 진행할까요?');
   }
 
-  function setNotice(message: string, autoDismiss = false) {
-    setNotification({ message, autoDismiss });
+  function setNotice(message: string, autoDismiss = true) {
+    setNotification({ message, autoDismiss: Boolean(message) && autoDismiss });
   }
 
   useEffect(() => {
     if (!notification.message || !notification.autoDismiss) return;
-    const timer = setTimeout(() => setNotification({ message: '', autoDismiss: false }), 3000);
+    const delay = notification.message.length > 35 ? 5000 : 3000;
+    const timer = setTimeout(() => setNotification({ message: '', autoDismiss: false }), delay);
     return () => clearTimeout(timer);
   }, [notification]);
 
@@ -633,6 +643,15 @@ export default function PartyForm({ account = 'guest', example, template }: { ac
     }));
   }
 
+  function clearExampleQuery() {
+    if (typeof window === 'undefined') return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('example')) {
+      url.searchParams.delete('example');
+      window.history.replaceState(null, '', url);
+    }
+  }
+
   async function loadSavedCase(id: string) {
     if (caseOperationPending || !canReplace()) return;
     setIsLoadingSaved(true);
@@ -640,6 +659,8 @@ export default function PartyForm({ account = 'guest', example, template }: { ac
     try {
       const result = await loadLitigationCase(id);
       const data = result.data;
+      setActiveExample(undefined);
+      clearExampleQuery();
       applyCase(data, result.id);
       setNotice('저장 자료를 불러왔습니다.');
     } catch (error) {
@@ -671,9 +692,16 @@ export default function PartyForm({ account = 'guest', example, template }: { ac
   }
 
   async function saveCurrentCase(editedNotes?: StatementNotes) {
-    if (example) return;
     const previousSave = saveQueue.current;
     if (isLoadingSaved || deletingId !== null || (!editedNotes && (previousSave || caseOperationPending))) return;
+    if (!editedNotes && activeExample && recordId === null) {
+      const warnings = findExamplePlaceholderWarnings(activeExample, { parties, stages, applicationCosts });
+      if (warnings.length > 0 && typeof window !== 'undefined' &&
+          !window.confirm(`예시 기본값(${warnings.join(', ')})이 그대로 남아 있습니다. 이대로 내 사건으로 저장할까요?`)) {
+        return;
+      }
+    }
+    const hadExample = Boolean(activeExample);
     setIsSaving(true);
     setNotice('');
     const data = { court, caseNumber, applicationDate, parties,
@@ -702,6 +730,10 @@ export default function PartyForm({ account = 'guest', example, template }: { ac
     await save;
     if (saveQueue.current !== save) return;
     if (saveSucceeded) {
+      if (hadExample) {
+        setActiveExample(undefined);
+        clearExampleQuery();
+      }
       setNotice(editedNotes ? '비고·주석을 저장했습니다.' : '저장되었습니다.', true);
     }
     saveQueue.current = null;
@@ -710,6 +742,7 @@ export default function PartyForm({ account = 'guest', example, template }: { ac
 
   function saveStatementNotes(notes: StatementNotes) {
     setStatementNotes(notes);
+    if (activeExample && recordId === null) return;
     void saveCurrentCase(notes);
   }
 
@@ -722,8 +755,27 @@ export default function PartyForm({ account = 'guest', example, template }: { ac
 
   function startNewCase() {
     if (caseOperationPending || !canReplace()) return;
+    setActiveExample(undefined);
+    clearExampleQuery();
     resetCase();
     setNotice('새 자료를 입력합니다.');
+  }
+
+  function selectExample(next: CaseExample): boolean {
+    if (caseOperationPending || !canReplace()) return false;
+    if (onSelectExample) {
+      onSelectExample(next);
+      return true;
+    }
+    const data = next.create();
+    setActiveExample(next);
+    applyCase(data, null);
+    setBaseline(JSON.stringify({
+      court: '', caseNumber: '', applicationDate: '',
+      parties: data.parties, stages: data.stages, applicationCosts: data.applicationCosts,
+    }));
+    setNotice(`예시 ${next.no} · ${next.title}을 불러왔습니다.`, true);
+    return true;
   }
 
   const label = (p: Party) => {
@@ -1294,22 +1346,20 @@ export default function PartyForm({ account = 'guest', example, template }: { ac
         <span className="font-semibold">반소 원고 측</span>{' '}
         {s.mainValueTarget ? valueTargetLabels[counterTarget] : '본소 원고 측을 선택하세요.'}
       </p>
-      <div className="flex flex-wrap items-end gap-3">
-        {sLevel === '1심' && <><div className="min-w-[200px] flex-1 sm:max-w-xs">
+      <div className={sLevel === '1심' ? 'lc-stage-fields' : 'flex flex-wrap items-center gap-3'}>
+        {sLevel === '1심' && <>
           <Field
             label="반소 사건번호"
             value={s.counterNumber || ''}
             change={(counterNumber) => patchStage(s.id, { counterNumber })}
           />
-        </div>
-        <div className="min-w-[220px] flex-1 sm:max-w-xs">
           <Field
             claimValue
             label={s.appealValues ? '반소 항소심 소가 (원)' : '반소 전체 소가 (원)'}
             value={displayedCounterValue}
             change={s.appealValues ? undefined : (counterValue) => patchStage(s.id, { counterValue })}
           />
-        </div></>}
+        </>}
         {(people.length > 2 || s.partialCounter) && (
           <label className={`${stageCheckbox} border-slate-300 bg-white text-slate-700`}>
             <input type="checkbox" className="h-4 w-4 accent-blue-700" checked={Boolean(s.partialCounter)}
@@ -1517,40 +1567,20 @@ export default function PartyForm({ account = 'guest', example, template }: { ac
                 <span className="lc-count" aria-hidden="true" data-count={orderWarnings} />}</button>)}
         </nav>
         <div className="flex flex-wrap items-center gap-2">
-          <ExamplePicker practice={Boolean(example)} />
-          {example ? <>
-            <strong className="text-sm text-teal-900">연습용 · 저장 안 됨</strong>
-            <button type="button" className={button} onClick={() => {
-              if (dirty && !window.confirm('예시에서 수정한 내용을 지우고 처음 값으로 돌아갈까요?')) return;
-              const data = example.create();
-              applyCase(data, null);
-              setBaseline(JSON.stringify({ court: '', caseNumber: '', applicationDate: '', parties: data.parties,
-                stages: data.stages, applicationCosts: data.applicationCosts }));
-              setNotice('예시를 처음 값으로 되돌렸습니다.', true);
-            }}>예시 초기화</button>
-          </> : <>
-            <button
-              type="button"
-              className={button}
-              disabled={caseOperationPending}
-              onClick={openSavedModal}
-            >
-              불러오기
-            </button>
-            <button type="button" className={button} disabled={caseOperationPending} onClick={startNewCase}>신규</button>
-            <CaseSetup template={template} pending={caseOperationPending || storage === 'loading'} backup={Boolean(backup)}
-              create={data => {
-                if (caseOperationPending || backup || !canReplace()) return false;
-                applyCase(data, null);
-                selectPane('basic');
-                setNotice('새 사건을 구성했습니다. 기본사항과 당사자, 심급별 참여 범위를 확인하세요.', true);
-                return true;
-              }} />
-            <button id="lc-save" type="button" aria-keyshortcuts="Control+S Meta+S" className="lc-primary" disabled={caseOperationPending}
-              onClick={() => void saveCurrentCase()}>
-              {isSaving ? '저장 중...' : recordId ? '수정 저장' : '저장'}
-            </button>
-          </>}
+          <ExamplePicker practice={Boolean(activeExample)} onSelect={selectExample} />
+          <button
+            type="button"
+            className={button}
+            disabled={caseOperationPending}
+            onClick={openSavedModal}
+          >
+            불러오기
+          </button>
+          <button type="button" className={button} disabled={caseOperationPending} onClick={startNewCase}>신규</button>
+          <button id="lc-save" type="button" aria-keyshortcuts="Control+S Meta+S" className="lc-primary" disabled={caseOperationPending}
+            onClick={() => void saveCurrentCase()}>
+            {isSaving ? '저장 중...' : recordId ? '수정 저장' : '저장'}
+          </button>
           {recordId !== null && (
             confirmDeleteId === recordId && !savedModalOpen ? (
               <div className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-red-50 px-2 py-1">
@@ -1604,20 +1634,42 @@ export default function PartyForm({ account = 'guest', example, template }: { ac
           {summary.issues.length > 0 && <button type="button" onClick={() => setShowIssues(true)}>확인 항목 펼치기</button>}
         </div>
       </details>
-      {example ? <details className="lc-guide" open>
-        <summary>예시 {example.no} · {example.title} · 사건 해설</summary>
+      {activeExample ? <details className="lc-guide" open>
+        <summary>예시 {activeExample.no} · {activeExample.title} · 사건 해설</summary>
         <ol>
-          <li><strong>부담주문 예문</strong>{example.order}</li>
-          <li><strong>입력 핵심</strong>{example.tip}</li>
-          <li><strong>상환액 합계</strong>예시 원본 {example.original.toLocaleString('ko-KR')}원
+          <li><strong>부담주문 예문</strong>{activeExample.order}</li>
+          <li><strong>입력 핵심</strong>{activeExample.tip}</li>
+          <li><strong>상환액 합계</strong>예시 원본 {activeExample.original.toLocaleString('ko-KR')}원
             {' · '}현재 {summary.payableTotal === null ? '입력 확인 필요' : won(summary.payableTotal)}
-            {summary.payableTotal !== null && summary.payableTotal !== BigInt(example.original) &&
-              ` (원본 대비 ${summary.payableTotal > BigInt(example.original) ? '+' : ''}${won(summary.payableTotal - BigInt(example.original))})`}
+            {summary.payableTotal !== null && summary.payableTotal !== BigInt(activeExample.original) &&
+              ` (원본 대비 ${summary.payableTotal > BigInt(activeExample.original) ? '+' : ''}${won(summary.payableTotal - BigInt(activeExample.original))})`}
           </li>
         </ol>
-        <p>연습용 자료는 계정과 임시 자료에 저장되지 않습니다. 원래 사건으로 돌아가려면 이 탭을 닫으세요.</p>
-        <button type="button" className={button} onClick={() => goToStep('cost-results')}>계산 결과 보기</button>
-        <a className="ml-3 underline" href={`/litigation-costs?template=${example.id}`} target="_blank" rel="noopener noreferrer">이 유형으로 새 사건 작성</a>
+        <p>예시 내용을 바로 수정해 내 사건으로 저장할 수 있습니다. 구조와 부담주문만 남기고 새로 입력하려면 ‘금액·이름 비우기’를 누르세요.</p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={button} onClick={() => goToStep('cost-results')}>계산 결과 보기</button>
+          <button type="button" className={button} onClick={() => {
+            if (dirty && !window.confirm('현재 수정한 내용을 지우고 예시의 구조·주문만 남길까요?')) return;
+            const cleared = createExampleCase(activeExample, { costs: true, orders: true, names: false, amounts: false });
+            applyCase(cleared, null);
+            setBaseline(JSON.stringify({
+              court: '', caseNumber: '', applicationDate: '',
+              parties: cleared.parties, stages: cleared.stages, applicationCosts: cleared.applicationCosts,
+            }));
+            selectPane('basic');
+            setNotice('예시의 당사자명과 금액을 비웠습니다. 사건에 맞게 입력해 주세요.', true);
+          }}>금액·이름 비우기</button>
+          <button type="button" className={button} onClick={() => {
+            if (dirty && !window.confirm('예시에서 수정한 내용을 지우고 처음 값으로 돌아갈까요?')) return;
+            const data = activeExample.create();
+            applyCase(data, null);
+            setBaseline(JSON.stringify({
+              court: '', caseNumber: '', applicationDate: '',
+              parties: data.parties, stages: data.stages, applicationCosts: data.applicationCosts,
+            }));
+            setNotice('예시를 처음 값으로 되돌렸습니다.', true);
+          }}>예시 초기화</button>
+        </div>
       </details> : <details className="lc-guide">
         <summary>복잡사건 입력 안내 · 본소와 일부반소</summary>
         <ol>
@@ -2400,8 +2452,8 @@ export default function PartyForm({ account = 'guest', example, template }: { ac
         <Section key={caseRevision} id="cost-application" title={'소송비용액확정신청' + expenseSummary(applicationCosts)} open>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs text-slate-600">소송비용액확정신청에 지출한 비용을 입력하세요.</p>
-            {applicationCosts.length > 0 && <div className="flex gap-1"><ExpenseActions /></div>}
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {applicationCosts.length > 0 && <ExpenseActions />}
               {['인지대', '송달료', '서기료', '서류 발급비', '기타 비용'].map(
                 (kind) => (
                   <button
@@ -2497,15 +2549,15 @@ export default function PartyForm({ account = 'guest', example, template }: { ac
             <span>피신청인 측 <b>{won(summary.totals.opponent)}</b></span>
           </div>
           <div className="lc-actions">
-            {example ? <span>연습용 · 저장 안 됨</span> : <span title="임시 자료는 이 탭에서만 복구할 수 있습니다. 계정에 보관하려면 저장하세요.">
-              {isSaving ? '저장 중' : !dirty ? recordId ? '저장 완료' : '새 자료' :
+            <span title="임시 자료는 이 탭에서만 복구할 수 있습니다. 계정에 보관하려면 저장하세요.">
+              {isSaving ? '저장 중' : !dirty ? recordId ? '저장 완료' : activeExample ? '예시 불러옴' : '새 자료' :
                 storage === 'failed' ? '미저장 · 임시저장 불가' : backup ? '미저장 · 복구 대기' :
                 written === snapshot ? '미저장 · 탭 임시보관' : '미저장'}
-            </span>}
+            </span>
             {summary.issues.length > 0 && <button type="button" className="lc-warning" aria-controls="lc-issues" aria-expanded={showIssues}
               onClick={() => setShowIssues(!showIssues)}>입력 확인 {summary.issues.length}건</button>}
-            {!example && <button type="button" className={button} disabled={caseOperationPending} onClick={startNewCase}>신규</button>}
-            {!example && <button type="button" className={button} disabled={caseOperationPending} onClick={() => void saveCurrentCase()}>저장</button>}
+            <button type="button" className={button} disabled={caseOperationPending} onClick={startNewCase}>신규</button>
+            <button type="button" className={button} disabled={caseOperationPending} onClick={() => void saveCurrentCase()}>저장</button>
             <button type="button" className="lc-primary" onClick={() => goToStep('cost-results')}>계산</button>
             <button type="button" className={button} disabled={!summary.ready}
               title={summary.ready ? '계산서 미리보기 · PDF 인쇄 · HWPX 저장' : '비용과 부담주문을 확인하세요.'}

@@ -47,15 +47,17 @@ export function expansionStampEstimate(expansion: ClaimExpansion) {
 export function stampCostLabel(cost: Pick<Cost, 'title' | 'claim' | 'appealPart' | 'stampEntry'>, stage: Stage, claim: CostClaim | undefined = cost.claim,
   appealPart: Cost['appealPart'] = cost.appealPart): string {
   if (cost.title) return cost.title;
-  if (cost.stampEntry === 'appeal-total') return isNewAppealCounter(stage) ? '본소 항소 인지대' : '항소심 인지대';
-  if (cost.stampEntry === 'cassation-total') return '상고심 인지대';
-  if (cost.stampEntry === 'expansion') return `${claim || ''} 청구확장 인지대`;
-  if (cost.stampEntry === 'counter-filing') return '신규 반소 제기 인지대';
-  if (claim === '공통') return '본소·반소 공통 인지대';
+  if (cost.stampEntry === 'appeal-total') return isNewAppealCounter(stage) ? '인지대 (본소항소)' : '인지대 (항소심)';
+  if (cost.stampEntry === 'cassation-total') return '인지대 (상고심)';
+  if (cost.stampEntry === 'expansion') return claim ? `인지대 (${claim} 청구확장)` : '인지대 (청구확장)';
+  if (cost.stampEntry === 'counter-filing') return '인지대 (신규반소)';
+  if (claim === '공통') return '인지대 (본소·반소 공통)';
   const level = stageLevel(stage, 0);
-  const appeal = level === '1심' ? '' : `${reviewTerms(stage).action} `;
-  const prefix = stage.counter && claim ? claim + ' ' : '';
-  return `${prefix}${appeal}인지대${claim === '반소' && appealPart && appealPart !== '공통' ? ' · ' + appealPart + ' 불복분' : ''}`;
+  const appeal = level === '1심' ? '' : reviewTerms(stage).action;
+  const prefix = stage.counter && claim ? claim : '';
+  const detail = [prefix, appeal].filter(Boolean).join('');
+  const partSuffix = claim === '반소' && appealPart && appealPart !== '공통' ? ` · ${appealPart} 불복분` : '';
+  return detail || partSuffix ? `인지대 (${detail}${partSuffix})` : '인지대';
 }
 
 export function stampScopes(stage: Stage, parties: Party[], side: PartySide): StampScope[] {

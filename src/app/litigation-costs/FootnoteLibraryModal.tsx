@@ -89,6 +89,12 @@ export function FootnoteLibraryModal({
     return () => clearTimeout(timer);
   }, [q]);
 
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(''), 3000);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
   const fetchItems = useCallback(async () => {
     setLoading(true);
     setError('');
