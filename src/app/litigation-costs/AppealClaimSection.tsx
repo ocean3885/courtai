@@ -1,5 +1,6 @@
 'use client';
 
+import { counterPartyIds } from './appealCounter';
 import { useState, type ReactNode } from 'react';
 import { appealAppellantSide, appealClaimValue, reviewScopeValues, reviewTerms } from './appealValues';
 import { isApplicantSideParty, type AppealAppellantSide, type AppealClaimValues, type Party, type Stage } from './caseInput';
@@ -26,7 +27,9 @@ export function AppealClaimSection({ stage, claimName, parties, label, change, c
   const sideLabels = claimName === '반소'
     ? { 원고: '반소원고', 피고: '반소피고', 양측: '쌍방', 없음: `${action} 없음` }
     : { 원고: '원고', 피고: '피고', 양측: '쌍방', 없음: `${action} 없음` };
-  const people = parties.filter(p => stage.members[p.id]);
+  const counterIds = claimName === '반소' ? counterPartyIds(stage, parties) : undefined;
+  const people = parties.filter(p => stage.members[p.id] && (!counterIds || counterIds.includes(p.id) ||
+    claim.plaintiff.partyIds.includes(p.id) || claim.defendant.partyIds.includes(p.id)));
   const plaintiffIsApplicant = claimName === '본소'
     ? stage.mainValueTarget === '신청인측' : stage.mainValueTarget === '피신청인측';
   const groups = (['원고', '피고'] as const).map(role => ({
@@ -99,7 +102,7 @@ export function AppealClaimSection({ stage, claimName, parties, label, change, c
           {isActive ? <>
             <fieldset>
               <legend className="text-sm text-slate-700">{claimName} {group.role} {appellant}</legend>
-              {group.people.length === 1 && part.partyIds.includes(group.people[0].id) ? <p className="mt-2 text-sm text-slate-800">{label(group.people[0])} · 자동 선택</p>
+              {group.people.length === 1 && (!counterIds || counterIds.includes(group.people[0].id)) && part.partyIds.includes(group.people[0].id) ? <p className="mt-2 text-sm text-slate-800">{label(group.people[0])} · 자동 선택</p>
                 : <div className="mt-2 flex flex-wrap gap-2">{group.people.map(p => <label key={p.id}
                     className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-800">
                     <input type="checkbox" className="accent-blue-700" checked={part.partyIds.includes(p.id)} onChange={e => {

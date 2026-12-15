@@ -49,6 +49,7 @@ import {
 } from './costReview';
 import { appealRole, appealValueIssues, inferAppellantSelection, reviewScopeKeys, reviewScopeValues, reviewTerms } from './appealValues';
 import { isTotalStamp } from './stampCosts';
+import { stageClaimStructure } from './relationValues';
 import { appealCounterFilingCandidates, appealCounterFilingIds, availableFeeParties, hasCounterAppeal, isNewAppealCounter } from './appealCounter';
 import { useCaseDraft } from './useCaseDraft';
 import { patchCaseStage, changeAppealValues, createStageCost } from './caseCommands';
@@ -1165,6 +1166,8 @@ export default function PartyForm({ account = 'guest' }: { account?: string } = 
   function renderCounterSettings(s: Stage, sLevel: Level) {
     if (isNewAppealCounter(s)) return null;
     const people = parties.filter(p => s.members[p.id]);
+    const structures = s.counter && s.partialCounter && s.mainValueTarget
+      ? (['본소', '반소'] as const).map(claim => ({ claim, ...stageClaimStructure(s, parties, claim) })) : [];
     const counterTarget = s.mainValueTarget === '신청인측' ? '피신청인측' : '신청인측';
     const displayedCounterValue = s.appealValues ? counterEffectiveValue(s)?.toString() || '' : s.counterValue;
     const counterPlaintiffCandidates = s.mainValueTarget
@@ -1214,6 +1217,10 @@ export default function PartyForm({ account = 'guest' }: { account?: string } = 
               selected={s.partialCounter.counterDefendantIds}
               change={(counterDefendantIds) => patchStage(s.id, { partialCounter: { ...s.partialCounter!, counterDefendantIds } })} />
           </div>
+          <p aria-live="polite" className="text-sm text-slate-700">
+            {structures.map(({ claim, pairs, groups, explicit, issue }) => issue ||
+              `${claim} ${explicit ? '청구 ' + groups.length + '건 · ' : '선택 당사자 기준 '}관계 ${pairs.length}개`).join(' / ')}
+          </p>
           {(!s.partialCounter.counterPlaintiffIds.length || !s.partialCounter.counterDefendantIds.length) &&
             <p className="text-xs text-amber-800">반소원고와 반소피고를 각각 한 명 이상 선택하세요.</p>}
           {s.partialCounter.counterPlaintiffIds.length + s.partialCounter.counterDefendantIds.length === people.length &&

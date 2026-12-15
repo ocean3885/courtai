@@ -21,7 +21,7 @@ import { ordinaryFeeLimit } from './ordinaryFee';
 import { claimOpponentIds, claimRelationIssue, claimOwnerAmounts, claimRelationAmounts, stageClaimRelations } from './relationValues';
 import { isTotalStamp, stampCostLabel, stampScopeIssue, stampScopes, stampScopeValue } from './stampCosts';
 import { calculationSupportIssues } from './calculationSupport';
-import { appealCounterFilingIds, appealCounterFilingValue, feeOwnerKeys, isNewAppealCounter } from './appealCounter';
+import { counterPartyIds, appealCounterFilingValue, feeOwnerKeys, isNewAppealCounter } from './appealCounter';
 import { claimExpansionIncreaseTotal, expansionClaimKey, expansionFeeClaims, expansionIncrease, expansionParties, isExpansionStampOrder } from './claimExpansions';
 
 export type Amount = { n: bigint; d: bigint };
@@ -415,7 +415,7 @@ function counterOrderLimit(stages: Stage[], index: number): number {
 }
 
 export function needsClaimAllocation(stages: Stage[], index: number, ownerIds?: string[]): boolean {
-  if (stages[index] && isNewAppealCounter(stages[index])) return true;
+  if (stages[index] && (isNewAppealCounter(stages[index]) || (stages[index].counter && stages[index].partialCounter))) return true;
   const counterLimit = counterOrderLimit(stages, index);
   return stages.some((s, i) => i >= index && s.rules.some(r =>
     (i === index || orderCoversPriorStage(r, stages[index], index)) && !isExpansionStampOrder(s, r) && (r.claim === '본소' || r.claim === '반소') &&
@@ -562,10 +562,10 @@ function oppositeIds(rule: Rule, owner: string): string[] {
   return rule.left.includes(owner) ? rule.right : rule.left;
 }
 
-export function resolveRuleRoutes(stages: Stage[], index: number, id: string, selected?: string, claim?: SpecificClaim, appealPart?: AppealRole, expansionCostId?: string): RuleRoute[] {
+export function resolveRuleRoutes(stages: Stage[], index: number, id: string, selected?: string, claim?: SpecificClaim, appealPart?: AppealRole, expansionCostId?: string, parties?: Party[]): RuleRoute[] {
   const stage = stages[index];
-  const filingIds = claim === '반소' && isNewAppealCounter(stage) ? appealCounterFilingIds(stage.appealCounterFiling) : undefined;
-  if (filingIds && !filingIds.includes(id)) throw Error('신규 반소 비용의 귀속 당사자와 대리 범위를 확인하세요.');
+  const filingIds = claim === '반소' ? counterPartyIds(stage, parties) : undefined;
+  if (filingIds && !filingIds.includes(id)) throw Error(isNewAppealCounter(stage) ? '신규 반소 비용의 귀속 당사자와 대리 범위를 확인하세요.' : '일부반소 비용은 반소 당사자에게만 귀속할 수 있습니다.');
   const limit = claim === '반소' ? counterOrderLimit(stages, index) : stages.length;
   const dedicated = expansionCostId ? stage.rules.filter(r => isExpansionStampOrder(stage, r) && r.targetCostIds?.includes(expansionCostId)) : [];
   const matches = (r: Rule, s: Stage) => includesOwner(r, id) &&
@@ -579,7 +579,15 @@ export function resolveRuleRoutes(stages: Stage[], index: number, id: string, se
     if (!baseRules.length) throw Error('선택한 부담 관계에 비용 귀속자가 포함되는지 확인하세요.');
   }
   const originalMembers = Object.keys(stage.members);
-  const claimMembers = filingIds || originalMembers;
+  let opponents = stage.partialCounter && claim ? claimOpponentIds(stage, id, parties, claim) : undefined;
+  // A total-cost order may be split into several rows. Check coverage against
+  // this owner's opposing parties, without requiring unrelated co-plaintiffs.
+  if (stage.partialCounter && claim === '본소' && !opponents && parties) {
+    const owner = parties.find(p => p.id === id);
+    if (owner) opponents = new Set(parties.filter(p => stage.members[p.id] &&
+      isApplicantSideParty(p) !== isApplicantSideParty(owner)).map(p => p.id));
+  }
+  const claimMembers = opponents ? [id, ...opponents] : filingIds || originalMembers;
   let baseSource = index;
   // Without an earlier order, the first total-cost order must explain the full
   // original relationship. A partial later order cannot invent the missing part.
@@ -590,7 +598,7 @@ export function resolveRuleRoutes(stages: Stage[], index: number, id: string, se
       const later = stages[i].rules.filter(r => orderCoversPriorStage(r, stage, index) && matches(r, stages[i]));
       if (!later.length) continue;
       const covered = new Set(later.flatMap(r => [...r.left, ...r.right]).filter(id => !filingIds || filingIds.includes(id)));
-      if (covered.size !== claimMembers.length || claimMembers.some(id => !covered.has(id)))
+      if ((!opponents && covered.size !== claimMembers.length) || claimMembers.some(id => !covered.has(id)))
         throw Error('종전 심급의 비용 범위와 소송총비용 주문의 대상 당사자를 확인하세요.');
       baseRules = later;
       baseSource = i;
@@ -605,9 +613,12 @@ export function resolveRuleRoutes(stages: Stage[], index: number, id: string, se
       throw Error('부담 관계에 해당 비용 발생 심급의 참여자가 아닌 당사자가 포함되어 있습니다.');
     if ([...r.left, ...r.right].some(id => !stages[source].members[id]))
       throw Error('부담 관계의 해당 심급 참여자를 확인하세요.');
-    if (filingIds && source === index && r.claim === '반소' && [...r.left, ...r.right].some(id => !filingIds.includes(id)))
-      throw Error('신규 반소의 부담 주문에는 반소 당사자를 지정하세요.');
-    return oppositeIds(r, id).filter(debtor => !filingIds || filingIds.includes(debtor));
+    const sourceIds = claim === '반소' ? counterPartyIds(stages[source], parties) : undefined;
+    if (sourceIds && r.claim === '반소' && [...r.left, ...r.right].some(key => !sourceIds.includes(key)))
+      throw Error(isNewAppealCounter(stages[source]) ? '신규 반소의 부담 주문에는 반소 당사자를 지정하세요.' : '일부반소의 부담 주문에는 반소 당사자를 지정하세요.');
+    if (sourceIds && !sourceIds.includes(id)) return [];
+    return oppositeIds(r, id).filter(debtor => (!filingIds || filingIds.includes(debtor)) &&
+      (!sourceIds || sourceIds.includes(debtor)) && (!opponents || opponents.has(debtor)));
   };
   const routes = new Map<string, RuleRoute>();
   for (const rule of baseRules) {
@@ -616,7 +627,7 @@ export function resolveRuleRoutes(stages: Stage[], index: number, id: string, se
       routes.set(debtor, { debtor, rule, source: baseSource, baseRule: rule });
     }
   }
-  if (filingIds && !routes.size) throw Error('신규 반소 당사자 사이에 적용할 부담 주문을 입력하세요.');
+  if (filingIds && !routes.size) throw Error(isNewAppealCounter(stage) ? '신규 반소 당사자 사이에 적용할 부담 주문을 입력하세요.' : '일부반소 당사자 사이에 적용할 부담 주문을 입력하세요.');
   for (let i = baseSource + 1; i < limit; i++) {
     const later = stages[i].rules.filter(r => orderCoversPriorStage(r, stage, index) && matches(r, stages[i]));
     const seen = new Set<string>();
@@ -667,11 +678,15 @@ export function resolveCostContext(cost: Cost, stages: Stage[], index: number, p
   const portions: ClaimPortion[] = cost.stampEntry === 'expansion' && (cost.claim === '본소' || cost.claim === '반소')
     ? [{ claim: cost.claim, weight: fraction(one), label: '' }]
     : claimPortions(cost, stages, index, parties);
-  return costOwnerIds(cost).map(owner => ({ owner, portions: portions.map(portion => {
+  const counterIds = s.partialCounter && counterPartyIds(s, parties);
+  const sharedClaims = portions.some(part => part.claim === '본소');
+  return costOwnerIds(cost).map(owner => ({ owner, portions: portions.filter(part =>
+    !sharedClaims || part.claim !== '반소' || !counterIds || counterIds.includes(owner)
+  ).map(portion => {
     const selected = portion.claim === '본소' ? cost.mainRuleId || cost.ruleId :
       portion.claim === '반소' ? cost.counterRuleId || cost.ruleId : cost.ruleId;
     const orderRoutes = resolveRuleRoutes(stages, index, owner, selected, portion.claim, portion.appealPart,
-      cost.stampEntry === 'expansion' ? cost.id : undefined);
+      cost.stampEntry === 'expansion' ? cost.id : undefined, parties);
     const effectiveClaim = portion.claim ?? (!s.counter ? '본소' : undefined);
     const opponents = effectiveClaim ? claimOpponentIds(s, owner, parties, effectiveClaim) : undefined;
     if (opponents) {
@@ -755,7 +770,7 @@ function resolveTotalStampContext(cost: Cost, stages: Stage[], index: number, pa
   });
   return owners.map(owner => ({ owner, portions: portions.filter(row => row.owner === owner).map(({ portion }) => {
     const selected = portion.claim === '본소' ? cost.mainRuleId || cost.ruleId : cost.counterRuleId || cost.ruleId;
-    const orderRoutes = resolveRuleRoutes(stages, index, owner, selected, portion.claim, portion.appealPart);
+    const orderRoutes = resolveRuleRoutes(stages, index, owner, selected, portion.claim, portion.appealPart, undefined, parties);
     const opponents = portion.claim ? claimOpponentIds(stage, owner, parties, portion.claim) : undefined;
     if (opponents) {
       const relationError = claimRelationIssue(stage, parties, portion.claim);

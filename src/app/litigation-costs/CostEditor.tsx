@@ -8,7 +8,7 @@ import { allocationMemberValue, claimFeeOwnerAllocation, fraction, inferredCostC
   needsAppealPartAllocation, opponentAllocationGroups, product, recognizedExpenseAmount, resolveFeeBasisValue, resolveFeeLimit, type Amount, type FeeLimitDetail } from './costReview';
 import { isTotalStamp, stampCostLabel, stampScopeIssue, stampScopes } from './stampCosts';
 import { expansionClaimKey, expansionFeeClaims, isExpansionStampOrder } from './claimExpansions';
-import { availableFeeParties, isNewAppealCounter } from './appealCounter';
+import { counterPartyIds, availableFeeParties, isNewAppealCounter } from './appealCounter';
 const splitOptions = ['균분', '안분'] as const;
 const natural = (v: string) => (/^\d{1,16}$/.test(v) ? BigInt(v) : null);
 const won = (v: bigint) => v.toLocaleString('ko-KR') + '원';
@@ -74,12 +74,14 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
   const filingStamp = c.stampEntry === 'counter-filing';
   const expansionStamp = c.stampEntry === 'expansion';
   const rawOwners = costOwnerIds(c);
+  const counterIds = s && c.claim === '반소' ? counterPartyIds(s, parties) : undefined;
+  const invalidOwner = counterIds && rawOwners.some(id => !counterIds.includes(id));
   const boundScope = s && c.stampEntry ? stampScopes(s, parties, costIsApplicant ? '신청인측' : '피신청인측')
     .find(scope => scope.source === c.stampEntry && scope.claim === c.claim && scope.appealPart === c.appealPart) : undefined;
   const stampIssue = s ? stampScopeIssue(c, s, parties) : '';
   const eligible = s
     ? parties.filter(
-        (p) => s.members[p.id] && (costIsApplicant ? isApplicantSideParty(p) : !isApplicantSideParty(p)) &&
+        (p) => s.members[p.id] && (!counterIds || counterIds.includes(p.id) || rawOwners.includes(p.id)) && (costIsApplicant ? isApplicantSideParty(p) : !isApplicantSideParty(p)) &&
           (filingStamp ? s.appealCounterFiling?.plaintiffIds.includes(p.id) :
             !c.stampEntry || totalStamp || boundScope?.ownerIds.includes(p.id) || rawOwners.includes(p.id))
       )
@@ -349,6 +351,7 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
       {s && (filingStamp || totalStamp && isNewAppealCounter(s)) &&
         <p className="text-xs text-slate-600">{stampCostLabel(c, s, costClaim, costAppealPart)}</p>}
 
+      {invalidOwner && <p role="alert">반소에 참여하지 않는 비용 귀속자가 있습니다. 반소 당사자 또는 비용 귀속자를 확인하세요.</p>}
       {stampIssue && (!filingStamp || c.paid || c.refund !== '0' || owners.length > 0) &&
         <p role="alert" className="rounded-md bg-amber-50 p-3 text-sm text-amber-900">{stampIssue} 금액은 보존되어 있습니다.</p>}
       {!showExpense && <p className="text-xs text-slate-600">비용 귀속자: {owners.map(id => {

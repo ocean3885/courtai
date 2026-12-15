@@ -2,7 +2,7 @@
 
 import { useRef, useState } from 'react';
 import { isReviewBurdenMode, reviewBurdenBasis, reviewBurdenClaim, reviewBurdenDescription, reviewBurdenMode, reviewScopeValues } from './appealValues';
-import { appealCounterFilingIds, isNewAppealCounter } from './appealCounter';
+import { counterPartyIds } from './appealCounter';
 import { isApplicantSideParty, type Cost, type Party, type Rule, type Stage, stageLevel } from './caseInput';
 import { burden } from './costReview';
 import { judgmentSides, splitClaimOrders, matchingClaimTargets, canSelectOrderParty, conflictingOrderPairs, orderDescription, orderIssues, orderScopeIssues, patchOrder, percentageFraction, suggestedOrder, summarizeOrders } from './burdenOrders';
@@ -136,7 +136,7 @@ function OrderEditor({ stage, stages, index, rule, parties, label, change, sides
   const modes = burdenModes(sides);
   const level = stageLevel(stage, index);
   const reviewMode = isReviewBurdenMode(rule.mode);
-  const filingIds = isNewAppealCounter(stage) ? appealCounterFilingIds(stage.appealCounterFiling) : undefined;
+  const filingIds = counterPartyIds(stage, parties);
   const counterOnly = Boolean(filingIds && rule.claim === '반소');
   const orderParties = (ids: string[]) => counterOnly ? ids.filter(id => filingIds?.includes(id)) : ids;
   const issues = [...orderIssues(stage, rule, parties), ...orderScopeIssues(rule, stages)];

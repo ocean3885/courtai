@@ -498,6 +498,7 @@ test('일부반소를 켰을 때만 반소원고·반소피고 대상을 선택�
   const counterDefendants = nodes(root, n => n.type === 'fieldset' && text(n).startsWith('반소피고(본소 원고 중 선택)'))[0];
   nodes(counterDefendants, n => n.type === 'input' && n.props.type === 'checkbox')[0].props.onChange({ target: { checked: true } });
   assert.deepEqual(f.current().partialCounter, { counterPlaintiffIds: ['b'], counterDefendantIds: ['a'] });
+  assert.match(text(f.render()), /반소 선택 당사자 기준 관계 1개/);
 });
 
 test('양측 관계 버튼은 설명만 저장하며 1심 소가·양측 보수 한도 유지, 기타도 저장 복원', () => {
