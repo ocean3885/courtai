@@ -287,7 +287,7 @@ test('항소심(본소+기존 반소/신규 반소)과 상고심에서도 2단�
   );
 });
 
-test('전 심급 1:1 단독 당사자 사건에서는 저장 입력이 없을 때 안분 기준 패널을 자동으로 숨기고 다수당사자에서는 접힘 없이 항상 표시한다', () => {
+test('전 심급 1:1 단독 당사자 사건에서는 저장 입력이 없을 때 안분 기준 패널을 자동으로 숨기고 다수당사자에서는 안분 기준 요약과 입력을 함께 제공한다', () => {
   const firstOneToOne = {
     id: 'first', level: '1심', number: '', value: '30000000',
     mainValueTarget: '신청인측', counter: '', counterValue: '',
@@ -302,7 +302,7 @@ test('전 심급 1:1 단독 당사자 사건에서는 저장 입력이 없을 �
     assert.equal(hidden, null);
   }
 
-  // 다수당사자 항소심에서는 <details> 접힘 없이 항상 펼쳐진 <section>으로 표시
+  // 미입력 상태에서는 편집 영역을 펼치고 안분 기준으로 바로 이동할 수 있다
   const appealMarkup = renderToStaticMarkup(React.createElement(ClaimAllocationSection, {
     stage: { ...firstOneToOne, id: 'appeal', level: '항소심', members: { a1: {}, a2: {}, b1: {}, b2: {} } },
     level: '항소심', claim: '본소',
@@ -310,6 +310,6 @@ test('전 심급 1:1 단독 당사자 사건에서는 저장 입력이 없을 �
     patchStage() {}, renderPartyValues: () => null,
   }));
   assert.match(appealMarkup, /^<section /);
-  assert.doesNotMatch(appealMarkup, /<details /);
+  assert.match(appealMarkup, /<details class="lc-fold" data-incomplete="true"><summary>/);
   assert.match(appealMarkup, /본소 비용 안분 기준/);
 });

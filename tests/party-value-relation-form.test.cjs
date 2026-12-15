@@ -196,7 +196,7 @@ test('상대방 배분 기준 누락 시 ③ 결과의 이동 링크로 ① 비�
   stage.rules[0].rightMethod = '';
   const step = id => nodes(f.render(), n => n.type === 'section' && n.props.id === id)[0];
 
-  const inputDetails = nodes(step('cost-inputs'), n => n.type === 'details' && text(n).includes('상세 배분 설정 (선택)'))[0];
+  const inputDetails = nodes(step('cost-inputs'), n => n.type === 'details' && text(n).startsWith('상세 배분 설정 (선택)'))[0];
   assert.equal(inputDetails.props.open, true);
   assert.equal(step('cost-orders').props.hidden, true);
   assert.equal(step('cost-results'), undefined);

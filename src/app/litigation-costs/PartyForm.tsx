@@ -1,5 +1,6 @@
 'use client';
 
+import { PriorAllocation } from './PriorAllocation';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { moveField, readBackup, workspaceSummary, type InputIssue } from './workspaceTools';
 import type { LitigationCostCaseData } from '@/lib/litigation-cost-validation';
@@ -43,6 +44,7 @@ import { orderReferenceLinks } from './orderReferences';
 import {
   combineCounterStageValue,
   counterEffectiveValue,
+  expenseNet,
   stageClaimValueWithExpansion,
   stageEffectiveValue,
   stageMemberValue,
@@ -219,6 +221,38 @@ function PartyDirectory({ parties, stages, label, add, remove, rename, number, v
       </> : <p className="p-2">목록에서 당사자를 선택하거나 새로 추가하세요.</p>}
     </div>
   </div>;
+}
+
+function expenseSummary(costs: Cost[]) {
+  if (!costs.length) return '';
+  try {
+    return ' · 실지출 ' + won(costs.reduce((total, cost) => total + expenseNet(cost), 0n));
+  } catch {
+    return ' · 금액 확인';
+  }
+}
+
+function stageSummary(stage: Stage) {
+  const claims = stage.counter ? ['본소', '반소'] as const : ['본소'] as const;
+  return claims.map(claim => {
+    const amount = stageClaimValueWithExpansion(stage, claim);
+    return amount === null ? '' : ` · ${claim} 소가 ${won(amount)}`;
+  }).join('') + expenseSummary(stage.costs);
+}
+
+function ExpenseActions() {
+  return <>{[true, false].map(expand => (
+    <button key={String(expand)} type="button" className={button} onClick={e => {
+      const root = e.currentTarget.closest('details[id^="cost-stage-"], #cost-application');
+      root?.querySelectorAll<HTMLDetailsElement>('.lc-expenses .lc-fold, #cost-application .lc-fold').forEach(fold => {
+        if (expand) {
+          const stamp = fold.closest<HTMLDetailsElement>('.lc-stamp-entered');
+          if (stamp) stamp.open = true;
+          fold.open = true;
+        } else if (!fold.dataset.warning && !fold.dataset.incomplete) fold.open = false;
+      });
+    }}>{expand ? '비용 모두 펼치기' : '비용 접기'}</button>
+  ))}</>;
 }
 
 function Section({
@@ -468,9 +502,12 @@ export default function PartyForm({ account = 'guest', example = false }: { acco
       target.classList.add('lc-locate');
       window.setTimeout(() => target.classList.remove('lc-locate'), 1800);
     }
-    const field = target.id.startsWith('cost-expense-') && Array.from(target.querySelectorAll<HTMLInputElement>(
+    const fields = target.id.startsWith('cost-expense-') ? Array.from(target.querySelectorAll<HTMLInputElement>(
       'input:not([readonly], [disabled], [type=checkbox], [type=radio])'
-    )).find(input => input.getClientRects().length && (input.getAttribute('aria-invalid') === 'true' || !input.value));
+    )).filter(input => input.getClientRects().length) : [];
+    const field = fields.find(input => input.getAttribute('aria-invalid') === 'true')
+      ?? fields.find(input => !input.value && input.inputMode === 'numeric')
+      ?? fields.find(input => !input.value);
     (field || target).focus({ preventScroll: true });
     target.scrollIntoView({ block: 'start' });
   }, [navigation]);
@@ -1159,11 +1196,11 @@ export default function PartyForm({ account = 'guest', example = false }: { acco
   }
 
   function costEditor(c: Cost, update: (patch: Partial<Cost>) => void, remove: () => void, s?: Stage) {
-    return <CostEditor key={c.id} cost={c} stage={s} parties={parties} stages={stages} label={label} update={update} remove={remove}
+    return <CostEditor issues={summary.issues} key={c.id} cost={c} stage={s} parties={parties} stages={stages} label={label} update={update} remove={remove}
       onOpenAllocation={s ? claim => openStageAllocation(s, claim) : undefined} />;
   }
   function renderStampCosts(s: Stage, side: PartySide) {
-    return <StampCostSection stage={s} stages={stages} parties={parties} side={side} label={label}
+    return <StampCostSection issues={summary.issues} stage={s} stages={stages} parties={parties} side={side} label={label}
       onCostsChange={costs => patchStage(s.id, { costs })} />;
   }
 
@@ -1868,6 +1905,7 @@ export default function PartyForm({ account = 'guest', example = false }: { acco
         const reviewValues = s[scopeKeys.values];
         const savedReviewValues = s[scopeKeys.draft];
         const upperStage = sLevel !== '1심';
+        const previous = stages.find((item, i) => stageLevel(item, i) === (sLevel === '상고심' ? '항소심' : '1심'));
         const { action, appellant } = reviewTerms(s);
         const people = parties.filter((p) => s.members[p.id]);
         const applicantPeople = people.filter((p) => isApplicantSideParty(p));
@@ -1931,7 +1969,7 @@ export default function PartyForm({ account = 'guest', example = false }: { acco
         };
 
         return (
-          <Section id={'cost-stage-' + s.id} key={s.id} title={sLevel + ' · 참여자와 비용'} open>
+          <Section id={'cost-stage-' + s.id} key={caseRevision + ':' + s.id} title={sLevel + ' · 참여자와 비용' + stageSummary(s)} open>
             {sLevel !== '1심' && !people.length && (
               <p className={small}>{sLevel} 판결문에 기재된 참여 당사자를 선택하세요.</p>
             )}
@@ -2101,6 +2139,9 @@ export default function PartyForm({ account = 'guest', example = false }: { acco
                 <button type="button" className={button} onClick={() => setMainSideChange(null)}>취소</button>
               </div>
             </div>}
+            {upperStage && previous && (['본소', '반소'] as const).map(claim =>
+              <PriorAllocation key={`${caseRevision}-${previous.id}-${s.id}-${claim}`} source={previous}
+                stage={s} parties={parties} label={label} claim={claim} patch={patch => patchStage(s.id, patch)} />)}
             {upperStage && <AppealValueSection stage={s} parties={parties} caseRevision={caseRevision} label={label}
               patchStage={patch => patchStage(s.id, patch)}
               changeMode={detailed => changeAppealMode(s, detailed)}
@@ -2178,11 +2219,14 @@ export default function PartyForm({ account = 'guest', example = false }: { acco
               </details>
             )}
 
-            {(upperStage || people.length > 2) && <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-base font-bold text-slate-900">지출 비용</h3>
-              {people.length > 2 && <button type="button" className={button}
-                onClick={() => openStageAllocation(s)}>비용 안분 기준 설정</button>}
-            </div>}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-base font-bold text-slate-900">지출 비용 · 실지출액</h3>
+              <div className="flex flex-wrap gap-1">
+                {people.length > 2 && <button type="button" className={button}
+                  onClick={() => openStageAllocation(s)}>비용 안분 기준 설정</button>}
+                {s.costs.length > 0 && <ExpenseActions />}
+              </div>
+            </div>
             {/* 3-1 & 3-2 통합: 좌측(신청인 측 지출비용) / 우측(피신청인 측 지출비용) */}
             <div className="lc-expenses grid items-start gap-3.5 lg:grid-cols-2">
               {/* 좌측 컬럼: 신청인 측 */}
@@ -2190,7 +2234,7 @@ export default function PartyForm({ account = 'guest', example = false }: { acco
                 <div className="space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <span className="text-sm font-bold text-blue-950">
-                      신청인 측 지출 비용 ({applicantCosts.length}건)
+                      신청인 측 지출 비용 ({applicantCosts.length}건){expenseSummary(applicantCosts)}
                     </span>
                     <div className="flex flex-wrap gap-1.5">
                       {['변호사보수', '송달료', '기타 비용'].map((kind) => (
@@ -2232,7 +2276,7 @@ export default function PartyForm({ account = 'guest', example = false }: { acco
                 <div className="space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <span className="text-sm font-bold text-slate-900">
-                      피신청인 측 지출 비용 ({opponentCosts.length}건)
+                      피신청인 측 지출 비용 ({opponentCosts.length}건){expenseSummary(opponentCosts)}
                     </span>
                     <div className="flex flex-wrap gap-1.5">
                       {['변호사보수', '송달료', '기타 비용'].map((kind) => (
@@ -2275,9 +2319,10 @@ export default function PartyForm({ account = 'guest', example = false }: { acco
 
       {/* 3. 소송비용액확정신청 */}
       <div className="lc-application space-y-3.5">
-        <Section id="cost-application" title="소송비용액확정신청" open>
+        <Section key={caseRevision} id="cost-application" title={'소송비용액확정신청' + expenseSummary(applicationCosts)} open>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs text-slate-600">소송비용액확정신청에 지출한 비용을 입력하세요.</p>
+            {applicationCosts.length > 0 && <div className="flex gap-1"><ExpenseActions /></div>}
             <div className="flex flex-wrap gap-1.5">
               {['인지대', '송달료', '서기료', '서류 발급비', '기타 비용'].map(
                 (kind) => (

@@ -74,6 +74,12 @@
   }
   .lc-title { justify-content: space-between; padding: 0 0 8px; }
   .lc-title h1 { font-size: 18px; border-left: 4px solid var(--accent); padding-left: 8px; }
+  /* Keep wide tables, sticky columns and absolute screen-reader labels inside the scroller. */
+  .lc-workspace fieldset { min-inline-size: 0; }
+  .lc-workspace .overflow-x-auto {
+    position: relative;
+    isolation: isolate;
+  }
   .lc-workspace .lc-toolbar {
     background: linear-gradient(white, #f4f5f6);
     border: 1px solid var(--line);
@@ -283,14 +289,16 @@
   .lc-print .no-print { padding: 6px 12px; }
   .lc-paper #cost-statement-printable { zoom: var(--lc-zoom); width: 210mm; }
   @container costs (width < 900px) {
-    .lc-workspace .lc-toolbar { position: static; }
     .lc-toolbar .lc-subnav button { flex: auto; padding-inline: 6px; }
     .lc-balance { padding: 4px; }
     .lc-actions, .lc-totals { gap: 4px; justify-content: space-between; width: 100%; }
     .lc-actions button { padding-inline: 6px; }
     .lc-totals b { font-size: 13px; }
     .lc-workspace [role=status].sticky { bottom: 8rem; }
-    .lc-workspace :is(input, select, button, [tabindex="-1"]) { scroll-margin-block: 90px 165px; }
+    .lc-workspace :is(input, select, button, [tabindex="-1"]) { scroll-margin-block-end: 165px; }
+  }
+  @container costs (width < 720px) {
+    .lc-workspace :is(input, select, button, [tabindex="-1"]) { scroll-margin-block-start: 90px; }
   }
   @media (max-height: 540px) {
     .lc-workspace :is(.lc-bottom, .lc-toolbar) { position: static; }
@@ -333,4 +341,41 @@
   .lc-guide li { padding: 3px 0; border-top: 1px solid var(--line); }
   .lc-guide strong { display: inline-block; min-width: 124px; color: #096966; }
   .lc-guide p { margin-top: 5px; background: var(--tint); padding: 4px 8px; }
+}
+
+@media screen {
+  .lc-workspace .lc-joint :is(th, td):is(:first-child, :last-child) { width: 64px; text-align: center; }
+  .lc-workspace .lc-joint .lc-field { display: block; padding: 0; border: 0; }
+  .lc-workspace .lc-joint .lc-field > span:first-child { display: none; }
+  .lc-workspace .lc-joint .lc-field input { width: 100%; margin: 0; }
+}
+
+@media screen {
+  .lc-workspace .lc-fold {
+    min-width: 0;
+    background: white;
+    border: 1px solid var(--line);
+    border-radius: 3px;
+    font-size: 13px;
+  }
+  .lc-fold > summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    padding: 6px 9px;
+    cursor: pointer;
+    list-style: none;
+  }
+  .lc-fold > summary::-webkit-details-marker { display: none; }
+  .lc-fold > summary::before { content: "▸"; color: var(--accent); }
+  .lc-fold[open] > summary::before { content: "▾"; }
+  .lc-fold[open] > summary, .lc-fold > summary:hover { background: var(--tint); }
+  .lc-fold[data-warning] > summary { background: #fff5df; }
+  .lc-fold-info { color: #475e76; }
+  .lc-fold-amount { margin-left: auto; text-align: right; font-weight: 600; color: #096864; }
+  .lc-fold > [id^="cost-expense-"] { border: none; }
+  .lc-workspace section[id^="allocation-"] { padding: 0; border: none; scroll-margin-top: 175px; }
+  .lc-workspace section[id^="allocation-"] > .lc-fold > div { margin: 0; padding: 8px 10px; }
+  .lc-workspace .lc-expenses .lc-fold:not(:last-child) { margin-bottom: 4px; }
 }

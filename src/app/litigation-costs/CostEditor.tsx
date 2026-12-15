@@ -1,4 +1,6 @@
 'use client';
+import { InputFold } from './InputFold';
+import type { InputIssue } from './workspaceTools';
 import type { ReactNode } from 'react';
 import { ordinaryFeeFormula } from './ordinaryFee';
 import { costOwnerIds, expenseInputId, isApplicantCost, isApplicantSideParty, stageLevel, usesClaimRelations, type Cost, type CostClaim, type ClaimSplit, type FeeReduction, type Party, type Stage } from './caseInput';
@@ -15,6 +17,7 @@ const won = (v: bigint) => v.toLocaleString('ko-KR') + '원';
 const percent = new Intl.NumberFormat('ko-KR', { style: 'percent', maximumFractionDigits: 4 });
 type Props = { cost: Cost; stage?: Stage; parties: Party[]; stages: Stage[]; label: (party: Party) => string;
   update: (patch: Partial<Cost>) => void; remove?: () => void; section?: 'expense' | 'allocation' | 'all';
+  issues?: InputIssue[];
   ownershipPanel?: ReactNode;
   footerContent?: ReactNode;
   onOpenAllocation?: (claim: '본소' | '반소') => void };
@@ -93,7 +96,7 @@ function FeeAllocationPreview({ stage, parties, owners, label, recognized, kind,
   </div>;
 }
 
-export function CostEditor({ cost: c, stage: s, parties, stages, label, update, remove, section = 'all', ownershipPanel, footerContent, onOpenAllocation }: Props) {
+export function CostEditor({ cost: c, stage: s, parties, stages, label, update, remove, issues, section = 'all', ownershipPanel, footerContent, onOpenAllocation }: Props) {
   const showExpense = section !== 'allocation';
   const showAllocation = section !== 'expense';
   const paid = natural(c.paid),
@@ -342,13 +345,14 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
     </>
   ) : null;
 
+  const title = s && c.kind === '인지대' && !filingStamp && !(totalStamp && isNewAppealCounter(s))
+    ? stampCostLabel(c, s, costClaim, costAppealPart) : c.kind;
   const editor = (
     <div key={c.id} id={showExpense ? expenseInputId(s?.id, c.id) : undefined} tabIndex={showExpense ? -1 : undefined}
       className={`scroll-mt-40 ${s ? box : 'min-w-0 space-y-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 shadow-2xs'}`}>
       <div className={`flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 ${s ? 'pb-2' : 'pb-1.5'}`}>
         <div className="flex flex-wrap items-center gap-2">
-          <strong className="text-sm font-bold text-slate-900">{s && c.kind === '인지대' && !filingStamp && !(totalStamp && isNewAppealCounter(s))
-            ? stampCostLabel(c, s, costClaim, costAppealPart) : c.kind}</strong>
+          <strong className="text-sm font-bold text-slate-900">{title}</strong>
           {!s && hasDeliveryDetail && <span className="text-xs text-slate-500">합계 자동 계산</span>}
           {((!totalStamp && eligible.length === 1 && owners.length === 1) || (totalStamp && owners.length === 1)) && (
             <span className="rounded bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">
@@ -838,5 +842,17 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
       ))}
     </div>
   );
-  return editor;
+  if (!issues || !showExpense) return editor;
+  const issue = issues.find(item => item.stageId === s?.id && item.costId === c.id);
+  const warning = Boolean(issue || invalidOwner || stampIssue || recognizedFeeIssue || needsOpponentChoice);
+  const first = parties.find(p => p.id === owners[0]);
+  const owner = s && first ? label(first) + (owners.length > 1 ? ` 외 ${owners.length - 1}명` : '') : '';
+  const info = [owner, s?.counter && c.kind !== '인지대' && costClaim, c.title].filter(Boolean).join(' · ');
+  return (
+    <InputFold title={<b>{title}</b>} info={info} incomplete={net === null || !owners.length}
+      warning={warning} amount={net === null ? '금액 입력' : won(net)}>
+      {issue && <p className="p-2 text-xs text-amber-800">{issue.message}</p>}
+      {editor}
+    </InputFold>
+  );
 }
