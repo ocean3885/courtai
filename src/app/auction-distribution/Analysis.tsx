@@ -19,8 +19,8 @@ export function Analysis({data,result,draft,children}: {
     ['전체 재원',result.proceeds],['집행비용',result.cost],['배당 가능액',result.available],
     ['최초 안분 합계',rows.reduce((s,r) => s + (r.initial || 0n),0n)],
     ['흡수 후 합계',rows.reduce((s,r) => s + (r.afterAbsorption || 0n),0n)],
-    ['조정 후 배당액',draft.distributed],['실제 수령 예정액',total],['잔액',draft.remainder],
-    ['검산 차액',result.proceeds-result.cost-total-draft.remainder],
+    ['조정 후 배당액',draft.distributed],['예상 지급액',total],['예상 공탁액',draft.deposit??0n],['잔액',draft.remainder],
+    ['검산 차액',result.proceeds-result.cost-total-(draft.deposit??0n)-draft.remainder],
   ] as const;
   if (!data.rules) return children;
   const selected = result.comparisons[focus];
@@ -38,7 +38,7 @@ export function Analysis({data,result,draft,children}: {
         const totalDue = rows.filter(r=>r.claimKey===p.claimKey).reduce((sum,r)=>sum+r.unpaid,0n);
         return <p key={i}>{p.name} · 소액 부분 중 미배당액을 포함한 보증금 잔액은 대신 변제 전 {formatWon(totalDue)}입니다. 중복 합산을 피하기 위해 순위표는 분할 채권액을 표시합니다.</p>;
       })}
-      <h3 className="text-base font-bold">실제 수령 예정액</h3>
+      <h3 className="text-base font-bold">예상 지급액</h3>
       {moves.filter(m=>m.kind==='대신 변제').map((m,i)=><p key={i} className="bg-teal-50 p-3 text-teal-900">{m.from} 변제분 → {m.to}　{formatWon(m.amount)}</p>)}
       <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">{draft.payouts?.map(p=>
         <div key={p.name} className="flex flex-wrap justify-between gap-2 rounded-md border border-slate-200 p-3"><span>{p.name}</span><b>{formatWon(p.amount)}</b></div>)}</div>

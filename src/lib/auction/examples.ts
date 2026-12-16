@@ -77,6 +77,7 @@ export function practice(number: Example) {
     if (claim.kind === 'nationalTax' || claim.kind === 'localTax')
       claim.facts.seizureKind = verified(claim.facts.seizureDate?.value ? 'first' : 'none');
   }
+  if (number === 3) data.housingValue = data.salePrice;
   if (number === 1 || number === 3) return data;
   const tenant = data.creditors[3];
   data.creditors = [];
@@ -115,6 +116,7 @@ export function practice(number: Example) {
     attachment(600,'2020-11-05'); tax(500,'2020-10-05','2020-12-05');
     tax(300,'2020-08-05','2021-02-05',true); bank('2020-09-05',1300);
   } else if (number === 4) {
+    data.housingValue = data.salePrice;
     tax(1200,'2024-11-05','2020-09-05',false,true); bank('2020-10-05',60000,54000);
     const c = tenant.claims[0];
     c.claimedPrincipal = '140000000'; c.facts.depositAmount = verified(c.claimedPrincipal);

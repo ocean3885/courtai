@@ -5,6 +5,7 @@ export type Part = {
   name: string; kind: PartKind; label: string; date: string; claim: bigint; receipt: string;
   seizure?: string; seizureKind?: string; national?: boolean; reviewSubstitution?: boolean; comprehensive?: boolean; previousLimit?: boolean;
   eligibleDate?: string; against?: Record<string, boolean>; initial?: bigint; afterAbsorption?: bigint;
+  settlement?: "deposit"|"pay"; agency?:bigint; agencyName?:string;
   beneficiary?: string; substitute?: bigint; recipient?: string; claimKey?: string;
   priority: number; paid: bigint; unpaid: bigint;
 };
@@ -51,6 +52,7 @@ export function compare(a: Part, b: Part): [number | null, string] {
 export type Movement = { kind: '흡수'|'압류선착'|'대신 변제'; from: string; to: string; amount: bigint; reason: string };
 export type Draft = {
   rows: Part[]; distributed: bigint; remainder: bigint;
+  deposit?:bigint; payout?:bigint;
   movements?: Movement[]; payouts?: { name: string; amount: bigint }[];
 };
 export function rankAndAllocate(parts: Part[], available: bigint, issues: string[], comparisons: Comparison[]): Draft | undefined {

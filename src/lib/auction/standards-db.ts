@@ -1,3 +1,4 @@
+import { legacyComparison, confirmImport } from './legacy-standards';
 import { transaction, type DbQuery } from '../db';
 import type { AuthUser } from '../auth';
 import { baseline, revise, type Catalog, type Change, type History } from './standards';
@@ -24,7 +25,7 @@ export function withCatalog<T>(work:(run:DbQuery,catalog:Catalog)=>Promise<T>) {
 async function adminView(run:DbQuery,catalog:Catalog) {
   const history = (await run<History>(`SELECT revision,delta,reason,actor_name,recorded_at
     FROM auction_standard_revisions WHERE revision <= $1 ORDER BY revision DESC`,[catalog.revision])).rows;
-  return {catalog,history};
+  return {catalog,history,comparison:await legacyComparison(run,catalog)};
 }
 export const getAdminView = () => transaction(async run=>adminView(run,await readCatalog(run)));
 export function publish(change:Change,user:AuthUser) {
@@ -32,6 +33,7 @@ export function publish(change:Change,user:AuthUser) {
     await run('SELECT pg_advisory_xact_lock(72491, 3)');
     const current = await readCatalog(run);
     const { entries, delta } = revise(current,change);
+    if(change.legacySource!==undefined)confirmImport({...change,entry:delta.after},await legacyComparison(run,current,true));
     const revision = current.revision+1;
     await run(`INSERT INTO auction_standard_revisions (revision,entries,delta,reason,actor_id,actor_name)
       VALUES ($1,$2::jsonb,$3::jsonb,$4,$5,$6)`,

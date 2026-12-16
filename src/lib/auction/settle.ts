@@ -189,20 +189,24 @@ export function settle(parts: Part[], available: bigint, issues: string[], compa
   parts.forEach(p => { p.afterAbsorption = p.paid; });
   adjustTaxes(parts,moves,issues,data);
   if (issues.length) return;
+  let deposit=0n;
   const totals = new Map<string,bigint>();
   const credit = (name: string,amount: bigint) => totals.set(name,(totals.get(name) || 0n)+amount);
   for (const p of parts) {
     p.unpaid = p.claim-p.paid;
-    credit(p.recipient || p.name,p.paid-(p.substitute || 0n));
+    if (p.settlement==='deposit'){deposit+=p.paid;continue;}
+    const agency=p.agency&&p.agencyName?min(p.agency,p.paid>p.claim-p.agency?p.paid-(p.claim-p.agency):0n):0n;
+    if(agency)credit(p.agencyName!,agency);
+    credit(p.recipient || p.name,p.paid-(p.substitute || 0n)-agency);
     if (p.beneficiary) credit(p.beneficiary,p.substitute!);
   }
   const payouts = Array.from(totals,([name,amount]) => ({name,amount}));
   const distributed = parts.reduce((sum,p) => sum+p.paid,0n);
   if (parts.some(p => p.unpaid < 0n || p.paid < (p.substitute || 0n)) ||
-    payouts.reduce((sum,p) => sum+p.amount,0n) !== distributed ||
+    payouts.reduce((sum,p) => sum+p.amount,0n) + deposit !== distributed ||
     parts.reduce((sum,p) => sum+p.afterAbsorption!,0n) !== distributed ||
     remainder < 0n || distributed + remainder !== available) {
     issues.push('배당·흡수·수령액 합계 또는 채권 한도 검산 실패'); return;
   }
-  return { rows:parts.sort((a,b) => a.priority-b.priority), remainder, distributed, movements:moves, payouts };
+  return { rows:parts.sort((a,b) => a.priority-b.priority), remainder, distributed, deposit,payout:distributed-deposit, movements:moves, payouts };
 }

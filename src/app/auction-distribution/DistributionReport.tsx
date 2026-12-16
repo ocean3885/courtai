@@ -35,7 +35,7 @@ export function DistributionReport({ data, result, showDraft, edit, navigate }: 
           <thead><tr><th>순위</th><th>채권자</th><th>배당이유</th><th>기준일</th>
           {['배당채권액','배당액','배당비율','미배당액'].map(s => <th className="text-right" key={s}>{s}</th>)}</tr></thead>
           <tbody>{draft.rows.map((row,i) => <tr key={i}>
-            <td>{row.priority}</td><td className="font-semibold">{row.name}</td><td>{row.label}</td><td>{row.date || '—'}</td>
+            <td>{row.priority}</td><td className="font-semibold">{row.name}</td><td>{row.label}{row.settlement==='deposit'?' · 공탁':''}</td><td>{row.date || '—'}</td>
             <td className="text-right">{formatWon(row.claim)}</td><td className="text-right font-bold text-teal-800">{formatWon(row.paid)}</td>
             <td className="text-right">{formatPercent(row.paid,row.claim)}</td><td className="text-right">{formatWon(row.unpaid)}</td>
           </tr>)}</tbody>
@@ -48,10 +48,11 @@ export function DistributionReport({ data, result, showDraft, edit, navigate }: 
       </div>
       <div className="rounded-lg bg-teal-50 p-4 leading-6 text-teal-950">
         <p className="font-bold">배당 가능액 {formatWon(available)} = 배당액 {formatWon(draft.distributed)} + 잔액 {formatWon(draft.remainder)}</p>
+        <p>예상 지급액 {formatWon(draft.payout??draft.distributed)} · 예상 공탁액 {formatWon(draft.deposit??0n)}</p>
         <p>집행비용 {formatWon(result.cost)} 포함 총 재원 {formatWon(result.proceeds)} · 제외 {excluded}건</p>
         {draft.remainder > 0n && <p>잔액은 최고액 초과분과 잉여금 귀속 검토 후 처리하세요.</p>}
       </div>
-      <p className="leading-6 text-slate-600">동순위는 배당채권액 비율로 안분합니다. 원 미만 잔액은 소수점 잔여분이 큰 순서, 같으면 입력 순서로 배정합니다. 미배당액은 인정된 배당채권액 기준입니다. 지급·공탁 및 매수인 인수 여부는 별도로 확인하세요.</p>
+      <p className="leading-6 text-slate-600">동순위는 배당채권액 비율로 안분합니다. 원 미만 잔액은 소수점 잔여분이 큰 순서, 같으면 계산 목록 순서로 배정합니다. 미배당액은 인정된 배당채권액 기준입니다. 지급·공탁 및 매수인 인수 여부는 별도로 확인하세요.</p>
       {reviews.some(r => r.reasons.some(s => s.includes('공탁') || s.includes('제외') || s.includes('미산입') || s.includes('1/2'))) &&
         <ul className="space-y-1 border-l-2 border-amber-500 pl-3 text-amber-900">
           {reviews.map((r,i) => <li key={i}>{r.reasons.filter(s => /공탁|제외|미산입|1\/2/.test(s)).map(s => <p key={s}>{r.name} · {s}</p>)}</li>)}

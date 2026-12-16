@@ -1,10 +1,10 @@
 import { MainLayout } from '@/components/layout';
-import GuidedIntake from './GuidedIntake';
+import AuctionDistributionIntake from './AuctionDistributionIntake';
 
 export default function AuctionDistributionPage() {
   return (
     <MainLayout wide>
-      <GuidedIntake />
+      <AuctionDistributionIntake />
     </MainLayout>
   );
 }

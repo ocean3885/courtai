@@ -91,17 +91,26 @@ function housingCase(cost) {
   }));
   const a = reviewDistribution(guided),
     b = calculateDistribution(analyzeDistribution(live, rules));
-  assert.ok(a.draft, JSON.stringify([a.issues, a.reviews.map((r) => r.issues)]));
+  const unified = reviewDistribution({ ...live, editor: 'unified', rules: guided.rules });
   assert.ok(b.ok, JSON.stringify(b.errors));
   const available = 50000000n - BigInt(cost);
-  assert.equal(a.draft.distributed + a.draft.remainder, available);
+  for (const result of [a, unified]) {
+    const issues = result.reviews.flatMap((r) => r.issues);
+    if (cost === 2000000) {
+      assert.equal(result.draft, undefined);
+      assert.match(issues.join(), /주택가액과 배당 가능액/);
+    } else {
+      assert.ok(result.draft, JSON.stringify([result.issues, issues]));
+      assert.equal(result.draft.distributed + result.draft.remainder, available);
+    }
+  }
   assert.equal(b.payout + b.deposit + b.surplus, available);
   console.log(
     '집행비용',
     cost,
-    '단계별',
-    a.draft.rows.map((r) => [r.name, r.kind, r.paid]),
-    '실시간',
+    '통합',
+    unified.draft?.rows.map((r) => [r.name, r.kind, r.paid]) ?? '한도 근거 확인 전 보류',
+    '통합 전 참고값',
     b.rows.map((r) => [r.name, r.kind, r.paid]),
   );
 }

@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from 'react';
 import { active, blankEntry, categories, entryId, firstDate, keyLabel, previousDay, revise, validDate,
   type Catalog, type Category, type Change, type Entry, type History } from '@/lib/auction/standards';
 
-type View = {catalog:Catalog; history:History[]};
+import type { ComparisonResult } from '@/lib/auction/legacy-standards';
+type View = {comparison:ComparisonResult; catalog:Catalog; history:History[]};
 const url = '/api/admin/auction-standards';
 const button = 'rounded border border-slate-300 bg-white px-3 py-2 text-sm font-medium hover:bg-slate-50 disabled:opacity-50';
 const primary = 'rounded bg-[#137975] px-4 py-2 font-semibold text-white hover:bg-[#0d605e] disabled:opacity-50';
@@ -30,6 +31,7 @@ function EntryEditor({view,initial,cancel,saved}:{
   const [busy,setBusy]=useState(false);
   const dialog=useRef<HTMLDialogElement>(null);
   const {entry:e,mode}=change;
+  const importing=change.legacySource!==undefined;
   const original=view.catalog.entries.find(item=>entryId(item)===change.target);
   const amounts=e.kind==='housing'||e.kind==='commercial';
   const location=e.kind==='region';
@@ -69,9 +71,10 @@ function EntryEditor({view,initial,cancel,saved}:{
     <form onSubmit={submit} className="space-y-4 p-5 md:p-6">
       <h2 id="editor-title" className="text-xl font-bold">{categories[e.kind]} · {{add:'기준 추가',edit:'기준 수정',amend:'복사하여 개정'}[mode]}</h2>
       {original && <div className="rounded bg-slate-50 p-3 text-sm leading-6"><b>{keyLabel(original)}</b>　{period(original)}<p>{description(original)}</p></div>}
+      {importing&&<p className="text-sm text-teal-800">기존 자료 {change.legacySource} · 시행일과 근거 조문을 직접 확인하세요. 기존 자료는 유지됩니다.</p>}
       <fieldset disabled={busy} className="grid min-w-0 gap-4 text-sm font-medium sm:grid-cols-2">
         {!original && <label className="sm:col-span-2">{amounts?'지역 번호':location?'주소 앞부분':'세목명'}
-          <input className={control} value={e.key} required maxLength={80} placeholder={amounts?'예) 2':location?'예) 경기도 고양시 덕양구':'세목 입력'}
+          <input className={control} value={e.key} readOnly={importing} required maxLength={80} placeholder={amounts?'예) 2':location?'예) 경기도 고양시 덕양구':'세목 입력'}
             onChange={event=>modify({key:event.target.value})}/>
           {location && <span className="font-normal text-slate-600">입력한 주소로 시작하는 소재지에 적용합니다. 여러 주소가 맞으면 가장 상세한 주소가 우선합니다.</span>}
         </label>}
@@ -82,7 +85,7 @@ function EntryEditor({view,initial,cancel,saved}:{
         {mode==='edit' && <p className="sm:col-span-2 text-amber-900">정정하면 같은 기간의 재계산에 반영됩니다. 시행일이 새로 생긴 경우 복사하여 개정하세요.</p>}
         {amounts ? <>{e.kind==='commercial' && moneyField('scope','환산보증금 적용 상한')}{moneyField('threshold','소액보증금 상한')}{moneyField('limit','최우선변제액')}</> :
           location ? <>{group('housing')}{group('commercial')}</> :
-          <label className="sm:col-span-2">당해세 분류<select className={control} value={e.classification} onChange={event=>modify({classification:event.target.value as Entry['classification']})}>
+          <label className="sm:col-span-2">당해세 분류<select className={control} value={e.classification} disabled={importing} onChange={event=>modify({classification:event.target.value as Entry['classification']})}>
             <option value="candidate">당해세 후보 · 해당 재산 부과 확인 필요</option><option value="ordinary">일반조세</option>
           </select></label>}
         <label className="sm:col-span-2">근거 법령·조문<input className={control} required maxLength={300} value={e.law} onChange={event=>modify({law:event.target.value})}/></label>
@@ -97,7 +100,7 @@ function EntryEditor({view,initial,cancel,saved}:{
 
 export default function Standards() {
   const [view,setView]=useState<View|null>(null);
-  const [tab,setTab]=useState<Category|'history'>('housing');
+  const [tab,setTab]=useState<Category|'history'|'legacy'>('housing');
   const [error,setError]=useState('');
   const [notice,setNotice]=useState('');
   const [editing,setEditing]=useState<Change|null>(null);
@@ -128,13 +131,26 @@ export default function Standards() {
       {view && <span className="rounded bg-teal-50 px-3 py-2 font-medium text-teal-900">기준표 v{view.catalog.revision} · {today} 기준</span>}
     </header>
     <nav aria-label="기준 종류" className="flex flex-wrap gap-x-5 border-b border-slate-200">
-      {Object.entries({...categories,history:'변경 이력'}).map(([key,label])=>
+      {Object.entries({...categories,legacy:'기존 자료 대조',history:'변경 이력'}).map(([key,label])=>
         <button key={key} aria-pressed={key===tab} className={'border-b-2 py-3 font-semibold '+(tab===key?'border-teal-700 text-teal-800':'border-transparent text-slate-600')}
           onClick={()=>{setTab(key as typeof tab);setSearch('');setDate('');setNotice('');}}>{label}</button>)}
     </nav>
     {notice && <p role="status" className="rounded bg-teal-50 p-3 text-teal-900">{notice}</p>}
     {error ? <p role="alert" className="text-red-700">{error}</p> : !view ? <p>기준표 조회 중…</p> :
-      tab==='history' ? <section className="divide-y divide-slate-200">
+      tab==='legacy' ? <section className="space-y-3">
+        <h2 className="font-semibold">기존 주택·세목 자료와 기준표 v{view.catalog.revision} 대조</h2>
+        <p>주택은 시행일·지역·금액을, 활성 세목은 세목명과 당해세 분류를 비교합니다. T1·T2는 시행일이 아닙니다. 기존 항목의 금액이나 기간이 다르면 별도 검토하세요.</p>
+        {!!view.comparison.unavailable.length&&<p role="alert" className="text-amber-800">{view.comparison.unavailable.join(' · ')} 원본 테이블이 없어 해당 대조를 생략했습니다.</p>}
+        <p>비교 대상 {view.comparison.rows.length}건 · 미등록 {view.comparison.rows.filter(r=>r.state==='missing').length}건 · 검토 필요 {view.comparison.rows.filter(r=>r.state==='review').length}건</p>
+        <div className="overflow-x-auto"><table className={table}><thead><tr><th>종류 · 항목</th><th>기존 자료</th><th>관리자 기준</th><th>대조 결과</th></tr></thead>
+        <tbody>{view.comparison.rows.map(({entry:e,source,state,current},i)=><tr key={i}>
+          <td>{categories[e.kind]} · {keyLabel(e)}</td>
+          <td>{e.since} {source}<br/>{description(e)}</td>
+          <td>{current.map(row=><p key={entryId(row)}>{period(row)} · {description(row)}</p>)}</td>
+          <td>{state==='missing'?<button className={button} onClick={()=>setEditing({mode:'add',revision:view.catalog.revision,target:'',legacySource:source,
+            entry:{...e,law:''},reason:'기존 자료 이관 · '+source})}>미등록 · 확인 후 추가</button>:state==='same'?'일치':'검토 필요'}</td>
+        </tr>)}</tbody></table></div>
+      </section> : tab==='history' ? <section className="divide-y divide-slate-200">
         {view.history.map(h=><article key={h.revision} className="space-y-2 py-4">
           <p className="font-semibold">v{h.revision}　{h.delta && categories[h.delta.after.kind]+' · '+keyLabel(h.delta.after)}　{h.reason}</p>
           {h.delta && <>

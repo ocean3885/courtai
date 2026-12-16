@@ -11,7 +11,7 @@ export type Entry = {
   classification: 'candidate'|'ordinary';
 };
 export type Catalog = { revision:number; entries: Entry[] };
-export type Change = { revision:number; mode:'add'|'amend'|'edit'; target:string; entry:Entry; reason:string };
+export type Change = { legacySource?:string; revision:number; mode:'add'|'amend'|'edit'; target:string; entry:Entry; reason:string };
 export type Delta = { before:Entry|null; after:Entry; closed:Entry|null };
 export type History = { revision:number; delta:Delta|null; reason:string; actor_name:string; recorded_at:string };
 export const zones = [

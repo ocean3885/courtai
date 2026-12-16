@@ -122,6 +122,18 @@ export const guidedFields: Record<ClaimKindV2, readonly FieldDefinition[]> = {
   other: [field('legalBasis', '권리 근거', 'memo'), field('relevantDate', '권리 기준일', 'date'), field('amountLimit', '채권액 상한', 'money')],
 };
 
+// The schema is selected by right, never by the order creditors were added.
+export const usesClaimReview = (kind: ClaimKindV2) =>
+  kind === 'general' || kind === 'provisional' || kind === 'wage' || kind === 'mortgage';
+const taxChecks = claimFields.nationalTax.filter(f=>['taxScope','surchargeClaimed','securedTax'].includes(f.key));
+export const intakeFields: typeof guidedFields = {
+  ...guidedFields,
+  general:claimFields.general, provisional:claimFields.provisional, mortgage:claimFields.mortgage, wage:claimFields.wage,
+  housingTenant:claimFields.housingTenant.filter(f=>f.key!=='priorityIncluded'),
+  nationalTax:[...guidedFields.nationalTax,...taxChecks],
+  localTax:[...guidedFields.localTax,...taxChecks],
+};
+
 export const eventKinds = {
   additionalLoan: '추가 대출 잔존 원금',
   depositIncrease: '보증금 증액',
@@ -164,7 +176,7 @@ export type AuctionCaseV2 = {
   priorityDate?: string; housingValue?: string; priorityRegion?: string;
   manualDeposit?: string; manualLimit?: string; manualSource?: string;
   version: 2;
-  editor?: 'live' | 'guided';
+  editor?: 'live' | 'guided' | 'unified';
   rules?: Rules;
   exampleNumber?: 1 | 3;
   court: string; caseNumber: string; auctionType: '' | 'compulsory' | 'security'; applicantName: string;
@@ -224,12 +236,16 @@ export function validateGuidedCase(value: unknown): value is AuctionCaseV2 {
 function validateShape(value: unknown, live: boolean): boolean {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const data = value as Record<string, unknown>;
+  const unified = data.editor === 'unified';
   if (live) {
     if (data.rules !== undefined || data.exampleNumber !== undefined ||
         (data.editor !== undefined && data.editor !== 'live')) return false;
+  } else if (unified) {
+    if (!data.rules || data.exampleNumber!==undefined ||
+        ['priorityDate','priorityRegion','manualDeposit','manualLimit','manualSource'].some(key=>data[key]!==undefined)) return false;
   } else if ((data.editor !== undefined && data.editor !== 'guided') ||
     (data.exampleNumber !== undefined && data.exampleNumber !== 1 && data.exampleNumber !== 3) ||
-    ['priorityDate','housingValue','priorityRegion','manualDeposit','manualLimit','manualSource'].some(key => data[key] !== undefined)) return false;
+    (data.housingValue !== undefined && !data.rules) || ['priorityDate','priorityRegion','manualDeposit','manualLimit','manualSource'].some(key => data[key] !== undefined)) return false;
   if (data.version !== 2 ||
     (data.priorityDate !== undefined && !validDate(data.priorityDate)) ||
     (data.priorityRegion !== undefined && !has(['', '1', '2', '3', '4', 'manual'], data.priorityRegion)) ||
@@ -269,11 +285,11 @@ function validateShape(value: unknown, live: boolean): boolean {
         !['claimedPrincipal', 'claimedInterest', 'claimedCosts', 'initialRequestedAmount', 'laterStatementAmount'].every(key => validMoney(claim[key])) ||
         !['amountAsOf', 'laterStatementDate', 'auctionApplicationDate', 'demandDate', 'rightReportDate', 'evidenceDate', 'evidenceSubmittedDate'].every(key => validDate(claim[key])) ||
         !has(['', 'auction', 'demand', 'registration', 'other'], claim.participationRoute) ||
-        (claim.debtKey !== undefined && (!live || !validText(claim.debtKey,100))) ||
+        (claim.debtKey !== undefined && (!live && !unified || !validText(claim.debtKey,100))) ||
         !claim.facts || typeof claim.facts !== 'object' || Array.isArray(claim.facts) ||
         !Array.isArray(claim.events) || claim.events.length > 100) return false;
       claimIds.add(claim.id);
-      const allowed = new Map((live ? claimFields : guidedFields)[claim.kind as ClaimKindV2].map(def => [def.key, def]));
+      const allowed = new Map((unified ? intakeFields : live ? claimFields : guidedFields)[claim.kind as ClaimKindV2].map(def => [def.key, def]));
       for (const [key, raw] of Object.entries(claim.facts)) {
         const definition = allowed.get(key);
         if (!definition || !raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
@@ -287,7 +303,7 @@ function validateShape(value: unknown, live: boolean): boolean {
       for (const raw of claim.events) {
         if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
         const event = raw as Record<string, unknown>;
-        if (!validId(event.id) || eventIds.has(event.id) || !has((live ? claimEventKinds : guidedEventKinds)[claim.kind as ClaimKindV2], event.kind) ||
+        if (!validId(event.id) || eventIds.has(event.id) || !has((live || (unified && usesClaimReview(claim.kind as ClaimKindV2)) ? claimEventKinds : guidedEventKinds)[claim.kind as ClaimKindV2], event.kind) ||
           !validMoney(event.amount) || !validDate(event.date) || !validText(event.note, 500) || !validText(event.source, 500)) return false;
         eventIds.add(event.id);
       }

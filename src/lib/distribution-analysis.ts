@@ -97,14 +97,14 @@ function tenantParts(
 }
 
 const normalize = (s: string) => s.normalize('NFKC').replace(/\s/g, '').toLowerCase();
-export function analyzeDistribution(data: AuctionCaseV2, rules: HousingRule[], taxRules: TaxRule[] = manualTaxRules) {
-  const hasTenant = data.creditors.some((c) => c.claims.some((q) => q.kind === 'housingTenant'));
+export function analyzeDistribution(data: AuctionCaseV2, rules: HousingRule[], taxRules: TaxRule[] = manualTaxRules, claimReviewOnly = false) {
+  const hasTenant = !claimReviewOnly && data.creditors.some((c) => c.claims.some((q) => q.kind === 'housingTenant'));
   const scenarios = hasTenant ? housingComparisons(data, rules) : [];
-  const fallback = estimateHousing(data, rules, true);
+  const fallback = hasTenant ? estimateHousing(data, rules, true) : undefined;
   const rows = data.creditors.flatMap((creditor, i) =>
     creditor.claims.map((claim, j) => {
       const key = i + '-' + j;
-      const tax = isTax(claim.kind) ? reviewTax(data, claim, taxRules, hasTenant) : undefined;
+      const tax = !claimReviewOnly && isTax(claim.kind) ? reviewTax(data, claim, taxRules, hasTenant) : undefined;
       const wage = claim.kind === 'wage' ? reviewWage(data, claim) : undefined;
       const unsecured =
         claim.kind === 'general'
@@ -118,7 +118,7 @@ export function analyzeDistribution(data: AuctionCaseV2, rules: HousingRule[], t
         unsecured?.parts ??
         (claim.kind === 'mortgage'
           ? mortgageParts(data, claim)
-          : claim.kind === 'housingTenant'
+          : claim.kind === 'housingTenant' && fallback
             ? tenantParts(data, claim, key, scenarios, fallback)
             : [{ kind: 'unsupported', status: 'review', reason: '후속 개발 대상 · 별도 검토', settlement: 'review' }]);
       const debt = normalize(claim.debtKey || '');
@@ -144,6 +144,8 @@ export function analyzeDistribution(data: AuctionCaseV2, rules: HousingRule[], t
   for (const row of rows) {
     row.duplicate = rows.some((other) => {
       if (row === other) return false;
+      if (claimReviewOnly && ['nationalTax','localTax'].includes(row.claim.kind) && ['nationalTax','localTax'].includes(other.claim.kind) &&
+        !(row.debt && other.debt) && (row.claim.kind!==other.claim.kind || ['taxItem','statutoryDate','period'].some(k=>value(row.claim,k)!==value(other.claim,k))))return false;
       if (row.wage?.agency && normalize(row.wage.agencyName) === other.creditorKey) return true;
       if (other.wage?.agency && normalize(other.wage.agencyName) === row.creditorKey) return true;
       if (

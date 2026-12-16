@@ -2,7 +2,8 @@ import { baseline, catalogLabel, taxEntry, type Catalog } from './standards';
 import { classifyTax, limits, region, previousTaxLimit } from './rules';
 import { settle } from './settle';
 import { allocateRanks, formatWon } from '../auction-distribution';
-import { guidedFields as claimFields, claimKinds, validateGuidedCase as validateAuctionCaseV2, type AuctionCaseV2, type AuctionClaimV2 } from '../auction-distribution-v2';
+import { analyzeDistribution,distributionFund } from '../distribution-analysis';
+import { intakeFields, usesClaimReview, guidedFields as claimFields, claimKinds, validateGuidedCase as validateAuctionCaseV2, type AuctionCaseV2, type AuctionClaimV2 } from '../auction-distribution-v2';
 import { rankAndAllocate, type Comparison, type Part, type PartKind } from './priority';
 
 type Review = {
@@ -25,6 +26,42 @@ function add(parts: Part[], review: Review, kind: PartKind, label: string, date:
   parts.push({ name: review.name, kind, label, date, receipt, claim, priority: 0, paid: 0n, unpaid: claim, claimKey: review.key, ...extra });
 }
 
+type Row = ReturnType<typeof analyzeDistribution>['rows'][number];
+
+function addReviewedClaim(data:AuctionCaseV2,row:Row,review:Review,parts:Part[]){
+  const {claim}=row;
+  review.reported=money(claim.claimedPrincipal)+money(claim.claimedInterest)+money(claim.claimedCosts);
+  if (data.distributionDate && [claim.laterStatementDate,claim.amountAsOf,claim.evidenceSubmittedDate].some(d=>d>data.distributionDate))
+    review.issues.push('배당기일 이후의 자료가 있습니다.');
+  review.excluded=row.parts.every(p=>p.status==='excluded');
+  for(const slice of row.parts){
+    if(slice.status==='excluded'){review.reasons.push('제외 · '+slice.reason);continue;}
+    if(slice.status==='review'||slice.settlement==='review'||slice.amount===undefined){
+      review.issues.push(slice.reason||'참가 요건 및 지급 증빙 확인 필요');continue;
+    }
+    if(!slice.amount)continue;
+    if(slice.surplusOnly&&data.creditors.some(c=>c.claims.some(q=>q!==claim))){
+      review.issues.push('최고액 초과분 잉여금 충당과 다른 채권이 경합합니다.');continue;
+    }
+    const kind:PartKind=slice.kind==='secured'?'mortgage':slice.kind==='attachment'?'provisional':
+      slice.kind==='wageTop'?'firstWage':slice.kind==='wageOther'?'wage':'general';
+    const label=slice.kind==='excess'?'최고액 초과분':kind==='mortgage'?'담보권':kind==='provisional'?'가압류':
+      kind==='firstWage'?'최우선 임금':kind==='wage'?'일반 임금':'일반채권';
+    const date=slice.rankDate||claim.demandDate;
+    if((kind==='mortgage'||kind==='provisional')&&!slice.rankDate){review.issues.push('등기일 확인 필요');continue;}
+    review.reasons.push([label,slice.reason,slice.settlement==='deposit'?'공탁':'지급'].filter(Boolean).join(' · '));
+    const last=parts.at(-1);
+    if(kind==='general'&&last?.kind==='general'&&last.claimKey===review.key&&last.settlement===slice.settlement){
+      last.claim+=slice.amount;last.unpaid+=slice.amount;review.admitted+=slice.amount;continue;
+    }
+    add(parts,review,kind,label,date,slice.amount,claim.facts.registrationReceipt?.value||'',
+      {settlement:slice.settlement,...(kind==='firstWage'&&row.wage?.agency?{agency:row.wage.agency,agencyName:row.wage.agencyName}:{})});
+  }
+  if (!review.excluded && !review.admitted && !review.issues.length) review.issues.push('인정 채권액을 확인하세요.');
+  if (row.wage) review.reported=(row.wage.principal||0n)+(row.wage.delay||0n);
+  if (row.unsecured?.total)review.reported=row.unsecured.total;
+}
+
 function examine(data: AuctionCaseV2, claim: AuctionClaimV2, review: Review, parts: Part[], tenants: Tenant[], catalog: Catalog) {
   const { issues, reasons } = review;
   const { firstRegistrationDate: first, demandDeadline: deadline } = data;
@@ -39,7 +76,7 @@ function examine(data: AuctionCaseV2, claim: AuctionClaimV2, review: Review, par
     const entry = facts[key];
     if (entry?.status === 'verified' && entry.value.trim()) return entry.value.trim();
     if (required || entry?.value) {
-      const label = claimFields[kind].find(f => f.key === key)?.label || key;
+      const label = (data.editor === 'unified' ? intakeFields : claimFields)[kind].find(f => f.key === key)?.label || key;
       issues.push(label + ' 입력 및 확인 필요');
     }
     return '';
@@ -154,7 +191,21 @@ function examine(data: AuctionCaseV2, claim: AuctionClaimV2, review: Review, par
     }
   } else if (publicDebt) {
     const main = money(fact(tax ? 'taxPrincipal' : 'chargePrincipal'));
-    const total = main + money(fact('surcharge'));
+    const surcharge=money(fact('surcharge'));
+    const unifiedTax=tax && data.editor==='unified';
+    const include=!unifiedTax || !surcharge || fact('surchargeClaimed')==='yes';
+    const total=main+(include?surcharge:0n);
+    if (!include) reasons.push('청구 범위에서 가산금 제외');
+    if (unifiedTax) {
+      const scope=fact('taxScope');
+      const taxpayer=fact('taxpayer');
+      if (!data.ownershipTransferDate && data.ownerName.trim() && taxpayer !== data.ownerName.trim())
+        issues.push('납세자와 현 소유자가 일치하는지 확인하세요.');
+      if (scope==='previous'||(scope==='changed')!==!!data.ownershipTransferDate) issues.push('납세자와 소유권 변동 관계를 확인하세요.');
+      if (fact('securedTax')!=='no') issues.push('납세담보 설정 여부를 확인하세요. 담보부 조세는 개별 검토하세요.');
+      if (demandDate&&request!==demandDate) issues.push('배당요구일과 교부청구일을 대조하세요.');
+      if (request<first || request<facts.statutoryDate?.value) issues.push('교부청구일과 법정기일 및 개시결정 등기일을 확인하세요.');
+    }
     if (reported && reported !== total) issues.push('신고 합계와 본세·원금 및 가산액 합계를 맞춰주세요.');
     review.reported = total;
     if (tax) {
@@ -201,6 +252,12 @@ function examine(data: AuctionCaseV2, claim: AuctionClaimV2, review: Review, par
     }
   } else {
     const house = kind === 'housingTenant';
+    if (house&&data.editor==='unified') {
+      if (fact('priorLease')!=='no'||fact('corporate')!=='no')issues.push('선행 임차권등기와 법인 임차 여부를 확인하세요.');
+      const household=facts.household?.value.trim();
+      if(household&&data.creditors.some(c=>c.claims.some(q=>q!==claim&&q.kind==='housingTenant'&&q.facts.household?.value.trim()===household)))
+        issues.push('같은 가구의 합산 보증금과 개인별 귀속액을 검토하세요.');
+    }
     if (data.buildingType !== (house ? 'housing' : 'commercial') || !data.location.trim()) issues.push('소재지와 임대차 건물 유형을 확인하세요.');
     const delivery = fact('deliveryDate'), filed = fact(house ? 'moveInDate' : 'businessApplicationDate');
     const last = delivery > filed ? delivery : filed;
@@ -243,6 +300,16 @@ function examine(data: AuctionCaseV2, claim: AuctionClaimV2, review: Review, par
 }
 
 function splitTenants(tenants: Tenant[], parts: Part[], available: bigint, data: AuctionCaseV2, catalog: Catalog) {
+  if(data.rules && tenants.some(t=>t.house&&t.small)){
+    const sum=tenants.reduce((n,t)=>n+t.small,0n);
+    const housing=data.housingValue?money(data.housingValue):undefined;
+    if (!housing || min(sum,housing/2n)!==min(sum,available/2n)){
+      for(const t of tenants.filter(t=>t.house&&t.small))t.review.issues.push(!housing?
+        '대지 포함 주택가액을 입력하세요.':'주택가액과 배당 가능액의 차이로 최우선변제액이 달라집니다. 주택가액의 절반은 '+formatWon(housing/2n)+
+        ', 배당 가능액의 절반은 '+formatWon(available/2n)+'입니다. 산정 근거를 확인할 때까지 배당표를 보류합니다.');
+      return;
+    }
+  }
   const shares = tenants.map(t => ({ priority: 1, claim: t.small, paid: 0n, unpaid: t.small }));
   allocateRanks(shares, available / 2n);
   const securities = parts.filter(p => p.kind === 'mortgage' || p.kind === 'fixed').map(p => p.date);
@@ -289,12 +356,12 @@ export function reviewDistribution(data: AuctionCaseV2, catalog:Catalog=baseline
   const issues: string[] = [], reviews: Review[] = [], parts: Part[] = [], tenants: Tenant[] = [];
   const comparisons: Comparison[] = [];
   const valid = validateAuctionCaseV2(data);
-  const proceeds = valid ? money(data.salePrice) + money(data.otherProceeds) : 0n;
-  const cost = valid ? money(data.enforcementCost) : 0n;
-  const available = proceeds > cost ? proceeds - cost : 0n;
-  const result = { standard:catalogLabel(catalog), issues, reviews, comparisons, proceeds, cost, available, draft: undefined as ReturnType<typeof rankAndAllocate> };
+  const fund=valid?distributionFund(data):undefined;
+  const proceeds=fund?.gross??0n, cost=fund?.cost??0n, available=fund?.available??0n;
+  const detailed=valid&&data.editor==='unified'?analyzeDistribution(data,[],[],true):null;
+  const result = { detailed, standard:catalogLabel(catalog), issues, reviews, comparisons, proceeds, cost, available, draft: undefined as ReturnType<typeof rankAndAllocate> };
   if (!valid) { issues.push('날짜·금액·입력 형식 또는 저장 한도를 확인하세요.'); return result; }
-  if (!money(data.salePrice) || !data.otherProceeds || !data.enforcementCost || cost > proceeds)
+  if (!money(data.salePrice) || !data.otherProceeds || !data.enforcementCost || fund?.available === undefined)
     issues.push('매각대금·기타 재원·집행비용을 확인하세요. 없는 항목은 0원으로 입력하세요.');
   if (!data.firstRegistrationDate || !data.demandDeadline || data.firstRegistrationDate > data.demandDeadline ||
     (data.distributionDate && data.distributionDate < data.demandDeadline)) issues.push('첫 개시결정 등기일과 배당요구 종기, 배당기일 순서를 확인하세요.');
@@ -317,15 +384,25 @@ export function reviewDistribution(data: AuctionCaseV2, catalog:Catalog=baseline
   } else if (data.previousOwnerName.trim() || data.ownershipTransferDate) issues.push('소유권 이전 전후의 권리관계는 별도 검토가 필요합니다.');
   if (!data.creditors.length) issues.push('채권자와 권리를 추가하세요.');
   data.creditors.forEach((creditor, creditorIndex) => {
-    const name = creditor.name.trim() || '채권자 ' + (creditorIndex + 1);
+    const label = creditor.name.trim();
+    const repeated = detailed && data.creditors.some(c => c !== creditor && c.name.trim() === label);
+    const name = repeated && label ? label + ' (채권자 ' + (creditorIndex + 1) + ')' : label || '채권자 ' + (creditorIndex + 1);
     if (!creditor.claims.length || !creditor.name.trim()) issues.push(name + '의 이름과 권리를 입력하세요.');
     creditor.claims.forEach((claim,i) => {
       const review: Review = { key: JSON.stringify([creditor.id,claim.id]), creditorIndex, name, title: (i+1) + '. ' + claimKinds[claim.kind],
         issues: [], reasons: [], excluded: false, reported: 0n, admitted: 0n };
       reviews.push(review);
-      examine(data, claim, review, parts, tenants, catalog);
+      const row=detailed?.rows.find(r=>r.claim===claim);
+      if(row?.duplicate)review.issues.push('중복 채권 가능성 · 같은 채무인지 확인하고 채권 식별번호를 입력하세요.');
+      else if(row && usesClaimReview(claim.kind))addReviewedClaim(data,row,review,parts);
+      else examine(data, claim, review, parts, tenants, catalog);
     });
   });
+  if(detailed){
+    const order=(a:string,b:string)=>a<b?-1:a>b?1:0;
+    tenants.sort((a,b)=>order(a.review.name,b.review.name)||order(a.review.key,b.review.key));
+    parts.sort((a,b)=>order(a.date,b.date)||order(a.name,b.name)||order(a.claimKey!,b.claimKey!));
+  }
   splitTenants(tenants, parts, available, data, catalog);
   if (reviews.some(r => r.issues.length) || issues.length) return result;
   if (!parts.length) issues.push('배당할 권리가 없습니다.');
