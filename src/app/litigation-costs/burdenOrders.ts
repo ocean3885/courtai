@@ -3,7 +3,7 @@ import { isApplicantSideParty, orderCoversPriorStage, stageLevel, type AppealRol
 import { resolveRuleRoutes } from './costReview';
 import { appealPortionValue, isReviewBurdenMode, isUnchallengedCassationClaim, reviewBurdenBasis, reviewScopeValues, reviewTerms } from './appealValues';
 import { isExpansionStampOrder } from './claimExpansions';
-import { appealCounterFilingIds, isNewAppealCounter } from './appealCounter';
+import { counterPartyIds, isNewAppealCounter } from './appealCounter';
 import { preserveUncoveredOrders } from './orderInheritance';
 
 export function suggestedOrder(stage: Stage, parties: Party[], index: number, id: string): Rule {
@@ -81,10 +81,9 @@ export function orderDescription(rule: Rule, { left = '신청인 측', right = '
 
 export function orderIssues(stage: Stage, rule: Rule, parties: Party[]): string[] {
   const issues: string[] = [];
-  if (isNewAppealCounter(stage) && rule.claim === '반소') {
-    const ids = appealCounterFilingIds(stage.appealCounterFiling);
-    if ([...rule.left, ...rule.right].some(id => !ids.includes(id))) issues.push('신규 반소의 부담 주문에는 반소 당사자를 지정하세요.');
-  }
+  const counterIds = counterPartyIds(stage, parties);
+  if (counterIds && rule.claim === '반소' && [...rule.left, ...rule.right].some(id => !counterIds.includes(id)))
+    issues.push(isNewAppealCounter(stage) ? '신규 반소의 부담 주문에는 반소 당사자를 지정하세요.' : '일부반소의 부담 주문에는 반소 당사자를 지정하세요.');
   if (isReviewBurdenMode(rule.mode)) {
     try { reviewBurdenBasis(stage, rule); }
     catch (error) { issues.push((error as Error).message); }
@@ -151,14 +150,14 @@ export function summarizeOrders(inputStages: Stage[], parties: Party[]) {
     stage.rules.forEach(rule => orderIssues(stage, rule, parties).forEach(issue =>
       issues.add(`${stageLevel(stage, index)}: ${issue}`)));
     const owners = parties.filter(p => isApplicantSideParty(p) && stage.members[p.id]);
-    const newCounter = isNewAppealCounter(stage);
+    const counterIds = counterPartyIds(stage, parties);
     const claims: ('본소' | '반소' | undefined)[] = stage.counter ||
       stages.slice(index).some(s => s.rules.some(r => r.claim === '본소' || r.claim === '반소'))
       ? stage.counter || !stages.slice(index + 1).some(isNewAppealCounter) ? ['본소', '반소'] : ['본소'] : [undefined];
     for (const owner of owners) {
       for (const claim of claims) {
         if (isUnchallengedCassationClaim(stage, claim)) continue;
-        if (claim === '반소' && newCounter && !appealCounterFilingIds(stage.appealCounterFiling).includes(owner.id)) continue;
+        if (claim === '반소' && counterIds && !counterIds.includes(owner.id)) continue;
         const effectiveClaim = claim ?? (!stage.counter ? '본소' : undefined);
         const opponents = effectiveClaim ? claimOpponentIds(stage, owner.id, parties, effectiveClaim) : undefined;
         const directionStage = claim === '반소' ? stages.slice(index).find((s, offset) => reviewScopeValues(s)?.counter &&
@@ -172,7 +171,7 @@ export function summarizeOrders(inputStages: Stage[], parties: Party[]) {
           : [undefined];
         for (const appealPart of parts) {
           try {
-            for (const route of resolveRuleRoutes(stages, index, owner.id, undefined, claim, appealPart)) {
+            for (const route of resolveRuleRoutes(stages, index, owner.id, undefined, claim, appealPart, undefined, parties)) {
               if (opponents && !opponents.has(route.debtor)) continue;
               rows.push({ stage: index, owner: owner.id, opponent: route.debtor, source: route.source, rule: route.rule, claim, appealPart });
             }
@@ -186,4 +185,61 @@ export function summarizeOrders(inputStages: Stage[], parties: Party[]) {
     }
   });
   return { rows, issues: [...issues] };
+}
+
+// The judgment uses the original parties' roles, even when the appellant changes.
+export function judgmentSides(stages: Stage[], stage: Stage, parties: Party[]) {
+  const first = stages.find((s, i) => stageLevel(s, i) === '1심');
+  const sides = new Set([first?.mainValueTarget, stage.mainValueTarget].filter(Boolean));
+  for (const party of parties) {
+    const role = first?.members[party.id]?.role;
+    if (role === '원고' || role === '피고')
+      sides.add((role === '원고') === isApplicantSideParty(party) ? '신청인측' : '피신청인측');
+  }
+  if (sides.size !== 1) return { left: '신청인 측', right: '상대방' };
+  return sides.has('신청인측') ? { left: '원고', right: '피고' } : { left: '피고', right: '원고' };
+}
+
+export function splitClaimOrders(stage: Stage, rule: Rule, id: string): Rule[] {
+  const main = { ...rule, claim: '본소' };
+  const counter = { ...rule, claim: '반소', id };
+  const ids = counterPartyIds(stage);
+  if (ids) {
+    for (const side of ['left', 'right'] as const) {
+      counter[side] = rule[side].filter(key => ids.includes(key));
+      const key = `${side}Weights` as const;
+      if (rule[key]) counter[key] = Object.fromEntries(Object.entries(rule[key]!).filter(([id]) => ids.includes(id)));
+    }
+  }
+  return [main, counter];
+}
+
+export function matchingClaimTargets(main: Rule, counter: Rule) {
+  const settings = (r: Rule) => JSON.stringify({
+    ...r, id: '', claim: '', mode: '', n: '', d: '', text: r.text || '',
+  });
+  return settings(main) === settings(counter);
+}
+
+export const orderInputId = (stageId: string, ruleId: string) =>
+  `lc-rule-${stageId.length}-${stageId}-${ruleId}`;
+
+export function separateBurdenPreset(stage: Stage, rules: Rule[], plaintiffOnLeft: boolean, newId: string) {
+  const pair = rules.length === 1 ? splitClaimOrders(stage, rules[0], newId) : rules;
+  return pair.map(rule => ({
+    ...rule,
+    mode: (rule.claim === '본소') === plaintiffOnLeft ? '1측 전부 부담' : '2측 전부 부담',
+  }));
+}
+
+// Only partition an ordinary order. Explicit links and joint liabilities must remain intact.
+export function canSplitPartyOrder(rule: Rule, side: 'left' | 'right') {
+  return rule[side].length >= 2 && !rule.leftLiability && !rule.rightLiability && !rule.leftWeights && !rule.rightWeights &&
+    rule.scope !== '선택 비용' && !rule.targetCostIds && !rule.targetStageIds &&
+    rule.mode !== '원문만 기록' && !isReviewBurdenMode(rule.mode);
+}
+
+export function splitPartyOrder(rule: Rule, side: 'left' | 'right', newId: () => string) {
+  if (!canSplitPartyOrder(rule, side)) return;
+  return rule[side].map((id, i) => ({ ...rule, id: i === 0 ? rule.id : newId(), [side]: [id] }));
 }

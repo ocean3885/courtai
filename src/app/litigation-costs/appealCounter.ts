@@ -18,6 +18,26 @@ export function appealCounterFilingIds(filing: AppealCounterFiling | undefined):
   return filing ? [...filing.plaintiffIds, ...filing.defendantIds] : [];
 }
 
+// An empty selection is restricted to nobody. Only undefined means the entire stage.
+export function counterParticipants(stage: Stage, parties?: Party[]) {
+  if (!stage.counter) return;
+  const partial = stage.partialCounter;
+  const filing = isNewAppealCounter(stage);
+  if (!filing && !partial) return;
+  const plaintiffs = filing ? stage.appealCounterFiling?.plaintiffIds ?? [] : partial!.counterPlaintiffIds;
+  const defendants = filing ? stage.appealCounterFiling?.defendantIds ?? [] : partial!.counterDefendantIds;
+  const active = (ids: string[], side: 'plaintiff' | 'defendant') => {
+    const eligible = parties && new Set(appealCounterFilingCandidates(stage, parties, side).map(p => p.id));
+    return [...new Set(ids)].filter(id => stage.members[id] && (!eligible || eligible.has(id)));
+  };
+  return { plaintiffIds: active(plaintiffs, 'plaintiff'), defendantIds: active(defendants, 'defendant') };
+}
+
+export function counterPartyIds(stage: Stage, parties?: Party[]) {
+  const selected = counterParticipants(stage, parties);
+  return selected && [...selected.plaintiffIds, ...selected.defendantIds];
+}
+
 export function appealCounterFilingValue(stage: Stage): bigint | null {
   const value = stage.appealCounterFiling?.value || '';
   return /^\d{1,16}$/.test(value) && BigInt(value) > 0n ? BigInt(value) : null;
@@ -44,7 +64,7 @@ export function feeOwnerKeys(stage: Stage, claim: Cost['claim'], ownerId: string
 export function availableFeeParties(stage: Stage, parties: Party[], claim?: Cost['claim'], exceptId?: string): Party[] {
   const assigned = new Set(stage.costs.filter(cost => cost.kind === '변호사보수' && cost.id !== exceptId)
     .flatMap(cost => costOwnerIds(cost).flatMap(id => feeOwnerKeys(stage, cost.claim, id))));
-  const filingIds = isNewAppealCounter(stage) && claim !== '본소' ? appealCounterFilingIds(stage.appealCounterFiling) : undefined;
+  const filingIds = claim === '반소' || (isNewAppealCounter(stage) && claim !== '본소') ? counterPartyIds(stage, parties) : undefined;
   return parties.filter(party => (!filingIds || filingIds.includes(party.id)) &&
     feeOwnerKeys(stage, claim, party.id).every(key => !assigned.has(key)));
 }

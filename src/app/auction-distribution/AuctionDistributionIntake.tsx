@@ -1,5 +1,7 @@
 'use client';
 
+import { useLinkedCase } from './useLinkedCase';
+
 import { useEffect, useEffectEvent, useState, useRef, useMemo } from 'react';
 import { CalculationGuide, CalculationInfo } from './CalculationInfo';
 import { type TaxRule, manualTaxRules, isTax, showTaxField } from '@/lib/tax-review';
@@ -20,7 +22,7 @@ import {
   emptyAuctionCaseV2,
   emptyAuctionCreditorV2,
   eventKinds,
-  validateAuctionCaseV2,
+  validateLiveCase as validateAuctionCaseV2,
   type AuctionCaseV2,
   type AuctionClaimV2,
   type AuctionCreditorV2,
@@ -29,7 +31,7 @@ import {
   type Fact,
 } from '@/lib/auction-distribution-v2';
 
-type SavedCase = { id: number; title: string; court: string; version: string; updated_at: string };
+type SavedCase = { id: number; title: string; court: string; version: string; editor?: string; updated_at: string };
 export default function AuctionDistributionIntake({
   rules = [],
   taxCatalog,
@@ -246,7 +248,7 @@ export default function AuctionDistributionIntake({
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || '사건을 불러오지 못했습니다.');
       if (!validateAuctionCaseV2(body.data))
-        throw new Error('새 입력 형식의 사건이 아닙니다. 기존 사건은 단순 배분 화면에서 열어주세요.');
+        throw new Error('실시간 입력 형식과 다릅니다. 단계별 계산 또는 단순 배분 화면에서 열어주세요.');
       replaceDraft(body.data);
       setRecordId(id);
       setNotice('사건을 불러왔습니다.');
@@ -257,6 +259,8 @@ export default function AuctionDistributionIntake({
       setSwitching(false);
     }
   }
+  useLinkedCase(status === 'ready', savedCases, dirty || busy || recordId !== null, loadCase);
+
   async function saveCase() {
     if (lock.current || busy) return;
     if (!validateAuctionCaseV2(data)) {
@@ -278,7 +282,7 @@ export default function AuctionDistributionIntake({
       const response = await fetch(recordId ? `/api/auction-distributions/${recordId}` : '/api/auction-distributions', {
         method: recordId ? 'PATCH' : 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data),
+        body: JSON.stringify({ ...data, editor: 'live' }),
       });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || '저장하지 못했습니다.');
@@ -338,6 +342,8 @@ export default function AuctionDistributionIntake({
           채권자별 권리와 증빙을 입력하면 3단계에서 예상 지급액·공탁액·잉여금을 계산합니다. 실제 배당은 법원의 배당표를
           확인하세요.
         </p>
+        <p className="text-sm text-slate-600">실시간 입력은 별도 주택·세목 기준을 사용합니다. 관리자 기준표를 적용한 계산 저장본은 단계별 계산에서 작성하세요.</p>
+        <Link href="/auction-distribution" className="text-sm text-teal-800 underline">단계별 계산 · 사례 · 계산 저장본</Link>
         <CalculationGuide rules={taxRules} db={!!taxCatalog} />
         <Link
           href="/auction-distribution/simple"
@@ -425,13 +431,13 @@ export default function AuctionDistributionIntake({
                   <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm">
                     <div>
                       <span className="font-semibold">{item.title}</span>
-                      <span className="ml-2 text-slate-500">{item.version === '2' ? '상세 입력' : '기존 단순 계산'}</span>
+                      <span className="ml-2 text-slate-500">{item.version === '3' ? '계산 저장본' : item.editor === 'guided' ? '단계별 입력' : item.version === '2' ? '상세 입력' : '기존 단순 계산'}</span>
                       {recordId === item.id && (
                         <span className="ml-2 text-blue-700">현재 사건{dirty ? ' · 미저장 변경' : ''}</span>
                       )}
                     </div>
                     <div className="flex gap-3">
-                      {item.version === '2' ? (
+                      {item.version === '2' && item.editor !== 'guided' ? (
                         <>
                           <button
                             type="button"
@@ -451,8 +457,8 @@ export default function AuctionDistributionIntake({
                           </button>
                         </>
                       ) : (
-                        <Link href="/auction-distribution/simple" className="text-blue-700 underline">
-                          단순 화면에서 열기
+                        <Link href={item.version === '1' ? '/auction-distribution/simple' : `/auction-distribution?case=${item.id}`} className="text-blue-700 underline">
+                          {item.version === '1' ? '단순 화면에서 열기' : '단계별 계산에서 열기'}
                         </Link>
                       )}
                     </div>

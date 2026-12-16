@@ -25,7 +25,7 @@ export function Field({
   const invalid = !disabled && !!change && isNumeric && value !== '' && parsed === null;
   const fieldInput = compact ? input.replace('h-11', 'h-9').replace('py-2', 'py-1') : input;
   return (
-    <label className={`block min-w-0 font-medium text-slate-800 ${compact ? 'text-xs' : 'text-sm'}`}>
+    <label className={`lc-field block min-w-0 font-medium text-slate-800 ${compact ? 'text-xs' : 'text-sm'}`}>
       <span>{label}</span>
       <input
         className={isNumeric ? `${fieldInput} text-right tabular-nums read-only:bg-slate-50 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500` : fieldInput}
@@ -66,8 +66,8 @@ export function Pick({
   change: (v: string) => void;
 }) {
   return (
-    <label className="block text-sm font-medium text-slate-800">
-      {label}
+    <label className="lc-field block text-sm font-medium text-slate-800">
+      <span>{label}</span>
       <select className={input} aria-label={label} value={value} onChange={(e) => change(e.target.value)}>
         <option value="">선택</option>
         {options.map((x) => (

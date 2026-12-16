@@ -38,100 +38,110 @@ function WageBusinessModalContent({
         });
     };
 
+    const inputClass =
+        'w-full rounded-[3px] border border-[#bdc6d0] bg-white px-2.5 text-sm font-normal text-[#17365d] placeholder:text-[#8b9bb4] focus:border-[#137975] focus:outline-none';
+    const labelClass = 'mb-1 block text-[13px] font-medium text-[#4b6086]';
+
     return (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-            <div className="bg-white rounded-xl shadow-2xl w-full max-w-md overflow-hidden">
-                <div className="p-5 border-b border-gray-100 bg-gray-50 flex justify-between items-center">
-                    <h3 className="text-lg font-bold text-gray-900">소득 상세 입력 (급여 + 영업)</h3>
-                    <button onClick={onClose} className="text-gray-400 hover:text-gray-600">
-                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+            <div className="w-full max-w-md overflow-hidden rounded-[4px] border border-[#dce2e8] bg-white shadow-xl">
+                <div className="flex items-center justify-between border-b border-[#dce2e8] bg-[#f4f6f8] px-4 py-3">
+                    <h3 className="text-[15px] font-bold text-[#17365d]">소득 상세 입력 (급여 + 영업)</h3>
+                    <button type="button" onClick={onClose} aria-label="닫기" className="rounded-[3px] p-1 text-[#4b6086] transition-colors hover:bg-[#e2e8f0] hover:text-[#17365d]">
+                        <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
                         </svg>
                     </button>
                 </div>
 
-                <div className="p-6 space-y-6">
+                <div className="space-y-3 p-4">
                     {/* 급여 소득 섹션 */}
-                    <div className="bg-blue-50 p-4 rounded-lg border border-blue-100">
-                        <h4 className="text-sm font-bold text-blue-800 mb-3 flex items-center gap-2">
-                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <div className="rounded-[4px] border border-[#b9d9d7] bg-[#f0f7f7] p-3">
+                        <h4 className="mb-2 flex items-center gap-1.5 text-[13px] font-bold text-[#0d5c59]">
+                            <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
                             </svg>
                             근무(급여) 소득
                         </h4>
-                        <div className="space-y-3">
+                        <div className="space-y-2">
                             <div>
-                                <label htmlFor={`WageBusinessModal--1`} className="block text-xs font-semibold text-gray-600 mb-1">근무업체명</label>
-                                <input id={`WageBusinessModal--1`}
+                                <label htmlFor={`WageBusinessModal--1`} className={labelClass}>근무업체명</label>
+                                <input
+                                    id={`WageBusinessModal--1`}
                                     type="text"
                                     value={wageName}
                                     onChange={(e) => setWageName(e.target.value)}
                                     placeholder="예: 삼성전자"
-                                    className="w-full px-3 py-2 border border-gray-300 rounded focus:border-blue-500 focus:outline-none text-sm"
+                                    className={inputClass}
                                 />
                             </div>
                             <div>
-                                <label htmlFor={`WageBusinessModal--2`} className="block text-xs font-semibold text-gray-600 mb-1">월평균 수입</label>
-                                <input id={`WageBusinessModal--2`}
+                                <label htmlFor={`WageBusinessModal--2`} className={labelClass}>월평균 수입</label>
+                                <input
+                                    id={`WageBusinessModal--2`}
                                     type="text"
                                     value={formatCurrency(wageAmount)}
                                     onChange={(e) => setWageAmount(parseCurrency(e.target.value))}
                                     placeholder="0"
-                                    className="w-full px-3 py-2 border border-gray-300 rounded focus:border-blue-500 focus:outline-none text-sm text-right"
+                                    className={`${inputClass} text-right tabular-nums`}
                                 />
                             </div>
                         </div>
                     </div>
 
                     {/* 영업 소득 섹션 */}
-                    <div className="bg-green-50 p-4 rounded-lg border border-green-100">
-                        <h4 className="text-sm font-bold text-green-800 mb-3 flex items-center gap-2">
-                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <div className="rounded-[4px] border border-[#dce2e8] bg-[#f4f6f8] p-3">
+                        <h4 className="mb-2 flex items-center gap-1.5 text-[13px] font-bold text-[#17365d]">
+                            <svg className="h-4 w-4 text-[#137975]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
                             </svg>
                             운영(영업) 소득
                         </h4>
-                        <div className="space-y-3">
+                        <div className="space-y-2">
                             <div>
-                                <label htmlFor={`WageBusinessModal--3`} className="block text-xs font-semibold text-gray-600 mb-1">운영업체명</label>
-                                <input id={`WageBusinessModal--3`}
+                                <label htmlFor={`WageBusinessModal--3`} className={labelClass}>운영업체명</label>
+                                <input
+                                    id={`WageBusinessModal--3`}
                                     type="text"
                                     value={businessName}
                                     onChange={(e) => setBusinessName(e.target.value)}
                                     placeholder="예: 스타벅스"
-                                    className="w-full px-3 py-2 border border-gray-300 rounded focus:border-green-500 focus:outline-none text-sm"
+                                    className={inputClass}
                                 />
                             </div>
                             <div>
-                                <label htmlFor={`WageBusinessModal--4`} className="block text-xs font-semibold text-gray-600 mb-1">월평균 수입</label>
-                                <input id={`WageBusinessModal--4`}
+                                <label htmlFor={`WageBusinessModal--4`} className={labelClass}>월평균 수입</label>
+                                <input
+                                    id={`WageBusinessModal--4`}
                                     type="text"
                                     value={formatCurrency(businessAmount)}
                                     onChange={(e) => setBusinessAmount(parseCurrency(e.target.value))}
                                     placeholder="0"
-                                    className="w-full px-3 py-2 border border-gray-300 rounded focus:border-green-500 focus:outline-none text-sm text-right"
+                                    className={`${inputClass} text-right tabular-nums`}
                                 />
                             </div>
                         </div>
                     </div>
 
                     {/* 합계 */}
-                    <div className="flex justify-between items-center pt-2 border-t border-gray-100">
-                        <span className="text-sm font-bold text-gray-700">총 월평균 수입</span>
-                        <span className="text-lg font-bold text-blue-600">{formatCurrency(wageAmount + businessAmount)}원</span>
+                    <div className="flex items-center justify-between rounded-[4px] border border-[#b9d9d7] bg-[#e2f2f1]/70 px-3 py-2">
+                        <span className="text-[13px] font-medium text-[#4b6086]">총 월평균 수입</span>
+                        <span className="text-base font-bold text-[#0d5c59] tabular-nums">{formatCurrency(wageAmount + businessAmount)}원</span>
                     </div>
                 </div>
 
-                <div className="p-5 border-t border-gray-100 bg-gray-50 flex gap-3 justify-end">
+                <div className="flex justify-end gap-2 border-t border-[#dce2e8] bg-[#f4f6f8] px-4 py-2.5">
                     <button
+                        type="button"
                         onClick={onClose}
-                        className="px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100 rounded-lg transition-colors"
+                        className="rounded-[3px] border border-[#bdc6d0] bg-white px-4 text-[13px] font-medium text-[#4b6086] transition-colors hover:bg-[#e9edf2] hover:text-[#17365d]"
                     >
                         취소
                     </button>
                     <button
+                        type="button"
                         onClick={handleConfirm}
-                        className="px-6 py-2 text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm transition-colors"
+                        className="rounded-[3px] border border-[#137975] bg-[#137975] px-5 text-[13px] font-semibold text-white transition-colors hover:bg-[#0d605e]"
                     >
                         확인
                     </button>

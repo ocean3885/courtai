@@ -139,14 +139,18 @@ test('결과에서 비고와 주석을 편집하고 저장한 뒤 화면과 인�
     state.delete(title);
   }
 
+  assert.equal(find(page(), node => node.type === 'button' && node.props['aria-label'] === '자동 주석 1 편집'), undefined);
+  for (const type of [View, Statement]) {
+    const initialMarkup = renderMarkup(type, f, { calculation: calc });
+    assert.doesNotMatch(initialMarkup, /변호사보수액은 대법원규칙에 의하여|1993마410|1991마420|2021라21026/);
+  }
+
   click(page(), '1심 인지대 비고 편집');
   edit('1심 인지대 비고', '영수증 확인\n두 번째 줄');
-  click(page(), '자동 주석 1 편집');
-  edit('자동 주석 1', undefined, '숨기기');
-  click(page(), '자동 주석 2 편집');
-  edit('자동 주석 2', '공동비용에 관한 수정 주석');
   click(page(), '주석 추가');
   edit('새 주석', '사건 전용 <주석>');
+  click(page(), '직접 작성한 주석 1 편집');
+  edit('직접 작성한 주석 1', '공동비용에 관한 수정 주석\n사건 전용 <주석>');
 
   const { saveLitigationCase, loadLitigationCase } = load('src/app/litigation-costs/caseRepository.ts');
   let stored;
@@ -165,6 +169,12 @@ test('결과에서 비고와 주석을 편집하고 저장한 뒤 화면과 인�
     assert(costTable);
     assert.doesNotMatch(costTable, /판결 주문 자동 적용/);
     assert.match(costTable, /기발생 12,273/);
+    if (type === Statement) {
+      assert.match(costTable, /class="[^"]*w-px whitespace-nowrap[^"]*">심급<\/th>/);
+      assert.match(costTable, /class="[^"]*w-px whitespace-nowrap[^"]*">비목<\/th>/);
+      assert.match(costTable, /class="[^"]*w-px whitespace-nowrap[^"]*">비용액<\/th>/);
+      assert.match(costTable, /class="[^"]*\[overflow-wrap:anywhere\]"/);
+    }
     assert.match(markup, /사건 전용 &lt;주석&gt;/);
     assert.doesNotMatch(markup, /변호사보수액은 대법원규칙에 의하여/);
     assert.doesNotMatch(markup, /문구 확인 필요/);
@@ -187,13 +197,10 @@ test('결과에서 비고와 주석을 편집하고 저장한 뒤 화면과 인�
   assert.doesNotMatch(renderMarkup(View, f, { statementNotes }), /문구 확인 필요/);
   click(page(), '1심 인지대 비고 편집');
   edit('1심 인지대 비고', undefined, '자동 문구로 되돌리기');
-  click(page(), '자동 주석 1 편집');
-  edit('자동 주석 1', undefined, '자동 문구로 되돌리기');
   click(page(), '직접 작성한 주석 1 편집');
   edit('직접 작성한 주석 1', undefined, '삭제');
   const reset = renderMarkup(View, f, { statementNotes });
-  assert.doesNotMatch(reset, /영수증 재확인|사건 전용|문구 확인 필요/);
-  assert.match(reset, /변호사보수액은 대법원규칙에 의하여/);
+  assert.doesNotMatch(reset, /영수증 재확인|사건 전용|공동비용에 관한 수정 주석|문구 확인 필요|변호사보수액은 대법원규칙에 의하여/);
   assert.deepEqual(calculateLitigationCosts(f.parties, f.stages, f.applicationCosts).totals,
     { applicant: calc.totals.applicant + 1000n, respondent: calc.totals.respondent });
 });
@@ -231,7 +238,7 @@ test('소가 표는 단독 당사자의 청구 소가와 신규 반소 참여자
     assert.match(table, />본소<\/th>/);
     assert.match(table, />신규 반소<\/th>/);
     assert.match(table, /colSpan="2"[^>]*text-center[^>]*>[\s\S]*?896,561,226/i);
-    assert.match(table, /개별 입력이 없는 단독 당사자에게는 해당 청구의 전체 소가를 표시합니다/);
+    assert.doesNotMatch(table, /개별 입력이 없는 단독 당사자에게는 해당 청구의 전체 소가를 표시합니다/);
     assert(rows.includes('신청인 측단독단독단독'));
     assert(rows.includes('박경임414,141,226414,141,226482,420,000'));
     assert(rows.includes('박관수207,070,613균분 적용180,000,000'));
@@ -359,14 +366,18 @@ test('피신청인 지출 0건 사건에서는 단일 비용액 열만 표시하
 test('화면 섹션 순서(사건 요약 → 1. 총 소송비용 → 2. 상환액+기본 산식 → 각주) 및 PDF 거대 분수 미노출을 검증한다', () => {
   const f = dualSideFixture();
   const calc = calculateLitigationCosts(f.parties, f.stages, f.applicationCosts);
-  const viewMarkup = renderMarkup(View, f, { calculation: calc });
+  const plainViewMarkup = renderMarkup(View, f, { calculation: calc });
+  assert.doesNotMatch(plainViewMarkup, /변호사보수액은 대법원규칙에 의하여/);
+
+  const statementNotes = { overrides: {}, customFootnotes: [{ id: 'c1', text: '사용자 추가 주석' }] };
+  const viewMarkup = renderMarkup(View, f, { calculation: calc, statementNotes });
 
   const idxSummary = viewMarkup.indexOf('사건 및 부담주문 요약');
   const idxTable = viewMarkup.indexOf('1. 총 소송비용');
   const idxSettlement = viewMarkup.indexOf('최종 상환액 및 계산 내역');
   const idxFormula = viewMarkup.indexOf('상환액 산식 =');
   const idxDetails = viewMarkup.indexOf('>계산 상세</summary>');
-  const idxFootnote = viewMarkup.indexOf('변호사보수액은 대법원규칙에 의하여');
+  const idxFootnote = viewMarkup.indexOf('사용자 추가 주석');
 
   assert(idxSummary !== -1 && idxTable !== -1 && idxSettlement !== -1 && idxFormula !== -1 && idxDetails !== -1 && idxFootnote !== -1);
   assert(idxSummary < idxTable);
@@ -386,9 +397,10 @@ test('화면 섹션 순서(사건 요약 → 1. 총 소송비용 → 2. 상환�
   assert(!statementPlain.includes('배분·절사 산출 근거'));
   assert(!statementPlain.includes('/162,505,969원'));
   assert(!statementPlain.includes('/487,517,907원'));
+  assert(!statementPlain.includes('변호사보수액은 대법원규칙에 의하여'));
 });
 
-test('다수 당사자·본소·반소·각자의 상고 사건에서 소송목적의 값 표와 조건별 실무 각주를 출력한다', () => {
+test('다수 당사자·본소·반소·각자의 상고 사건에서 소송목적의 값 표를 출력하고 자동 각주는 제외하며 사용자 추가 각주만 표시한다', () => {
   const parties = [
     { id: 'a1', name: '원고1', group: '신청인' },
     { id: 'a2', name: '원고2', group: '신청인' },
@@ -453,15 +465,18 @@ test('다수 당사자·본소·반소·각자의 상고 사건에서 소송목�
   const calc = calculateLitigationCosts(parties, f.stages, f.applicationCosts);
   assert.deepEqual(calc.errors, []);
 
+  const customNotes = { overrides: {}, customFootnotes: [{ id: 'u1', text: '직접 추가한 사건 주석' }] };
   for (const type of [View, Statement]) {
-    const markup = renderMarkup(type, f, { calculation: calc });
-    const plain = text(markup);
-    assert.match(markup, /aria-label="소송목적의 값"/);
-    assert(plain.includes('60,000,000') && plain.includes('30,000,000'));
-    assert(plain.includes('1993마410'));
-    assert(plain.includes('2013마1581'));
-    assert(plain.includes('2021라21026'));
-    assert(plain.includes('소송비용확정신청비용은 본안 주문에서'));
+    const defaultPlain = text(renderMarkup(type, f, { calculation: calc }));
+    assert.match(renderMarkup(type, f, { calculation: calc }), /aria-label="소송목적의 값"/);
+    assert(defaultPlain.includes('60,000,000') && defaultPlain.includes('30,000,000'));
+    assert(!defaultPlain.includes('1993마410'));
+    assert(!defaultPlain.includes('2013마1581'));
+    assert(!defaultPlain.includes('2021라21026'));
+    assert(!defaultPlain.includes('소송비용확정신청비용은 본안 주문에서'));
+
+    const customPlain = text(renderMarkup(type, f, { calculation: calc, statementNotes: customNotes }));
+    assert(customPlain.includes('직접 추가한 사건 주석'));
   }
 });
 

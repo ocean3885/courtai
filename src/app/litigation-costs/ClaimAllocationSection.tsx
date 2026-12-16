@@ -3,8 +3,11 @@
 import type { ReactNode } from 'react';
 import { isNewAppealCounter } from './appealCounter';
 import { costOwnerIds, isApplicantSideParty, usesClaimRelations, type Level, type Party, type Stage } from './caseInput';
-import { ClaimRelationInput } from './ClaimRelationInput';
-import { stageMemberValue } from './costReview';
+import { ClaimRelationInput, overlappingClaimIds } from './ClaimRelationInput';
+import { allocationSums, amountText, individualPatch, relationSummary, sumPatch } from './allocationReuse';
+import { InputFold } from './InputFold';
+import { button } from './formControls';
+import { stageClaimValueWithExpansion, stageMemberValue } from './costReview';
 import { claimAllocationParties, claimRelationIssue, stageClaimRelations } from './relationValues';
 
 export const allocationId = (stageId: string, claim: string) => `allocation-${stageId}-${claim}`;
@@ -12,6 +15,10 @@ export const allocationId = (stageId: string, claim: string) => `allocation-${st
 export function openStageAllocation(s: Stage, claim?: '본소' | '반소') {
   const targets = claim ? [claim] : ['본소', ...(s.counter ? ['반소'] : [])];
   const sections = targets.map(target => document.getElementById(allocationId(s.id, target)));
+  for (const section of sections) {
+    const fold = section?.querySelector?.<HTMLDetailsElement>(':scope > .lc-fold');
+    if (fold) fold.open = true;
+  }
   sections[0]?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
 }
 
@@ -87,18 +94,43 @@ export function ClaimAllocationSection({ stage: s, level, claim, parties, label,
   const matrixFlagKey = counter ? 'useCounterClaimRelations' : 'useClaimRelations';
   const matrixRowsKey = counter ? 'counterClaimRelations' : 'claimRelations';
 
+  const basic = { allocationByClaim: true, [individualKey]: true, [matrixFlagKey]: false };
+  const detailed = { allocationByClaim: true, [matrixFlagKey]: true, [matrixRowsKey]: matrixRows };
+  const summary = relationSummary(s, parties, claim);
+  const converted = new Map<string, string>();
+  for (const person of multiSidePeople) {
+    const amount = summary?.totals.get(person.id);
+    if (amount !== undefined && String(amount).length <= 16) converted.set(person.id, String(amount));
+  }
+  const canConvert = converted.size > 0 && converted.size === multiSidePeople.length &&
+    !(counter ? s.counterValues : s.mainValues)?.length;
+  const sums = allocationSums(s, parties, claim);
+  const whole = stageClaimValueWithExpansion(s, claim);
+  const compare = (input: HTMLInputElement) => input.closest('section')!.querySelector('dialog')!.showModal();
+
+  const complete = usesMatrix
+    ? Boolean(summary && hasPositiveMatrix)
+    : individualActive && multiSidePeople.length > 0 &&
+      multiSidePeople.every(p => stageMemberValue(s, p.id, counter) !== null);
+  const overlap = usesMatrix && overlappingClaimIds(matrixRows).size > 0;
+  const mismatch = sums.some(({ total }) => whole !== null && total !== whole);
+  const summaryText = usesMatrix ? `청구 ${matrixRows.length}건`
+    : individualActive ? `당사자별 · ${people.length}명` : statusText;
+
   return (
     <section
       id={allocationId(s.id, claim)}
       aria-label={`${claim} 비용 안분 기준`}
       className="scroll-mt-24 rounded-lg border border-slate-200 bg-slate-50/50 p-3"
     >
-      <h4 className="text-sm font-semibold text-slate-800">
-        {claim} 비용 안분 기준
-        <span className={`ml-2 text-xs font-normal ${needsAttention ? 'text-amber-800' : 'text-slate-600'}`}>
-          {statusText}
-        </span>
-      </h4>
+      <InputFold
+        title={<h4 className="font-semibold">{claim} 비용 안분 기준<span className="sr-only">{statusText}</span></h4>}
+        info={<>{summaryText}{overlap && ' · 중복 청구 확인'}{mismatch && ' · 전체 소가와 차이 있음'}</>}
+        amount={sums.length ? sums.map(({ title, total }) => `${title} ${amountText(String(total))}`).join(' · ')
+          : whole !== null ? `전체 소가 ${amountText(String(whole))}` : null}
+        incomplete={!complete || whole === null}
+        warning={needsAttention || overlap}
+      >
       <div className="mt-3 space-y-3">
         <p className="text-xs text-slate-600">
           {counter && newCounter
@@ -128,11 +160,7 @@ export function ClaimAllocationSection({ stage: s, level, claim, parties, label,
               value="individual"
               className="accent-blue-700"
               checked={mode === 'individual'}
-              onChange={() => patchStage({
-                allocationByClaim: true,
-                [individualKey]: true,
-                [matrixFlagKey]: false,
-              })}
+              onChange={e => usesMatrix && hasSavedMatrix ? compare(e.currentTarget) : patchStage(basic)}
             />
             당사자별 소가 입력 (기본)
           </label>
@@ -143,16 +171,65 @@ export function ClaimAllocationSection({ stage: s, level, claim, parties, label,
               value="relations"
               className="accent-blue-700"
               checked={mode === 'relations'}
-              onChange={() => patchStage({
-                allocationByClaim: true,
-                [matrixFlagKey]: true,
-                [matrixRowsKey]: matrixRows,
-              })}
+              onChange={e => hasSavedMatrix && hasSavedIndividual ? compare(e.currentTarget) : patchStage(detailed)}
             />
             청구 관계별 소가표 입력 (상세)
             <span className="text-xs font-normal text-slate-500">(상대방별 청구 비율이 다르거나 일부 상대방에게만 청구한 경우)</span>
           </label>
         </div>
+        <p className="lc-mode-tip">
+          {mode === 'equal' ? '각 당사자의 몫이 같으면 비용 항목에서 균분을 선택하세요. 기존 비용의 배분 설정은 유지됩니다.'
+            : mode === 'individual' ? '당사자마다 금액이 다르면 각자의 소가를 입력하세요. 같은 금액을 공동으로 청구하면 공통소가로 묶으세요.'
+            : '상대방별 금액은 표에 입력하세요. 여러 명이 함께 청구하는 금액은 공통 청구 한 행에만 입력하세요.'}
+        </p>
+        {hasSavedMatrix && (
+          <dialog aria-label={`${claim} 안분 기준 변경`} className="m-auto max-h-[85vh] w-[min(94vw,560px)] overflow-auto rounded border border-slate-300 bg-white p-4 text-sm backdrop:bg-slate-900/35">
+            <h4 className="font-semibold">{claim} 안분 기준 변경 · {usesMatrix ? '기본 입력으로 전환' : '보관된 상세표 사용'}</h4>
+            <p className="my-2">상세표는 보관됩니다. 기본 입력에서는 상대방별 관계를 적용하지 않습니다. 공동 청구액은 각 참여자의 합계에 포함되므로 비율을 확인하세요.</p>
+            <table className="w-full">
+              <thead><tr><th>당사자</th><th>기본 입력</th><th>상세표 합계</th></tr></thead>
+              <tbody>{multiSidePeople.map(p => (
+                <tr key={p.id}>
+                  <th scope="row">{label(p)}</th>
+                  <td className="text-right">{amountText(s.members[p.id][counter ? 'counterValue' : 'value'])}</td>
+                  <td className="text-right">{amountText(summary?.totals.get(p.id)?.toString())}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+            {usesMatrix && !canConvert && <p className="mt-2 text-amber-800">공통소가 묶음, 미연결 당사자 또는 금액을 확인하세요. 자동 변환할 수 없습니다.</p>}
+            <div className="mt-3 flex flex-wrap justify-end gap-2">
+              <button type="button" className={button} onClick={e => e.currentTarget.closest('dialog')!.close()}>취소</button>
+              <button type="button" className={button} onClick={e => {
+                e.currentTarget.closest('dialog')!.close();
+                patchStage(usesMatrix ? basic : detailed);
+              }}>{usesMatrix ? '기존 기본 입력 사용' : '보관된 상세표 적용'}</button>
+              {usesMatrix && canConvert && <button type="button" className="lc-primary" onClick={e => {
+                e.currentTarget.closest('dialog')!.close();
+                patchStage(individualPatch(s, claim, converted));
+              }}>상세표 금액 적용</button>}
+            </div>
+          </dialog>
+        )}
+        {sums.map(({ title, total }) => {
+          const patch = sumPatch(s, claim, total);
+          const diff = whole === null ? null : total - whole;
+          return (
+            <div key={title} className="flex flex-wrap items-center gap-2 border-y border-slate-200 bg-white p-2 text-sm">
+              <strong>{title} {amountText(String(total))}</strong>
+              <span>{claim} 전체 소가 {amountText(whole?.toString())}</span>
+              {diff !== null && <span className={diff ? 'text-amber-800' : 'text-teal-800'}>
+                {diff ? `차액 ${diff > 0n ? '+' : ''}${diff.toLocaleString('ko-KR')}원` : '일치'}
+              </span>}
+              {patch && diff !== 0n && <button type="button" className={button}
+                onClick={() => {
+                  if (whole === null || window.confirm(`${level} ${claim} 전체 소가를 변경할까요?
+${amountText(String(whole))} → ${amountText(String(total))}
+변호사보수 한도에 영향을 줄 수 있습니다.`)) patchStage(patch);
+                }}>안분 합계 적용</button>}
+              {!patch && diff !== 0n && <span>{String(total).length > 16 ? '16자리 초과' : '불복금액 기준 자동 산정'}</span>}
+            </div>
+          );
+        })}
         {needsAttention && (
           <p role="status" className="text-xs text-amber-800">
             {usesMatrix
@@ -184,6 +261,7 @@ export function ClaimAllocationSection({ stage: s, level, claim, parties, label,
           </div>
         )}
       </div>
+      </InputFold>
     </section>
   );
 }

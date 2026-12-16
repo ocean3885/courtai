@@ -55,3 +55,13 @@ export function changeAppealValues(stage: Stage, appealValues: AppealValues, par
     ...(main === null ? {} : { value: String(main) }),
     ...(stage.counter && counter !== null ? { counterValue: String(counter) } : {}) };
 }
+
+// Fees and stamps have specific representation and filing constraints. Add them through their own editors.
+export function copyExpenseSettings(source: Cost, id: string): Cost | undefined {
+  if (source.kind !== '기타 비용' && source.kind !== '송달료') return;
+  const { kind, title, payer, side, shared, ids, method, ownerWeights, opponentMethod,
+    claim, claimSplit, appealPart, appealSplit, ruleId, mainRuleId, counterRuleId } = source;
+  return { id, kind, title, payer, side, shared, ids: [...ids], method,
+    ownerWeights: ownerWeights && { ...ownerWeights }, opponentMethod, claim, claimSplit,
+    appealPart, appealSplit, ruleId, mainRuleId, counterRuleId, paid: '', refund: '0', evidence: '' };
+}

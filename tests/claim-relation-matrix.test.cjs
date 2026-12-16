@@ -261,3 +261,29 @@ test('참여 해제된 당사자의 보관 청구 관계가 있으면 정리 배
   cleanup.props.onClick();
   assert.deepEqual(stage.claimRelations.map(r => r.id), ['keep']);
 });
+
+test('공통 청구에 포함된 칸은 청구 없음으로 표시하거나 0원으로 채우지 않는다', () => {
+  const joint = { id: 'joint', plaintiffId: 'a1', defendantIds: ['b1', 'b2'], common: true, amount: '30000000' };
+  const stage = {
+    id: 's', level: '1심', mainValueTarget: '신청인측', value: '30000000',
+    members: Object.fromEntries(fourParties.map(p => [p.id, {}])),
+    claimRelations: [joint], costs: [], rules: [],
+  };
+  const render = () => ClaimRelationInput({
+    stage, parties: fourParties, label: p => p.name, changeScope() {},
+    change: rows => { stage.claimRelations = rows; },
+  });
+  const markup = renderToStaticMarkup(render());
+  assert.equal(markup.match(/공통 청구 1번 포함/g).length, 2);
+  assert.equal(markup.match(/placeholder="청구 없음"/g).length, 2);
+  assert.match(markup, /본소 공통 청구 목록/);
+  nodes(render(), n => n.type === 'button' && n.props.children === '빈 칸 0원 채우기')[0].props.onClick();
+  assert.deepEqual(stage.claimRelations.map(row => row.plaintiffId), ['a1', 'a2', 'a2']);
+  assert.equal(stage.claimRelations[0], joint);
+  stage.claimRelations.push({ id: 'separate', plaintiffId: 'a1', defendantIds: ['b2'], amount: joint.amount });
+  assert.match(renderToStaticMarkup(render()), /별도 청구인지 확인하세요/);
+  stage.claimRelations.at(-1).amount = '5000000';
+  const mixed = renderToStaticMarkup(render());
+  assert.doesNotMatch(mixed, /별도 청구인지 확인하세요/);
+  assert.match(mixed, /35,000,000원/);
+});

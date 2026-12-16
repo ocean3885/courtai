@@ -9,6 +9,7 @@ interface PlanInfoFormProps {
     onGenerate: () => void;
     isGenerating: boolean;
     canGenerate?: boolean;
+    onPrevStep?: () => void;
 }
 
 interface FieldProps {
@@ -29,9 +30,9 @@ function Field({ label, children, note, className = '' }: FieldProps) {
     }
     return (
         <div className={className}>
-            <label htmlFor={id} className="mb-1.5 block text-sm font-medium text-gray-700">{label}</label>
+            <label htmlFor={id} className="mb-0.5 block text-[13px] font-medium text-[#4b6086]">{label}</label>
             {connect(children)}
-            {note && <p className="mt-1.5 text-xs leading-5 text-blue-600">{note}</p>}
+            {note && <p className="mt-0.5 text-xs font-normal leading-4 text-[#137975]">{note}</p>}
         </div>
     );
 }
@@ -44,8 +45,11 @@ function Section({
     children: React.ReactNode;
 }) {
     return (
-        <section className="rounded-lg border border-gray-300 bg-white p-4">
-            <h3 className="mb-4 text-base font-bold text-gray-900">{title}</h3>
+        <section className="rounded-[4px] border border-[#dce2e8] bg-white p-3.5">
+            <h3 className="mb-2.5 flex items-center gap-1.5 border-b border-[#4b6086] pb-1 text-sm font-bold text-[#17365d]">
+                <span aria-hidden="true" className="text-[#137975]">▪</span>
+                {title}
+            </h3>
             {children}
         </section>
     );
@@ -53,21 +57,22 @@ function Section({
 
 function ResultBox({ label, value }: { label: string; value: number }) {
     return (
-        <div className="rounded-lg border border-blue-100 bg-blue-50 p-4">
-            <p className="text-sm font-medium text-blue-900">{label}</p>
-            <p className="mt-2 text-xl font-bold text-blue-700">{formatCurrency(value)}원</p>
+        <div className="rounded-[4px] border border-[#b9d9d7] bg-[#e2f2f1]/60 px-3 py-2">
+            <p className="text-[13px] font-medium text-[#4b6086]">{label}</p>
+            <p className="mt-0.5 text-base font-bold text-[#0d5c59] tabular-nums">{formatCurrency(value)}원</p>
         </div>
     );
 }
 
-const inputClass = 'h-11 w-full rounded-md border border-gray-300 bg-white px-3 text-base text-gray-900 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100';
+const inputClass = 'w-full rounded-[3px] border border-[#bdc6d0] bg-white px-2 text-sm font-normal text-[#17365d] outline-none transition focus:border-[#137975] focus:ring-2 focus:ring-[#e2f2f1]';
 
 export function PlanInfoForm({
     repaymentPlan,
     onChange,
     onGenerate,
     isGenerating,
-    canGenerate = true
+    canGenerate = true,
+    onPrevStep
 }: PlanInfoFormProps) {
     const isWageAndBusiness = repaymentPlan.incomeType === 'wageAndBusiness';
     const isCompanyNameValid = !isWageAndBusiness || (repaymentPlan.companyName && repaymentPlan.companyName.includes(','));
@@ -109,14 +114,10 @@ export function PlanInfoForm({
     };
 
     return (
-        <div className="space-y-5">
-            <div className="rounded-lg border border-gray-300 bg-white p-4">
-                <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
-                    <div>
-                        <h2 className="text-lg font-bold text-gray-900">변제계획</h2>
-                        <p className="mt-1 text-sm text-gray-500">기간, 소득, 공제 항목을 입력하면 하단 결과가 자동 계산됩니다.</p>
-                    </div>
-                    <Field label="작성일 *" className="w-full md:w-48">
+        <div className="space-y-2.5">
+            <Section title="기본 설정">
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-6">
+                    <Field label="작성일 *" className="lg:col-span-2">
                         <input
                             type="date"
                             value={repaymentPlan.createDate}
@@ -124,12 +125,7 @@ export function PlanInfoForm({
                             className={inputClass}
                         />
                     </Field>
-                </div>
-            </div>
-
-            <Section title="기본 설정">
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-                    <Field label="변제시작일 *">
+                    <Field label="변제시작일 *" className="lg:col-span-2">
                         <input
                             type="date"
                             max="9999-12-31"
@@ -138,7 +134,7 @@ export function PlanInfoForm({
                             className={inputClass}
                         />
                     </Field>
-                    <Field label="변제종료일 *">
+                    <Field label="변제종료일 *" className="lg:col-span-2">
                         <input
                             type="date"
                             max="9999-12-31"
@@ -147,7 +143,7 @@ export function PlanInfoForm({
                             className={inputClass}
                         />
                     </Field>
-                    <Field label="변제기간(개월) ⑧">
+                    <Field label="변제기간(개월) ⑧" className="lg:col-span-1">
                         <input
                             type="number" min={1} max={120}
                             value={repaymentPlan.repaymentPeriod.months}
@@ -155,7 +151,7 @@ export function PlanInfoForm({
                             className={inputClass}
                         />
                     </Field>
-                    <Field label="수입형태">
+                    <Field label="수입형태" className="lg:col-span-2">
                         <select
                             value={repaymentPlan.incomeType}
                             onChange={(e) => onChange({ ...repaymentPlan, incomeType: e.target.value as 'wage' | 'business' | 'wageAndBusiness' })}
@@ -168,7 +164,7 @@ export function PlanInfoForm({
                     </Field>
                     <Field
                         label="근무(운영)업체명"
-                        className="md:col-span-2"
+                        className="sm:col-span-2 lg:col-span-3"
                     >
                         <input
                             type="text"
@@ -177,24 +173,24 @@ export function PlanInfoForm({
                             onClick={() => isWageAndBusiness && setIsWageModalOpen(true)}
                             readOnly={isWageAndBusiness}
                             placeholder={isWageAndBusiness ? '클릭하여 업체명 입력' : '업체명을 입력하세요'}
-                            className={`${inputClass} ${isWageAndBusiness ? 'cursor-pointer bg-gray-50' : ''} ${!isCompanyNameValid ? 'border-red-500 bg-red-50 focus:border-red-500 focus:ring-red-100' : ''}`}
+                            className={`${inputClass} ${isWageAndBusiness ? 'cursor-pointer bg-[#f4f6f8]' : ''} ${!isCompanyNameValid ? 'border-red-500 bg-red-50 focus:border-red-500 focus:ring-red-100' : ''}`}
                         />
                         {!isCompanyNameValid && (
-                            <p className="mt-1.5 text-xs text-red-500">상세 입력이 필요합니다. 입력창을 클릭하세요.</p>
+                            <p className="mt-0.5 text-xs text-red-600">상세 입력이 필요합니다. 입력창을 클릭하세요.</p>
                         )}
                     </Field>
                 </div>
             </Section>
 
             <Section title="재산 및 특수 항목">
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
                     <Field label="청산가치">
                         <input
                             type="text"
                             value={formatCurrency(repaymentPlan.liquidationValue || 0)}
                             onChange={(e) => onChange({ ...repaymentPlan, liquidationValue: parseCurrency(e.target.value) })}
                             placeholder="청산가치를 입력하세요"
-                            className={inputClass}
+                            className={`${inputClass} text-right tabular-nums`}
                         />
                     </Field>
                     <Field label="피부양자수">
@@ -205,47 +201,43 @@ export function PlanInfoForm({
                             className={inputClass}
                         />
                     </Field>
-                    <Field label="기준중위소득" className="md:col-span-2 xl:col-span-1">
+                    <Field label="기준중위소득">
                         <input
                             type="text"
                             value={formatCurrency(repaymentPlan.standardMedianIncome)}
                             onChange={(e) => onChange({ ...repaymentPlan, standardMedianIncome: parseCurrency(e.target.value) })}
-                            className={inputClass}
+                            className={`${inputClass} text-right tabular-nums`}
                         />
                     </Field>
-                    <div className="rounded-lg border border-gray-200 bg-gray-50 p-4 md:col-span-2 xl:col-span-4">
-                        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                            <Field label="압류적립금">
-                                <select
-                                    value={repaymentPlan.seizedReservesStatus || 'no'}
-                                    onChange={(e) => onChange({
-                                        ...repaymentPlan,
-                                        seizedReservesStatus: e.target.value as 'yes' | 'no',
-                                        seizedReservesAmount: e.target.value === 'no' ? 0 : repaymentPlan.seizedReservesAmount
-                                    })}
-                                    className={inputClass}
-                                >
-                                    <option value="no">없음</option>
-                                    <option value="yes">있음</option>
-                                </select>
-                            </Field>
-                            <Field label="압류적립액">
-                                <input
-                                    type="text"
-                                    value={formatCurrency(repaymentPlan.seizedReservesAmount || 0)}
-                                    onChange={(e) => onChange({ ...repaymentPlan, seizedReservesAmount: parseCurrency(e.target.value) })}
-                                    placeholder="압류적립액을 입력하세요"
-                                    disabled={(repaymentPlan.seizedReservesStatus || 'no') !== 'yes'}
-                                    className={`${inputClass} ${(repaymentPlan.seizedReservesStatus || 'no') !== 'yes' ? 'cursor-not-allowed bg-gray-100 text-gray-500' : ''}`}
-                                />
-                            </Field>
-                        </div>
-                    </div>
+                    <Field label="압류적립금">
+                        <select
+                            value={repaymentPlan.seizedReservesStatus || 'no'}
+                            onChange={(e) => onChange({
+                                ...repaymentPlan,
+                                seizedReservesStatus: e.target.value as 'yes' | 'no',
+                                seizedReservesAmount: e.target.value === 'no' ? 0 : repaymentPlan.seizedReservesAmount
+                            })}
+                            className={inputClass}
+                        >
+                            <option value="no">없음</option>
+                            <option value="yes">있음</option>
+                        </select>
+                    </Field>
+                    <Field label="압류적립액">
+                        <input
+                            type="text"
+                            value={formatCurrency(repaymentPlan.seizedReservesAmount || 0)}
+                            onChange={(e) => onChange({ ...repaymentPlan, seizedReservesAmount: parseCurrency(e.target.value) })}
+                            placeholder="압류적립액을 입력하세요"
+                            disabled={(repaymentPlan.seizedReservesStatus || 'no') !== 'yes'}
+                            className={`${inputClass} text-right tabular-nums ${(repaymentPlan.seizedReservesStatus || 'no') !== 'yes' ? 'cursor-not-allowed bg-[#e9edf2] text-[#7a8ba6]' : ''}`}
+                        />
+                    </Field>
                 </div>
             </Section>
 
             <Section title="소득 및 공제 입력">
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
                     <Field
                         label="월평균수입 ①"
                         note={isWageAndBusiness ? '클릭하여 상세 소득을 입력/수정하세요.' : undefined}
@@ -265,7 +257,7 @@ export function PlanInfoForm({
                             onClick={() => isWageAndBusiness && setIsWageModalOpen(true)}
                             readOnly={isWageAndBusiness}
                             placeholder={isWageAndBusiness ? '클릭하여 소득 입력' : '0'}
-                            className={`${inputClass} ${isWageAndBusiness ? 'cursor-pointer bg-gray-50' : ''}`}
+                            className={`${inputClass} text-right tabular-nums ${isWageAndBusiness ? 'cursor-pointer bg-[#f4f6f8]' : ''}`}
                         />
                     </Field>
                     <Field label="월평균생계비 ②">
@@ -273,7 +265,7 @@ export function PlanInfoForm({
                             type="text"
                             value={formatCurrency(repaymentPlan.monthlyAverageLivingCost)}
                             onChange={(e) => onChange({ ...repaymentPlan, monthlyAverageLivingCost: parseCurrency(e.target.value) })}
-                            className={inputClass}
+                            className={`${inputClass} text-right tabular-nums`}
                         />
                     </Field>
                     <Field label="회생위원보수(인가전)">
@@ -281,7 +273,7 @@ export function PlanInfoForm({
                             type="text"
                             value={formatCurrency(repaymentPlan.trusteeFee.preConfirmation)}
                             onChange={(e) => onChange({ ...repaymentPlan, trusteeFee: { ...repaymentPlan.trusteeFee, preConfirmation: parseCurrency(e.target.value) } })}
-                            className={inputClass}
+                            className={`${inputClass} text-right tabular-nums`}
                         />
                     </Field>
                     <Field label="회생위원보수(인가후) ④">
@@ -291,45 +283,58 @@ export function PlanInfoForm({
                                 step="0.1"
                                 value={repaymentPlan.trusteeFee.postConfirmationRate}
                                 onChange={(e) => onChange({ ...repaymentPlan, trusteeFee: { ...repaymentPlan.trusteeFee, postConfirmationRate: parseFloat(e.target.value) || 0 } })}
-                                className={`${inputClass} pr-8`}
+                                className={`${inputClass} pr-7`}
                             />
-                            <span className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-gray-500">%</span>
+                            <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[13px] font-normal text-[#4b6086]">%</span>
                         </div>
                     </Field>
-                    <Field label="기타재단채권 ⑥" className="md:col-span-2 xl:col-span-1">
+                    <Field label="기타재단채권 ⑥">
                         <input
                             type="text"
                             value={formatCurrency(repaymentPlan.otherEstateClaims)}
                             onChange={(e) => onChange({ ...repaymentPlan, otherEstateClaims: parseCurrency(e.target.value) })}
-                            className={inputClass}
+                            className={`${inputClass} text-right tabular-nums`}
                         />
                     </Field>
                 </div>
             </Section>
 
-            <section className="rounded-lg border border-blue-200 bg-white p-4">
-                <h3 className="mb-4 text-base font-bold text-gray-900">계산 결과</h3>
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+            <Section title="계산 결과">
+                <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
                     <ResultBox label="월평균가용소득 ③ (①-②)" value={repaymentPlan.monthlyAverageAvailableIncome} />
                     <ResultBox label="월회생위원보수 ⑤ (③×④)" value={repaymentPlan.monthlyTrusteeFee} />
                     <ResultBox label="월실제가용소득 ⑦ (③-⑤-⑥)" value={repaymentPlan.monthlyActualAvailableIncome} />
                     <ResultBox label="총실제가용소득 ⑨ (⑦×⑧)" value={repaymentPlan.totalActualAvailableIncome} />
                 </div>
-            </section>
+            </Section>
 
-            <div className="sticky bottom-0 z-20 flex flex-col gap-3 rounded-xl border border-slate-200 bg-white/95 p-4 shadow-sm backdrop-blur md:flex-row md:items-center md:justify-between">
-                <p className="text-sm text-gray-600">{canGenerate ? '* 작성일, 변제 시작·종료일과 채권자명을 입력해주세요.' : '로그인 상태 확인 후 문서를 생성할 수 있습니다.'}</p>
+            <nav className="sticky bottom-2 z-20 flex flex-wrap items-center justify-between gap-2.5 rounded-[4px] border border-[#dce2e8] bg-white/95 px-3.5 py-2.5 shadow-md backdrop-blur" aria-label="입력 단계 이동">
+                <div className="flex flex-wrap items-center gap-2.5">
+                    {onPrevStep && (
+                        <button
+                            type="button"
+                            onClick={onPrevStep}
+                            className="rounded-[3px] border border-[#bdc6d0] bg-white px-3 text-[13px] font-medium text-[#17365d] transition-colors hover:border-[#137975] hover:bg-[#f4f6f8]"
+                        >
+                            이전 단계
+                        </button>
+                    )}
+                    <p className="text-[13px] font-normal text-[#4b6086]">
+                        {canGenerate ? '* 작성일, 변제 시작·종료일과 채권자명을 입력해주세요.' : '로그인 상태 확인 후 문서를 생성할 수 있습니다.'}
+                    </p>
+                </div>
                 <button
+                    type="button"
                     onClick={handleGenerate}
                     disabled={isGenerating || !isCompanyNameValid || !canGenerate}
-                    className={`inline-flex h-11 w-full items-center justify-center gap-2 rounded-md px-5 text-sm font-bold transition md:w-auto ${(isGenerating || !isCompanyNameValid || !canGenerate)
-                        ? 'cursor-not-allowed bg-gray-200 text-gray-400'
-                        : 'bg-blue-700 text-white hover:bg-blue-800'
+                    className={`inline-flex w-full items-center justify-center gap-1.5 rounded-[3px] border px-4 text-[13px] font-semibold transition md:w-auto ${(isGenerating || !isCompanyNameValid || !canGenerate)
+                        ? 'cursor-not-allowed border-[#dce2e8] bg-[#f3f5f7] text-[#94a3b8]'
+                        : 'border-[#137975] bg-[#137975] text-white hover:border-[#0d605e] hover:bg-[#0d605e]'
                         }`}
                 >
                     {isGenerating ? (
                         <>
-                            <svg className="h-5 w-5 animate-spin" fill="none" viewBox="0 0 24 24">
+                            <svg className="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24">
                                 <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
                                 <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                             </svg>
@@ -337,14 +342,14 @@ export function PlanInfoForm({
                         </>
                     ) : (
                         <>
-                            <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                             </svg>
                             문서 생성
                         </>
                     )}
                 </button>
-            </div>
+            </nav>
 
             <WageBusinessModal
                 isOpen={isWageModalOpen}

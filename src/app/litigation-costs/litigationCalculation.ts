@@ -3,9 +3,10 @@ import { reviewCosts, stageEffectiveValue, stageClaimValueWithExpansion, counter
 import { reviewAutomaticApplicationCosts } from './applicationCosts';
 import { settleCosts } from './settlements';
 import { ordinaryFeeFormula } from './ordinaryFee';
-import { calculationSupportIssues } from './calculationSupport';
+import { calculationSupportIssues, hasPartialCounter } from './calculationSupport';
 import { isReviewBurdenMode, reviewBurdenBasis, reviewBurdenDescription } from './appealValues';
 import { isNewAppealCounter } from './appealCounter';
+import { orderIssues, orderScopeIssues } from './burdenOrders';
 import { preserveUncoveredOrders } from './orderInheritance';
 
 const sum = (expenses: ReviewedExpense[]) => expenses.reduce((total, e) => total + e.recognized, BigInt(0));
@@ -15,6 +16,12 @@ const sum = (expenses: ReviewedExpense[]) => expenses.reduce((total, e) => total
 export function calculateLitigationCosts(parties: Party[], inputStages: Stage[], costs: Cost[]) {
   const stages = preserveUncoveredOrders(inputStages);
   const main = reviewCosts(stages, parties);
+  if (hasPartialCounter(stages) && !main.errors.length) {
+    stages.forEach((stage, index) => stage.rules.forEach((rule, i) => {
+      for (const issue of [...orderIssues(stage, rule, parties), ...orderScopeIssues(rule, stages)])
+        main.errors.push(`${stageLevel(stage, index)} 주문 ${i + 1} · ${issue}`);
+    }));
+  }
   const application = reviewAutomaticApplicationCosts(costs, parties, stages);
   const sideTotals = (expenses: ReviewedExpense[]) => ({
     applicant: sum(expenses.filter(e => e.owners.some(id => parties.some(p => p.id === id && isApplicantSideParty(p))))),
@@ -33,12 +40,14 @@ export function calculateLitigationCosts(parties: Party[], inputStages: Stage[],
   const mainTotals = sideTotals(main.expenses);
   const applicationTotal = sum(application.expenses);
   return {
-    supported: calculationSupportIssues(stages).length === 0,
+    supported: calculationSupportIssues(stages, parties).length === 0,
     main, application, stageResults, mainTotals, applicationTotal,
     totals: { applicant: mainTotals.applicant + applicationTotal, respondent: mainTotals.respondent },
     errors: [...new Set([...main.errors, ...application.errors])],
-    settlements: settleCosts(parties, main, application, stages),
-    roundingDescription: '본소·반소 배분이 필요한 경우 이를 먼저 적용한 뒤, 공동비용 귀속 → 부담률 적용 → 상대방별 배분 순서로 계산합니다. 중간 절사 없이 본안비용을 합산·상계하고 소송비용확정신청비용을 더한 뒤, 당사자 관계별 최종 지급액에서만 소수점 이하(1원 미만)를 버립니다.',
+    settlements: hasPartialCounter(stages) && (main.errors.length || application.errors.length) ? [] : settleCosts(parties, main, application, stages),
+    roundingDescription: hasPartialCounter(stages)
+      ? '일부반소 사례 기준으로 당사자별 본안비용에 신청비용 부담액을 더하고, 각 방향의 합계에서 10원 미만을 버린 뒤 상계합니다.'
+      : '본소·반소 배분이 필요한 경우 이를 먼저 적용한 뒤, 공동비용 귀속 → 부담률 적용 → 상대방별 배분 순서로 계산합니다. 중간 절사 없이 본안비용을 합산·상계하고 소송비용확정신청비용을 더한 뒤, 당사자 관계별 최종 지급액에서만 소수점 이하(1원 미만)를 버립니다.',
   };
 }
 export type LitigationCalculation = ReturnType<typeof calculateLitigationCosts>;

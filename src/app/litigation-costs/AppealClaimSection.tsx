@@ -1,12 +1,13 @@
 'use client';
 
+import { counterPartyIds } from './appealCounter';
 import { useState, type ReactNode } from 'react';
 import { appealAppellantSide, appealClaimValue, reviewScopeValues, reviewTerms } from './appealValues';
 import { isApplicantSideParty, type AppealAppellantSide, type AppealClaimValues, type Party, type Stage } from './caseInput';
 import { claimExpansionIncreaseTotal } from './claimExpansions';
 import { button, Field } from './formControls';
 
-export const appealClaimFieldGrid = 'grid grid-cols-1 items-start gap-4 md:grid-cols-[repeat(2,minmax(0,24rem))]';
+export const appealClaimFieldGrid = 'grid grid-cols-1 items-start gap-3 md:grid-cols-2';
 
 type Props = {
   stage: Stage;
@@ -26,7 +27,9 @@ export function AppealClaimSection({ stage, claimName, parties, label, change, c
   const sideLabels = claimName === '반소'
     ? { 원고: '반소원고', 피고: '반소피고', 양측: '쌍방', 없음: `${action} 없음` }
     : { 원고: '원고', 피고: '피고', 양측: '쌍방', 없음: `${action} 없음` };
-  const people = parties.filter(p => stage.members[p.id]);
+  const counterIds = claimName === '반소' ? counterPartyIds(stage, parties) : undefined;
+  const people = parties.filter(p => stage.members[p.id] && (!counterIds || counterIds.includes(p.id) ||
+    claim.plaintiff.partyIds.includes(p.id) || claim.defendant.partyIds.includes(p.id)));
   const plaintiffIsApplicant = claimName === '본소'
     ? stage.mainValueTarget === '신청인측' : stage.mainValueTarget === '피신청인측';
   const groups = (['원고', '피고'] as const).map(role => ({
@@ -75,7 +78,7 @@ export function AppealClaimSection({ stage, claimName, parties, label, change, c
       <legend className="text-sm font-semibold text-slate-800">{claimName} {action}한 측</legend>
       <div className="mt-2 flex flex-wrap gap-2">
         {(['원고', '피고', '양측', '없음'] as const).map(side => <label key={side}
-          className={`inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm has-disabled:cursor-not-allowed has-disabled:opacity-50 ${selection === side ? 'border-blue-600 bg-blue-50 font-semibold text-blue-950' : 'border-slate-300 text-slate-700'}`}>
+          className={`inline-flex min-h-8 cursor-pointer items-center gap-2 rounded-lg border px-3 py-1 text-sm has-disabled:cursor-not-allowed has-disabled:opacity-50 ${selection === side ? 'border-blue-600 bg-blue-50 font-semibold text-blue-950' : 'border-slate-300 text-slate-700'}`}>
           <input type="radio" name={`${stage.id}-${claimName}-appellant-side`} checked={selection === side}
             disabled={!stage.mainValueTarget} onChange={() => select(side)} className="accent-blue-700" />
           {sideLabels[side]}
@@ -99,9 +102,9 @@ export function AppealClaimSection({ stage, claimName, parties, label, change, c
           {isActive ? <>
             <fieldset>
               <legend className="text-sm text-slate-700">{claimName} {group.role} {appellant}</legend>
-              {group.people.length === 1 && part.partyIds.includes(group.people[0].id) ? <p className="mt-2 text-sm text-slate-800">{label(group.people[0])} · 자동 선택</p>
+              {group.people.length === 1 && (!counterIds || counterIds.includes(group.people[0].id)) && part.partyIds.includes(group.people[0].id) ? <p className="mt-2 text-sm text-slate-800">{label(group.people[0])} · 자동 선택</p>
                 : <div className="mt-2 flex flex-wrap gap-2">{group.people.map(p => <label key={p.id}
-                    className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-800">
+                    className="inline-flex min-h-8 cursor-pointer items-center gap-2 rounded-md border border-slate-300 px-3 py-1 text-sm text-slate-800">
                     <input type="checkbox" className="accent-blue-700" checked={part.partyIds.includes(p.id)} onChange={e => {
                       const partyIds = e.target.checked ? [...part.partyIds, p.id] : part.partyIds.filter(id => id !== p.id);
                       change({ ...claim, [group.key]: { ...part, partyIds } });
@@ -119,15 +122,17 @@ export function AppealClaimSection({ stage, claimName, parties, label, change, c
       })}
     </div>
     {children}
-    <div className={`${appealClaimFieldGrid} rounded-lg border border-blue-200 bg-blue-50/50 p-3`}>
-      <div aria-live="polite">
-        <Field claimValue label={`${claimName} ${level} 소가 (원)`} value={total?.toLocaleString('ko-KR') ?? ''} />
-        {hasExpansions && <p className="mt-1 text-xs tabular-nums text-slate-600">
-          불복 소가 {appealValue === null ? '확인 필요' : `${appealValue.toLocaleString('ko-KR')}원`}
-          {' + '}청구확장 소가 {expansionValue === null ? '확인 필요' : `${expansionValue.toLocaleString('ko-KR')}원`}
-        </p>}
-        {summaryStatus && <p className="mt-1 text-xs text-slate-600" role="status">{summaryStatus}</p>}
-      </div>
+    <div className="grid grid-cols-1 gap-2 rounded-lg border border-blue-200 bg-blue-50/50 p-3 md:grid-cols-2 md:items-center" aria-live="polite">
+      <Field claimValue label={`${claimName} ${level} 소가 (원)`} value={total?.toLocaleString('ko-KR') ?? ''} />
+      {(hasExpansions || summaryStatus) && (
+        <div className="space-y-0.5 text-xs text-slate-600">
+          {hasExpansions && <p className="tabular-nums">
+            불복 소가 {appealValue === null ? '확인 필요' : `${appealValue.toLocaleString('ko-KR')}원`}
+            {' + '}청구확장 소가 {expansionValue === null ? '확인 필요' : `${expansionValue.toLocaleString('ko-KR')}원`}
+          </p>}
+          {summaryStatus && <p role="status">{summaryStatus}</p>}
+        </div>
+      )}
     </div>
   </fieldset>;
 }

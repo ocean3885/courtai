@@ -102,3 +102,53 @@ test('손상된 자료는 DB 쓰기 전에 거부하고 기존 손상 자료의 
   assert.equal(response.status, 200);
   assert.equal((await response.json()).data.schemaVersion, 1);
 });
+
+test('일부반소 청구 관계 재사용 후 저장·수정·불러오기와 탭 복구에서 8개 상환액을 유지한다', async () => {
+  let stored;
+  const load = require('./load-ts.cjs')({
+    '@/lib/auth': { getUserIdFromRequest: async () => 7 },
+    '@/lib/db': { query: async (sql, params) => {
+      if (sql.includes('RETURNING id')) {
+        stored = JSON.parse(params[5]);
+        return { rows: [{ id: 14 }] };
+      }
+      if (sql.includes('UPDATE litigation_cost_cases')) {
+        stored = JSON.parse(params[4]);
+        return { rowCount: 1 };
+      }
+      assert.match(sql, /SELECT/);
+      return { rows: [{ id: 14, data: stored }] };
+    } },
+  });
+  const { priorAllocation } = load('src/app/litigation-costs/allocationReuse.ts');
+  const { calculateLitigationCosts } = load('src/app/litigation-costs/litigationCalculation.ts');
+  const { readBackup } = load('src/app/litigation-costs/workspaceTools.ts');
+  const list = load('src/app/api/litigation-costs/route.ts');
+  const item = load('src/app/api/litigation-costs/[id]/route.ts');
+  const context = { params: Promise.resolve({ id: '14' }) };
+  const path = '/api/litigation-costs';
+  const record = require('./fixtures/partial-counter.cjs')();
+  const [first, appeal] = record.stages;
+  assert.equal((await list.POST(request(path, 'POST', record))).status, 200);
+  const plan = priorAllocation(first, appeal, record.parties, '본소', false);
+  appeal.claimRelations = plan.available.map((row, i) => ({ ...row, id: 'copy-' + i }));
+  appeal.useClaimRelations = true;
+  record.parties[0].name = '수정한 신청인';
+  assert.equal((await item.PATCH(request(path + '/14', 'PATCH', record), context)).status, 200);
+  const response = await item.GET(request(path + '/14'), context);
+  assert.equal(response.status, 200);
+  const { data: loaded } = await response.json();
+  const backup = readBackup(JSON.stringify({ savedAt: Date.now(), data: loaded }));
+  for (const { parties, stages, applicationCosts } of [loaded, backup.data]) {
+    assert.equal(parties[0].name, '수정한 신청인');
+    assert.deepEqual(stages[1].claimRelations, appeal.claimRelations);
+    assert.deepEqual(stages[1].partialCounter, appeal.partialCounter);
+    const result = calculateLitigationCosts(parties, stages, applicationCosts);
+    assert.deepEqual(result.errors, []);
+    assert.equal(result.settlements.length, 8);
+    assert.deepEqual(Object.fromEntries(result.settlements.map(r => [r.payer.id + r.receiver.id, r.payable.n])), {
+      Aa: 2677030n, Ab: 4764820n, Ac: 307700n, Ad: 307700n,
+      Ba: 2242480n, Bb: 4330270n, Bc: 307700n, Bd: 307700n,
+    });
+  }
+});

@@ -1,6 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { PartyGrid } from './PartyGrid';
+import { partyLimit, partyNumber, pasteParties } from './partyBatch';
+import type { ClipboardEvent } from 'react';
+import { StageOverview } from './StageOverview';
+import { suggestAmounts, individualPatch } from './allocationReuse';
+import { PriorAllocation } from './PriorAllocation';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { moveField, readBackup, workspaceSummary, type InputIssue } from './workspaceTools';
+import type { LitigationCostCaseData } from '@/lib/litigation-cost-validation';
 import { ordinaryFeeLimit } from './ordinaryFee';
 import { formatAmountInput, changeAmountInput } from './amountInput';
 import { Field, Pick, input, button, small } from './formControls';
@@ -23,7 +31,6 @@ import {
   type Rule,
   type Group,
   type PartySide,
-  type AppealClaimValues,
   type AppealValues,
   type ClaimExpansion,
   type Party,
@@ -33,7 +40,8 @@ import {
   type Cost,
 } from './caseInput';
 import { CostReview } from './CostReview';
-import { ClaimAllocationSection, openStageAllocation } from './ClaimAllocationSection';
+import { ClaimAllocationSection, allocationId, openStageAllocation } from './ClaimAllocationSection';
+import { orderInputId } from './burdenOrders';
 import { BurdenOrderSection } from './BurdenOrderSection';
 import { ApplicationBurdenSection } from './ApplicationBurdenSection';
 import { commonApplicationBasis } from './applicationCosts';
@@ -41,15 +49,20 @@ import { orderReferenceLinks } from './orderReferences';
 import {
   combineCounterStageValue,
   counterEffectiveValue,
+  expenseNet,
   stageClaimValueWithExpansion,
   stageEffectiveValue,
   stageMemberValue,
 } from './costReview';
 import { appealRole, appealValueIssues, inferAppellantSelection, reviewScopeKeys, reviewScopeValues, reviewTerms } from './appealValues';
 import { isTotalStamp } from './stampCosts';
+import { stageClaimStructure } from './relationValues';
 import { appealCounterFilingCandidates, appealCounterFilingIds, availableFeeParties, hasCounterAppeal, isNewAppealCounter } from './appealCounter';
+import { ExamplePicker } from './ExamplePicker';
+import { blankAppealClaim, blankStage as stage, createExampleCase, findExamplePlaceholderWarnings } from './caseSetup';
+import type { CaseExample } from './examples';
 import { useCaseDraft } from './useCaseDraft';
-import { patchCaseStage, changeAppealValues, createStageCost } from './caseCommands';
+import { patchCaseStage, changeAppealValues, createStageCost, copyExpenseSettings } from './caseCommands';
 import { listSavedCases, loadLitigationCase, saveLitigationCase, deleteLitigationCase, type SavedLitigationCase } from './caseRepository';
 
 const roleOptionsByLevel: Record<Level, readonly string[]> = {
@@ -75,35 +88,6 @@ const initialParties: Party[] = [
 const member = (number = ''): Member => ({
   role: '', number, numberIsDefault: number ? true : undefined, value: '', counterRole: '',
 });
-const blankAppealClaim = (): AppealClaimValues => ({
-  appellantSide: '미선택',
-  plaintiff: { partyIds: [], amount: '' }, defendant: { partyIds: [], amount: '' },
-});
-const partyNumber = (party: Party, list: Party[]): string => {
-  const sameSideParties = list.filter((candidate) =>
-    candidate.group === party.group &&
-    (party.group !== '신청외' || isApplicantSideParty(candidate) === isApplicantSideParty(party))
-  );
-  return String(sameSideParties.findIndex((candidate) => candidate.id === party.id) + 1);
-};
-const stage = (id: string, level: Level = '1심'): Stage => ({
-  id,
-  level,
-  valueMode: '합산',
-  applicantValueMode: '합산',
-  opponentValueMode: '합산',
-  number: '',
-  value: '',
-  useIndividualValues: false,
-  allocationByClaim: true,
-  members: {},
-  counter: '',
-  counterValue: '',
-  costs: [],
-  rules: [],
-  orderInput: 'pending',
-});
-
 function defaultFirstOrder(stageId: string): Rule {
   return {
     id: stageId + '-default-order',
@@ -133,11 +117,178 @@ const sortStagesByLevel = (list: Stage[]): Stage[] =>
   );
 const uid = () => crypto.randomUUID();
 const stageCheckbox =
-  'inline-flex h-11 cursor-pointer items-center gap-2 rounded-lg border px-3.5 text-sm font-semibold';
-const grid = 'grid gap-3 sm:grid-cols-2 lg:grid-cols-3';
+  'lc-stage-check inline-flex h-11 cursor-pointer items-center gap-2 rounded-lg border px-3.5 text-sm font-semibold';
 
 const natural = (v: string) => (/^\d{1,16}$/.test(v) ? BigInt(v) : null);
 const won = (v: bigint) => v.toLocaleString('ko-KR') + '원';
+
+function PartyDirectory({ parties, stages, label, add, remove, rename, number, visit, applyBatch }: {
+  parties: Party[]; stages: Stage[]; label: (p: Party) => string;
+  add: (group: Group, side: PartySide) => string; remove: (p: Party) => void;
+  rename: (id: string, value: string) => void; number: (id: string, value: string) => void;
+  applyBatch: (parties: Party[], stages: Stage[]) => void;
+  visit: (stage: Stage, level: Level) => void;
+}) {
+  const [selected, select] = useState('');
+  const [query, search] = useState('');
+  const [bulk, setBulk] = useState(false);
+  const [feedback, setFeedback] = useState('');
+  const root = useRef<HTMLDivElement>(null);
+  const focusId = useRef('');
+  useEffect(() => {
+    if (!feedback) return;
+    const timer = setTimeout(() => setFeedback(''), 3500);
+    return () => clearTimeout(timer);
+  }, [feedback]);
+  useEffect(() => {
+    if (!focusId.current || !root.current) return;
+    const field = bulk
+      ? Array.from(root.current.querySelectorAll<HTMLInputElement>('input[data-party]')).find(el => el.dataset.party === focusId.current)
+      : root.current.querySelector<HTMLInputElement>('.lc-person input');
+    focusId.current = '';
+    field?.focus();
+    field?.select();
+  }, [bulk, selected, parties]);
+
+  function paste(e: ClipboardEvent, p: Party) {
+    const text = e.clipboardData.getData('text/plain');
+    if (!/[\r\n\t]/.test(text)) return;
+    e.preventDefault();
+    if (e.target instanceof HTMLInputElement && e.target.inputMode === 'numeric') {
+      setFeedback('여러 행은 이름 칸에 붙여넣으세요.');
+      return;
+    }
+    const result = pasteParties(parties, stages, p, text, uid);
+    if ('error' in result) {
+      setFeedback(result.error || '입력 내용을 확인하세요.');
+      return;
+    }
+    applyBatch(result.parties, result.stages);
+    setBulk(true);
+    search('');
+    select(result.last);
+    focusId.current = result.last;
+    setFeedback(result.count + '명 입력 완료');
+  }
+  const matches = parties.filter(p => label(p).includes(query.trim()));
+  const party = matches.find(p => p.id === selected) || matches[0];
+  const first = stages.find((s, i) => stageLevel(s, i) === '1심');
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const panel = list.current;
+    const row = panel?.querySelector<HTMLButtonElement>('button[aria-pressed=true]');
+    if (!row || !panel) return;
+    const top = row.offsetTop - (panel.firstElementChild?.clientHeight || 0);
+    if (top < panel.scrollTop) panel.scrollTop = top;
+    else if (row.offsetTop + row.offsetHeight > panel.scrollTop + panel.clientHeight)
+      panel.scrollTop = row.offsetTop + row.offsetHeight - panel.clientHeight;
+  }, [party?.id, query, bulk]);
+  const identity = (p: Party) => label({ ...p, name: '' });
+  const create = (group: Group, side: PartySide) => {
+    search('');
+    setFeedback('');
+    focusId.current = add(group, side);
+    select(focusId.current);
+  };
+  const actions = <>
+    <button type="button" aria-pressed={bulk} onClick={() => {
+      setBulk(!bulk);
+      setFeedback('');
+      search('');
+    }}>{bulk ? '개별 입력' : '일괄 입력'}</button>
+    <button type="button" disabled={parties.length >= partyLimit} onClick={() => create('신청인', '신청인측')}>+ 신청인 추가</button>
+    <button type="button" disabled={parties.length >= partyLimit} onClick={() => create('피신청인', '피신청인측')}>+ 피신청인 추가</button>
+    <button type="button" disabled={parties.length >= partyLimit} onClick={() => create('신청외', '신청인측')}>+ 신청인 측 신청외</button>
+    <button type="button" disabled={parties.length >= partyLimit} onClick={() => create('신청외', '피신청인측')}>+ 피신청인 측 신청외</button>
+  </>;
+  return <div ref={root}>
+    {bulk ? <>
+      <div className="lc-heading">
+        <strong>당사자 일괄 입력 · {parties.length}명</strong>
+        <div className="flex flex-wrap gap-1">{actions}</div>
+      </div>
+      <PartyGrid parties={parties} first={first} label={label} rename={rename} number={number} paste={paste}
+        remove={remove} edit={p => { select(p.id); setBulk(false); setFeedback(''); focusId.current = p.id; }} />
+    </> : <div className="lc-directory">
+    <div>
+      <div className="lc-heading">
+        <strong>당사자 목록 · {parties.length}명</strong>
+        <input type="search" aria-label="당사자 검색" placeholder="구분 또는 이름 검색"
+          value={query} onChange={e => search(e.target.value)} />
+      </div>
+      <div ref={list} className="lc-list">
+        <div className="lc-columns"><span>구분 · 순번</span><span>당사자명</span><span>1심 지위</span></div>
+        {matches.map(p => <button type="button" key={p.id} aria-label={label(p) + ' 선택'} aria-pressed={party?.id === p.id}
+          onClick={() => select(p.id)}>
+          <span>{identity(p)}</span><span>{p.name || '이름 미입력'}</span><span>{first?.members[p.id]?.role || '—'}</span>
+        </button>)}
+        {!matches.length && <p className="p-2">검색 결과가 없습니다.</p>}
+      </div>
+    </div>
+    <div>
+      <div className="lc-heading">
+        <strong>당사자 정보 입력</strong>
+        <div className="flex flex-wrap gap-1">
+          {actions}
+        </div>
+      </div>
+      {party ? <>
+        <div className="lc-person" key={party.id} onPaste={e => paste(e, party)}>
+          <Field label={identity(party) + ' 이름'} value={party.name}
+            change={name => { select(party.id); search(''); rename(party.id, name); }} />
+          {first?.members[party.id] && <label className="lc-field"><span>1심 번호</span>
+            <input aria-label={label(party) + ' 1심 번호'} inputMode="numeric"
+              value={first.members[party.id].number}
+              onChange={e => number(party.id, e.target.value.replace(/[^0-9]/g, ''))} />
+          </label>}
+          {(party.group === '신청외' || parties.filter(p => p.group === party.group).length > 1) &&
+            <button type="button" className="text-red-700" aria-label={label(party) + ' 삭제'} onClick={() => remove(party)}>삭제</button>}
+        </div>
+        <div className="lc-roles"><span>참여 심급</span>
+          {stages.map((stage, i) => {
+            const level = stageLevel(stage, i);
+            const member = stage.members[party.id];
+            return <button type="button" key={stage.id} onClick={() => visit(stage, level)}>
+              {level} · {member ? member.role || '지위 미입력' : '미참여'} ↗
+            </button>;
+          })}
+          {!stages.length && <span>아래에서 본안 심급을 선택하세요.</span>}
+        </div>
+      </> : <p className="p-2">목록에서 당사자를 선택하거나 새로 추가하세요.</p>}
+    </div>
+    </div>}
+    {feedback && <p className="lc-batch-message" role="status">{feedback}</p>}
+  </div>;
+}
+
+function expenseSummary(costs: Cost[]) {
+  if (!costs.length) return '';
+  try {
+    return ' · 실지출 ' + won(costs.reduce((total, cost) => total + expenseNet(cost), 0n));
+  } catch {
+    return ' · 금액 확인';
+  }
+}
+
+function stageSummary(stage: Stage) {
+  const claims = stage.counter ? ['본소', '반소'] as const : ['본소'] as const;
+  return claims.map(claim => {
+    const amount = stageClaimValueWithExpansion(stage, claim);
+    return amount === null ? '' : ` · ${claim} 소가 ${won(amount)}`;
+  }).join('') + expenseSummary(stage.costs);
+}
+
+function ExpenseActions() {
+  return <>{[true, false].map(expand => (
+    <button key={String(expand)} type="button" className={button} onClick={e => {
+      const root = e.currentTarget.closest('details[id^="cost-stage-"], #cost-application');
+      root?.querySelectorAll<HTMLDetailsElement>('.lc-expenses .lc-fold, #cost-application .lc-fold').forEach(fold => {
+        if (expand) fold.open = true;
+        else if (!fold.dataset.warning && !fold.dataset.incomplete) fold.open = false;
+      });
+    }}>{expand ? '비용 모두 펼치기' : '비용 접기'}</button>
+  ))}</>;
+}
 
 function Section({
   id,
@@ -255,16 +406,26 @@ function hasStageData(s: Stage): boolean {
   );
 }
 
-export default function PartyForm() {
+export default function PartyForm({
+  account = 'guest',
+  example,
+  onSelectExample,
+}: {
+  account?: string;
+  example?: CaseExample;
+  onSelectExample?: (next: CaseExample) => void;
+} = {}) {
+  const sample = useMemo(() => example?.create(), [example]);
   const { court, setCourt, caseNumber, setCaseNumber, applicationDate, setApplicationDate,
-    parties, setParties, stages, setStages, activeStageLevel, setActiveStageLevel,
-    showAllStages, setShowAllStages, applicationCosts, setApplicationCosts } = useCaseDraft(initialParties,
-      () => [{ ...stage('first', '1심'), members: { a: member('1'), b: member('1') } }]);
+    parties, setParties, stages, setStages, pane, setPane,
+    positions, applicationCosts, setApplicationCosts } = useCaseDraft(sample?.parties ?? initialParties,
+      () => sample?.stages ?? [{ ...stage('first', '1심'), members: { a: member('1'), b: member('1') } }], sample?.applicationCosts);
   const [notification, setNotification] = useState({ message: '', autoDismiss: false });
   const notice = notification.message;
   const [savedCases, setSavedCases] = useState<SavedLitigationCase[]>([]);
-  const [isLoadingSavedCases, setIsLoadingSavedCases] = useState(true);
+  const [isLoadingSavedCases, setIsLoadingSavedCases] = useState(false);
   const [savedCasesError, setSavedCasesError] = useState('');
+  const savedCasesRequestRef = useRef(0);
   const [recordId, setRecordId] = useState<number | null>(null);
   const [savedModalOpen, setSavedModalOpen] = useState(false);
   const [savedSearchQuery, setSavedSearchQuery] = useState('');
@@ -275,23 +436,111 @@ export default function PartyForm() {
   const [caseRevision, setCaseRevision] = useState(0);
   const omittedOrdersRef = useRef<Record<string, Rule[]>>({});
   const [mainSideChange, setMainSideChange] = useState<{ id: string; target: string } | null>(null);
-  const [navigation, setNavigation] = useState<{ step: WorkflowStep; target?: string; fallback?: string }>({ step: 'cost-inputs' });
+  const [navigation, setNavigation] = useState<{ step: WorkflowStep; target?: string; fallback?: string; restore?: number; relation?: InputIssue['relation'] }>({ step: 'cost-inputs' });
   const [statementNotes, setStatementNotes] = useState<StatementNotes>();
   const saveQueue = useRef<Promise<number | null> | null>(null);
   const caseOperationPending = isSaving || isLoadingSaved || deletingId !== null;
 
-  function setNotice(message: string, autoDismiss = false) {
-    setNotification({ message, autoDismiss });
+  const [showIssues, setShowIssues] = useState(false);
+  const [preview, setPreview] = useState(false);
+  const summary = useMemo(() => workspaceSummary(parties, stages, applicationCosts), [parties, stages, applicationCosts]);
+  const snapshot = useMemo(() => JSON.stringify({ court, caseNumber, applicationDate, parties, stages, applicationCosts, statementNotes }),
+    [court, caseNumber, applicationDate, parties, stages, applicationCosts, statementNotes]);
+  const [baseline, setBaseline] = useState(snapshot);
+  const dirty = baseline !== snapshot;
+  const orderWarnings = summary.issues.filter(issue => issue.target === 'order' || issue.target === 'basis').length;
+  const backupKey = 'court-easy:litigation:tab:v1:' + account + (example ? ':' + example.id : '');
+  const [backup, setBackup] = useState<ReturnType<typeof readBackup> | null>(null);
+  const [storage, setStorage] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const [written, setWritten] = useState('');
+  const [activeExample, setActiveExample] = useState<CaseExample | undefined>(example);
+
+  useEffect(() => {
+    let live = true;
+    queueMicrotask(() => {
+      if (!live) return;
+      try {
+        const saved = sessionStorage.getItem(backupKey);
+        if (saved) setBackup(readBackup(saved));
+        setStorage('ready');
+      } catch { setStorage('failed'); }
+    });
+    return () => { live = false; };
+  }, [backupKey]);
+
+  useEffect(() => {
+    if (storage !== 'ready' || backup) return;
+    const write = () => {
+      try {
+        if (dirty) sessionStorage.setItem(backupKey, JSON.stringify({ savedAt: Date.now(), data: JSON.parse(snapshot) }));
+        else sessionStorage.removeItem(backupKey);
+        setWritten(snapshot);
+      } catch { setStorage('failed'); }
+    };
+    const timer = window.setTimeout(write, dirty ? 400 : 0);
+    window.addEventListener('pagehide', write);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('pagehide', write);
+    };
+  }, [storage, backup, dirty, snapshot, backupKey]);
+
+  useEffect(() => {
+    function shortcut(event: KeyboardEvent) {
+      if (event.isComposing || event.defaultPrevented) return;
+      if (event.key === 'Escape') {
+        if (preview) setPreview(false);
+        else if (savedModalOpen) { setSavedModalOpen(false); setConfirmDeleteId(null); }
+        else setShowIssues(false);
+        return;
+      }
+      if (document.querySelector('[role="dialog"]') || preview || savedModalOpen) return;
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's' && !event.altKey && !event.shiftKey) {
+        event.preventDefault();
+        if (!event.repeat) document.getElementById('lc-save')?.click();
+      }
+    }
+    window.addEventListener('keydown', shortcut);
+    return () => window.removeEventListener('keydown', shortcut);
+  }, [preview, savedModalOpen]);
+
+  function inspect(issue: InputIssue) {
+    setShowIssues(false);
+    if (issue.target === 'order' || issue.target === 'basis') {
+      const stageTarget = issue.stageId ? 'lc-orders-' + issue.stageId : 'cost-orders';
+      goToStep('cost-orders', issue.target === 'basis' ? 'application-burden'
+        : issue.stageId && issue.ruleId ? orderInputId(issue.stageId, issue.ruleId) : stageTarget, stageTarget);
+    } else if (issue.costId) goToExpense(issue.stageId, issue.costId);
+    else if (issue.target === 'application') goToStep('cost-inputs', 'cost-application');
+    else {
+      if (issue.stageId && issue.relation) {
+        goToStep('cost-inputs', allocationId(issue.stageId, issue.relation.claim), 'cost-stage-' + issue.stageId, issue.relation);
+      } else goToStep('cost-inputs', issue.stageId ? 'cost-stage-' + issue.stageId : 'cost-inputs');
+    }
+  }
+
+  function canReplace() {
+    return !dirty || typeof window === 'undefined' || window.confirm('저장하지 않은 현재 입력을 버리고 진행할까요?');
+  }
+
+  function setNotice(message: string, autoDismiss = true) {
+    setNotification({ message, autoDismiss: Boolean(message) && autoDismiss });
   }
 
   useEffect(() => {
     if (!notification.message || !notification.autoDismiss) return;
-    const timer = setTimeout(() => setNotification({ message: '', autoDismiss: false }), 3000);
+    const delay = notification.message.length > 35 ? 5000 : 3000;
+    const timer = setTimeout(() => setNotification({ message: '', autoDismiss: false }), delay);
     return () => clearTimeout(timer);
   }, [notification]);
 
   useEffect(() => {
     if (!navigation.target) return;
+    if (navigation.restore !== undefined) {
+      document.getElementById(navigation.step)?.focus({ preventScroll: true });
+      window.scrollTo(0, navigation.restore);
+      return;
+    }
     const target = document.getElementById(navigation.target) ||
       (navigation.fallback ? document.getElementById(navigation.fallback) : null) ||
       document.getElementById(navigation.step);
@@ -299,52 +548,120 @@ export default function PartyForm() {
     for (let details = target.closest('details'); details; details = details.parentElement?.closest('details') ?? null) {
       details.open = true;
     }
-    target.focus({ preventScroll: true });
+    const relation = navigation.relation;
+    if (relation) {
+      const row = Array.from(target.querySelectorAll<HTMLElement>('[data-relation]'))
+        .find(node => node.dataset.relation === relation.id);
+      const field = row?.matches('input') ? row : row?.querySelector<HTMLElement>(
+        relation.field === 'amount' ? 'input[inputmode=numeric]' : '[data-side=' + relation.field + '] input'
+      );
+      const location = field ?? target.querySelector<HTMLElement>('.lc-fold > summary') ?? target;
+      for (let parent = location.closest('details'); parent; parent = parent.parentElement?.closest('details') ?? null)
+        parent.open = true;
+      location.focus({ preventScroll: true });
+      location.scrollIntoView({ block: 'center', inline: 'nearest' });
+      return;
+    }
+    if (navigation.target !== navigation.step) {
+      target.classList.add('lc-locate');
+      window.setTimeout(() => target.classList.remove('lc-locate'), 1800);
+    }
+    const fields = target.id.startsWith('cost-expense-') ? Array.from(target.querySelectorAll<HTMLInputElement>(
+      'input:not([readonly], [disabled], [type=checkbox], [type=radio])'
+    )).filter(input => input.getClientRects().length) : [];
+    const field = fields.find(input => input.getAttribute('aria-invalid') === 'true')
+      ?? fields.find(input => !input.value && input.inputMode === 'numeric')
+      ?? fields.find(input => !input.value);
+    (field || target).focus({ preventScroll: true });
     target.scrollIntoView({ block: 'start' });
   }, [navigation]);
 
-  function goToStep(step: WorkflowStep, target: string = step, fallback?: string) {
-    setNavigation({ step, target, fallback });
+  function goToStep(step: WorkflowStep, target: string = step, fallback?: string, relation?: InputIssue['relation']) {
+    const changing = step !== navigation.step;
+    if (changing && typeof window !== 'undefined') positions.current[navigation.step] = window.scrollY;
+    if (step === 'cost-inputs' && target !== step) {
+      const section = fallback ?? target;
+      if (section === 'cost-application') setPane('application');
+      else if (section.startsWith('cost-stage-')) setPane(section.slice('cost-stage-'.length));
+    }
+    setShowIssues(false);
+    setNavigation({ step, target, fallback, relation,
+      restore: changing && target === step ? positions.current[step] : undefined });
   }
 
-  useEffect(() => {
-    let active = true;
+  function selectPane(id: string) {
+    setPane(id);
+    goToStep('cost-inputs', id === 'all' ? 'cost-inputs' : id === 'application' ? 'cost-application'
+      : id === 'basic' || id === 'people' ? 'cost-parties' : 'cost-stage-' + id);
+  }
+
+  function openSavedModal() {
+    const requestId = ++savedCasesRequestRef.current;
+    setSavedSearchQuery('');
+    setConfirmDeleteId(null);
+    setSavedCasesError('');
+    setSavedModalOpen(true);
+    setIsLoadingSavedCases(true);
     listSavedCases()
-      .then(cases => { if (active) setSavedCases(cases); })
+      .then((cases) => {
+        if (savedCasesRequestRef.current === requestId) {
+          setSavedCases(cases);
+        }
+      })
       .catch((error: unknown) => {
-        if (active) setSavedCasesError(error instanceof Error ? error.message : '저장 자료 목록을 불러오지 못했습니다.');
+        if (savedCasesRequestRef.current === requestId) {
+          setSavedCasesError(error instanceof Error ? error.message : '저장 자료 목록을 불러오지 못했습니다.');
+        }
       })
       .finally(() => {
-        if (active) setIsLoadingSavedCases(false);
+        if (savedCasesRequestRef.current === requestId) {
+          setIsLoadingSavedCases(false);
+        }
       });
-    return () => { active = false; };
-  }, []);
+  }
+
+  function applyCase(data: LitigationCostCaseData, id: number | null) {
+    setCourt(data.court);
+    setCaseNumber(data.caseNumber);
+    setApplicationDate(data.applicationDate);
+    setParties(data.parties);
+    setStages(data.stages);
+    setApplicationCosts(data.applicationCosts);
+    setStatementNotes(data.statementNotes);
+    setRecordId(id);
+    setConfirmDeleteId(null);
+    setSavedModalOpen(false);
+    positions.current = {};
+    setPane('all');
+    setMainSideChange(null);
+    goToStep('cost-inputs');
+    omittedOrdersRef.current = {};
+    setCaseRevision((revision) => revision + 1);
+    setBaseline(id === null ? '' : JSON.stringify({
+      court: data.court, caseNumber: data.caseNumber, applicationDate: data.applicationDate,
+      parties: data.parties, stages: data.stages, applicationCosts: data.applicationCosts, statementNotes: data.statementNotes,
+    }));
+  }
+
+  function clearExampleQuery() {
+    if (typeof window === 'undefined') return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('example')) {
+      url.searchParams.delete('example');
+      window.history.replaceState(null, '', url);
+    }
+  }
 
   async function loadSavedCase(id: string) {
-    if (caseOperationPending) return;
+    if (caseOperationPending || !canReplace()) return;
     setIsLoadingSaved(true);
     setNotice('');
     try {
       const result = await loadLitigationCase(id);
       const data = result.data;
-      const firstStage = data.stages[0];
-      const level = firstStage ? stageLevel(firstStage, 0) : '1심';
-      setCourt(data.court);
-      setCaseNumber(data.caseNumber);
-      setApplicationDate(data.applicationDate);
-      setParties(data.parties);
-      setStages(data.stages);
-      setApplicationCosts(data.applicationCosts);
-      setStatementNotes(data.statementNotes);
-      setRecordId(result.id);
-      setConfirmDeleteId(null);
-      setSavedModalOpen(false);
-      setShowAllStages(false);
-      setActiveStageLevel(level);
-      setMainSideChange(null);
-      goToStep('cost-inputs');
-      omittedOrdersRef.current = {};
-      setCaseRevision((revision) => revision + 1);
+      setActiveExample(undefined);
+      clearExampleQuery();
+      applyCase(data, result.id);
       setNotice('저장 자료를 불러왔습니다.');
     } catch (error) {
       setNotice(error instanceof Error ? error.message : '저장 자료를 불러오지 못했습니다.');
@@ -377,6 +694,14 @@ export default function PartyForm() {
   async function saveCurrentCase(editedNotes?: StatementNotes) {
     const previousSave = saveQueue.current;
     if (isLoadingSaved || deletingId !== null || (!editedNotes && (previousSave || caseOperationPending))) return;
+    if (!editedNotes && activeExample && recordId === null) {
+      const warnings = findExamplePlaceholderWarnings(activeExample, { parties, stages, applicationCosts });
+      if (warnings.length > 0 && typeof window !== 'undefined' &&
+          !window.confirm(`예시 기본값(${warnings.join(', ')})이 그대로 남아 있습니다. 이대로 내 사건으로 저장할까요?`)) {
+        return;
+      }
+    }
+    const hadExample = Boolean(activeExample);
     setIsSaving(true);
     setNotice('');
     const data = { court, caseNumber, applicationDate, parties,
@@ -390,6 +715,7 @@ export default function PartyForm() {
       try {
         const result = await saveLitigationCase(id, data);
         setRecordId(result.id);
+        setBaseline(editedNotes ? JSON.stringify({ ...JSON.parse(snapshot), statementNotes: editedNotes }) : snapshot);
         setConfirmDeleteId(null);
         saveSucceeded = true;
         return result.id;
@@ -404,16 +730,11 @@ export default function PartyForm() {
     await save;
     if (saveQueue.current !== save) return;
     if (saveSucceeded) {
-      setNotice(editedNotes ? '비고·주석을 저장했습니다.' : '저장되었습니다.', true);
-      try {
-        const cases = await listSavedCases();
-        if (saveQueue.current !== save) return;
-        setSavedCases(cases);
-        setSavedCasesError('');
-      } catch (error) {
-        if (saveQueue.current !== save) return;
-        setSavedCasesError(error instanceof Error ? error.message : '목록을 갱신하지 못했습니다.');
+      if (hadExample) {
+        setActiveExample(undefined);
+        clearExampleQuery();
       }
+      setNotice(editedNotes ? '비고·주석을 저장했습니다.' : '저장되었습니다.', true);
     }
     saveQueue.current = null;
     setIsSaving(false);
@@ -421,30 +742,40 @@ export default function PartyForm() {
 
   function saveStatementNotes(notes: StatementNotes) {
     setStatementNotes(notes);
+    if (activeExample && recordId === null) return;
     void saveCurrentCase(notes);
   }
 
   function resetCase() {
-    setCourt('');
-    setCaseNumber('');
-    setApplicationDate('');
-    setParties(initialParties.map((party) => ({ ...party })));
-    setStages([{ ...stage('first', '1심'), members: { a: member('1'), b: member('1') } }]);
-    setActiveStageLevel('1심');
-    setShowAllStages(false);
-    setApplicationCosts([]);
-    setStatementNotes(undefined);
-    setRecordId(null);
-    setConfirmDeleteId(null);
-    goToStep('cost-inputs');
-    omittedOrdersRef.current = {};
-    setCaseRevision((revision) => revision + 1);
+    const empty = { court: '', caseNumber: '', applicationDate: '', parties: initialParties.map(p => ({ ...p })),
+      stages: [{ ...stage('first', '1심'), members: { a: member('1'), b: member('1') } }], applicationCosts: [] };
+    applyCase({ schemaVersion: 1, ...empty }, null);
+    setBaseline(JSON.stringify(empty));
   }
 
   function startNewCase() {
-    if (caseOperationPending) return;
+    if (caseOperationPending || !canReplace()) return;
+    setActiveExample(undefined);
+    clearExampleQuery();
     resetCase();
     setNotice('새 자료를 입력합니다.');
+  }
+
+  function selectExample(next: CaseExample): boolean {
+    if (caseOperationPending || !canReplace()) return false;
+    if (onSelectExample) {
+      onSelectExample(next);
+      return true;
+    }
+    const data = next.create();
+    setActiveExample(next);
+    applyCase(data, null);
+    setBaseline(JSON.stringify({
+      court: '', caseNumber: '', applicationDate: '',
+      parties: data.parties, stages: data.stages, applicationCosts: data.applicationCosts,
+    }));
+    setNotice(`예시 ${next.no} · ${next.title}을 불러왔습니다.`, true);
+    return true;
   }
 
   const label = (p: Party) => {
@@ -456,9 +787,13 @@ export default function PartyForm() {
     return [groupText, bucket.findIndex((q) => q.id === p.id) + 1, p.name].filter(Boolean).join(' ');
   };
   const presentLevels = stages.map((s, i) => stageLevel(s, i));
-  const currentActiveLevel: Level = presentLevels.includes(activeStageLevel)
-    ? activeStageLevel
-    : presentLevels[0] || '1심';
+  const panes = [
+    ['all', '전체'], ['basic', '기본사항'], ['people', '당사자'],
+    ...stages.map((stage, i) => [stage.id, stageLevel(stage, i)]), ['application', '신청비용'],
+  ];
+  const paneIndex = panes.findIndex(([id]) => id === pane);
+  const previousPane = paneIndex > 1 ? panes[paneIndex - 1] : undefined;
+  const nextPane = paneIndex > 0 ? panes[paneIndex + 1] : undefined;
   const firstStage = stages.find((s, index) => stageLevel(s, index) === '1심');
   const firstPlaintiffSide = firstStage && (firstStage.mainValueTarget || inferFirstStagePlaintiffSide(firstStage, parties));
 
@@ -556,10 +891,7 @@ export default function PartyForm() {
 
   function toggleStageLevel(lv: Level, checked: boolean) {
     if (checked) {
-      if (presentLevels.includes(lv)) {
-        setActiveStageLevel(lv);
-        return;
-      }
+      if (presentLevels.includes(lv)) return;
       setNotice('');
       setStages((old) => {
         const defaultMembers = lv === '1심'
@@ -578,7 +910,6 @@ export default function PartyForm() {
         );
         return sortStagesByLevel([...old, { ...next, members: defaultMembers, rules }]);
       });
-      setActiveStageLevel(lv);
       return;
     }
     const target = stages.find((s, i) => stageLevel(s, i) === lv);
@@ -617,6 +948,7 @@ export default function PartyForm() {
         return { ...s, members: { ...s.members, [id]: { ...member(number), role } } };
       })
     );
+    return id;
   }
   function partyLinks(s: Stage, id: string, removableOrder?: Rule) {
     return [
@@ -738,6 +1070,8 @@ export default function PartyForm() {
     const allBundles = s[bundleKey] || [];
     const sideBundles = allBundles.filter((row) => isApplicantBundle(row) === isAppSide);
     const individualValuesEnabled = hasCounterValue ? s.useCounterIndividualValues === true : s.useIndividualValues !== false;
+    const suggestion = individualValuesEnabled && !sideBundles.length
+      ? suggestAmounts(s, claim, sidePeople, stageClaimValueWithExpansion(s, claim)) : undefined;
     const columnLayout = 'grid-cols-1';
     const compactControl =
       'block w-full min-w-0 rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-2 focus:outline-blue-600';
@@ -804,6 +1138,15 @@ export default function PartyForm() {
         {individualValuesEnabled && sidePeople.length > 1 && <p className="text-xs text-slate-500">
           합산·흡수·기타는 당사자별·관계별 소가와 전체 소가의 관계를 기록합니다.
         </p>}
+        {suggestion && <div className="lc-fill-values">
+          <button type="button" className={button}
+            aria-label={claim + ' ' + sideTitle + ' ' + suggestion.action}
+            onClick={() => patchStage(s.id, individualPatch(s, claim, suggestion.values))}>
+            {suggestion.action}
+          </button>
+          <span>빈칸 {suggestion.values.size}명 · 1인당 {won(suggestion.base)}
+            {suggestion.extra > 0 && ` (위에서 ${suggestion.extra}명은 1원씩 추가)`}</span>
+        </div>}
         {sidePeople.length === 0 ? (
           <p className={small}>참여 중인 {isAppSide ? '신청인' : '피신청인'}이 없습니다.</p>
         ) : sidePeople.length === 1 ? (() => {
@@ -974,23 +1317,23 @@ export default function PartyForm() {
   }
 
   function goToExpense(stageId: string | undefined, costId: string) {
-    const index = stages.findIndex(stage => stage.id === stageId);
-    if (index >= 0) setActiveStageLevel(stageLevel(stages[index], index));
     goToStep('cost-inputs', expenseInputId(stageId, costId), stageId ? 'cost-stage-' + stageId : 'cost-application');
   }
 
   function costEditor(c: Cost, update: (patch: Partial<Cost>) => void, remove: () => void, s?: Stage) {
-    return <CostEditor key={c.id} cost={c} stage={s} parties={parties} stages={stages} label={label} update={update} remove={remove}
+    return <CostEditor issues={summary.issues} key={c.id} cost={c} stage={s} parties={parties} stages={stages} label={label} update={update} remove={remove}
       onOpenAllocation={s ? claim => openStageAllocation(s, claim) : undefined} />;
   }
   function renderStampCosts(s: Stage, side: PartySide) {
-    return <StampCostSection stage={s} stages={stages} parties={parties} side={side} label={label}
+    return <StampCostSection issues={summary.issues} stage={s} stages={stages} parties={parties} side={side} label={label}
       onCostsChange={costs => patchStage(s.id, { costs })} />;
   }
 
   function renderCounterSettings(s: Stage, sLevel: Level) {
     if (isNewAppealCounter(s)) return null;
     const people = parties.filter(p => s.members[p.id]);
+    const structures = s.counter && s.partialCounter && s.mainValueTarget
+      ? (['본소', '반소'] as const).map(claim => ({ claim, ...stageClaimStructure(s, parties, claim) })) : [];
     const counterTarget = s.mainValueTarget === '신청인측' ? '피신청인측' : '신청인측';
     const displayedCounterValue = s.appealValues ? counterEffectiveValue(s)?.toString() || '' : s.counterValue;
     const counterPlaintiffCandidates = s.mainValueTarget
@@ -1003,22 +1346,20 @@ export default function PartyForm() {
         <span className="font-semibold">반소 원고 측</span>{' '}
         {s.mainValueTarget ? valueTargetLabels[counterTarget] : '본소 원고 측을 선택하세요.'}
       </p>
-      <div className="flex flex-wrap items-end gap-3">
-        {sLevel === '1심' && <><div className="min-w-[200px] flex-1 sm:max-w-xs">
+      <div className={sLevel === '1심' ? 'lc-stage-fields' : 'flex flex-wrap items-center gap-3'}>
+        {sLevel === '1심' && <>
           <Field
             label="반소 사건번호"
             value={s.counterNumber || ''}
             change={(counterNumber) => patchStage(s.id, { counterNumber })}
           />
-        </div>
-        <div className="min-w-[220px] flex-1 sm:max-w-xs">
           <Field
             claimValue
             label={s.appealValues ? '반소 항소심 소가 (원)' : '반소 전체 소가 (원)'}
             value={displayedCounterValue}
             change={s.appealValues ? undefined : (counterValue) => patchStage(s.id, { counterValue })}
           />
-        </div></>}
+        </>}
         {(people.length > 2 || s.partialCounter) && (
           <label className={`${stageCheckbox} border-slate-300 bg-white text-slate-700`}>
             <input type="checkbox" className="h-4 w-4 accent-blue-700" checked={Boolean(s.partialCounter)}
@@ -1040,12 +1381,16 @@ export default function PartyForm() {
               selected={s.partialCounter.counterDefendantIds}
               change={(counterDefendantIds) => patchStage(s.id, { partialCounter: { ...s.partialCounter!, counterDefendantIds } })} />
           </div>
+          <p aria-live="polite" className="text-sm text-slate-700">
+            {structures.map(({ claim, pairs, groups, explicit, issue }) => issue ||
+              `${claim} ${explicit ? '청구 ' + groups.length + '건 · ' : '선택 당사자 기준 '}관계 ${pairs.length}개`).join(' / ')}
+          </p>
           {(!s.partialCounter.counterPlaintiffIds.length || !s.partialCounter.counterDefendantIds.length) &&
             <p className="text-xs text-amber-800">반소원고와 반소피고를 각각 한 명 이상 선택하세요.</p>}
           {s.partialCounter.counterPlaintiffIds.length + s.partialCounter.counterDefendantIds.length === people.length &&
             <p className="text-xs text-amber-800">모든 당사자가 반소에 참여한다면 일부반소 체크를 해제하세요.</p>}
         </> : <p className="text-xs text-amber-800">먼저 본소 원고 측을 선택하세요.</p>}
-        <p className="text-xs text-slate-600">당사자 선택은 저장됩니다. 일부반소 상환액 계산과 PDF 인쇄는 계산 로직 연결 후 사용할 수 있습니다.</p>
+        <p className="text-xs text-slate-600">일부반소는 화면에서 상환액을 확인할 수 있습니다. 계산서에는 각 방향의 합계에서 10원 미만을 버린 후 상계한 금액이 표시됩니다.</p>
       </div>}
     </section>
     ) : null;
@@ -1202,31 +1547,37 @@ export default function PartyForm() {
   }
 
   return (
-    <div className="space-y-3.5">
+    <div className="space-y-3.5" onKeyDown={e => {
+      if (e.key !== 'Enter' || e.nativeEvent.isComposing || e.altKey || e.ctrlKey || e.metaKey ||
+          !(e.target instanceof HTMLInputElement) || e.target.closest('[role="dialog"]')) return;
+      moveField(e.target, e.shiftKey);
+    }} onFocus={e => {
+      if (e.target instanceof HTMLInputElement && e.target.inputMode === 'numeric' && !e.target.readOnly &&
+          e.target.classList.contains('tabular-nums')) e.target.select();
+    }}>
       {/* 상단 고정 네비게이션 바 */}
-      <div className="sticky top-16 z-10 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white/95 px-3.5 py-2.5 shadow-xs backdrop-blur">
+      <div className="lc-toolbar sticky top-14 z-10 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white/95 px-3.5 py-2.5 shadow-xs backdrop-blur">
         <nav aria-label="소송비용 입력 흐름" className="flex flex-wrap gap-2">
           {workflowSteps.map(([id, title]) => <button key={id} type="button" onClick={() => goToStep(id)}
+            aria-description={id === 'cost-orders' && orderWarnings ? `입력 확인 ${orderWarnings}건` : undefined}
             aria-current={navigation.step === id ? 'step' : undefined}
             className={`rounded-md border px-3 py-1.5 text-sm font-semibold ${navigation.step === id
               ? 'border-blue-500 bg-blue-50 text-blue-950'
-              : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-blue-300 hover:bg-blue-50'}`}>{title}</button>)}
+              : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-blue-300 hover:bg-blue-50'}`}>{title}{id === 'cost-orders' && orderWarnings > 0 &&
+                <span className="lc-count" aria-hidden="true" data-count={orderWarnings} />}</button>)}
         </nav>
         <div className="flex flex-wrap items-center gap-2">
+          <ExamplePicker practice={Boolean(activeExample)} onSelect={selectExample} />
           <button
             type="button"
             className={button}
             disabled={caseOperationPending}
-            onClick={() => {
-              setSavedSearchQuery('');
-              setConfirmDeleteId(null);
-              setSavedModalOpen(true);
-            }}
+            onClick={openSavedModal}
           >
-            저장 자료 불러오기{savedCases.length > 0 ? ` (${savedCases.length})` : ''}
+            불러오기
           </button>
-          <button type="button" className={button} disabled={caseOperationPending} onClick={startNewCase}>새 자료</button>
-          <button type="button" className={button} disabled={caseOperationPending}
+          <button type="button" className={button} disabled={caseOperationPending} onClick={startNewCase}>신규</button>
+          <button id="lc-save" type="button" aria-keyshortcuts="Control+S Meta+S" className="lc-primary" disabled={caseOperationPending}
             onClick={() => void saveCurrentCase()}>
             {isSaving ? '저장 중...' : recordId ? '수정 저장' : '저장'}
           </button>
@@ -1261,7 +1612,91 @@ export default function PartyForm() {
             )
           )}
         </div>
+        {navigation.step === 'cost-inputs' && <nav className="lc-subnav" aria-label="입력 구역">
+          {panes.map(([id, name]) => {
+            const count = summary.issues.filter(issue => issue.target === 'input' && issue.stageId === id ||
+              id === 'application' && issue.target === 'application').length;
+            return <button type="button" key={id} aria-pressed={pane === id}
+              onClick={() => selectPane(id)}>{name}{count > 0 && <span className="lc-count">! {count}</span>}</button>;
+          })}
+        </nav>}
       </div>
+      <details className="lc-progress">
+        <summary>진행 현황 · 당사자 {parties.length}명 · 심급 {stages.length}개 · 비용 {stages.reduce((n, s) => n + s.costs.length, applicationCosts.length)}건
+          {' · '}{summary.issues.length ? `확인 필요 ${summary.issues.length}건` : summary.ready ? '계산 가능' : '입력 중'}</summary>
+        <div>
+          <button type="button" onClick={() => selectPane('basic')}>기본사항 · {court && caseNumber && applicationDate ? '입력됨' : '입력 확인'}</button>
+          <button type="button" onClick={() => selectPane('people')}>당사자명 · {parties.filter(p => p.name.trim()).length}/{parties.length}명</button>
+          {stages.map((s, i) => <button type="button" key={s.id} onClick={() => selectPane(s.id)}>
+            {stageLevel(s, i)} · {Object.keys(s.members).length}명 · 비용 {s.costs.length}건</button>)}
+          <button type="button" onClick={() => selectPane('application')}>신청비용 · {applicationCosts.length}건</button>
+          <button type="button" onClick={() => goToStep('cost-orders')}>부담주문 · {stages.reduce((n, s) => n + s.rules.length, 0)}건 · 상급심 적용 {stages.filter(s => s.orderInput === 'inherit').length}개 심급</button>
+          {summary.issues.length > 0 && <button type="button" onClick={() => setShowIssues(true)}>확인 항목 펼치기</button>}
+        </div>
+      </details>
+      {activeExample ? <details className="lc-guide" open>
+        <summary>예시 {activeExample.no} · {activeExample.title} · 사건 해설</summary>
+        <ol>
+          <li><strong>부담주문 예문</strong>{activeExample.order}</li>
+          <li><strong>입력 핵심</strong>{activeExample.tip}</li>
+          <li><strong>상환액 합계</strong>예시 원본 {activeExample.original.toLocaleString('ko-KR')}원
+            {' · '}현재 {summary.payableTotal === null ? '입력 확인 필요' : won(summary.payableTotal)}
+            {summary.payableTotal !== null && summary.payableTotal !== BigInt(activeExample.original) &&
+              ` (원본 대비 ${summary.payableTotal > BigInt(activeExample.original) ? '+' : ''}${won(summary.payableTotal - BigInt(activeExample.original))})`}
+          </li>
+        </ol>
+        <p>예시 내용을 바로 수정해 내 사건으로 저장할 수 있습니다. 구조와 부담주문만 남기고 새로 입력하려면 ‘금액·이름 비우기’를 누르세요.</p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={button} onClick={() => goToStep('cost-results')}>계산 결과 보기</button>
+          <button type="button" className={button} onClick={() => {
+            if (dirty && !window.confirm('현재 수정한 내용을 지우고 예시의 구조·주문만 남길까요?')) return;
+            const cleared = createExampleCase(activeExample, { costs: true, orders: true, names: false, amounts: false });
+            applyCase(cleared, null);
+            setBaseline(JSON.stringify({
+              court: '', caseNumber: '', applicationDate: '',
+              parties: cleared.parties, stages: cleared.stages, applicationCosts: cleared.applicationCosts,
+            }));
+            selectPane('basic');
+            setNotice('예시의 당사자명과 금액을 비웠습니다. 사건에 맞게 입력해 주세요.', true);
+          }}>금액·이름 비우기</button>
+          <button type="button" className={button} onClick={() => {
+            if (dirty && !window.confirm('예시에서 수정한 내용을 지우고 처음 값으로 돌아갈까요?')) return;
+            const data = activeExample.create();
+            applyCase(data, null);
+            setBaseline(JSON.stringify({
+              court: '', caseNumber: '', applicationDate: '',
+              parties: data.parties, stages: data.stages, applicationCosts: data.applicationCosts,
+            }));
+            setNotice('예시를 처음 값으로 되돌렸습니다.', true);
+          }}>예시 초기화</button>
+        </div>
+      </details> : <details className="lc-guide">
+        <summary>복잡사건 입력 안내 · 본소와 일부반소</summary>
+        <ol>
+          <li><strong>① 사건·비용 입력</strong> 1심 원고를 지정한 뒤, 반소가 제기된 심급에서 반소와 일부반소를 선택합니다. 반소에 참여하는 당사자만 체크하세요. 항소심에서는 기존 반소에 대한 불복과 신규 반소를 구분하세요.</li>
+          <li><strong>청구와 비용</strong> 공동 지급을 구하는 청구는 상대방을 한 행에 묶어 소가를 한 번만 입력합니다. 본소나 반소에만 든 비용은 발생 범위를 지정하고 공통비용은 배분 기준을 확인하세요.</li>
+          <li><strong>② 부담주문 입력</strong> 판결에 따라 심급과 청구 범위, 당사자, 부담률을 지정합니다. 신청비용에 적용할 주문이 여러 개이면 주문을 지정하거나 부담률을 직접 입력하세요.</li>
+          <li><strong>③ 계산 결과</strong> 당사자별 산식과 지급 방향을 확인합니다. 일부반소 사건은 신청비용을 포함한 양쪽 합계에서 각각 10원 미만을 버린 뒤 상계합니다.</li>
+        </ol>
+      </details>}
+      {storage === 'failed' && <p role="status" className="lc-recovery">
+        이 탭의 임시 자료를 읽거나 저장하지 못했습니다. 화면을 닫기 전에 계정에 저장하세요.
+      </p>}
+      {backup && <div className="lc-recovery" role="status">
+        <strong>이 탭에 임시 저장된 입력이 있습니다.</strong>
+        <span>{new Date(backup.savedAt).toLocaleString('ko-KR')} · 선택 전까지 자동저장 일시 중지</span>
+        <button type="button" className="lc-primary" disabled={caseOperationPending} onClick={() => {
+          if (!canReplace()) return;
+          applyCase(backup.data, null);
+          setBackup(null);
+          setNotice('사본으로 복구했습니다. 저장하면 새 사건으로 등록됩니다.');
+        }}>사본 복구</button>
+        <button type="button" className={button} onClick={() => {
+          if (!window.confirm('이 탭의 임시 자료를 삭제할까요?')) return;
+          try { sessionStorage.removeItem(backupKey); setBackup(null); }
+          catch { setStorage('failed'); }
+        }}>임시 자료 삭제</button>
+      </div>}
 
       {/* 저장 자료 불러오기 & 삭제 모달 */}
       {savedModalOpen && (
@@ -1457,18 +1892,19 @@ export default function PartyForm() {
         </div>
       )}
 
-      <section id="cost-inputs" hidden={navigation.step !== 'cost-inputs'} tabIndex={-1} aria-labelledby="cost-inputs-title" className="scroll-mt-40 space-y-4">
+      <section id="cost-inputs" hidden={navigation.step !== 'cost-inputs'} tabIndex={-1} aria-labelledby="cost-inputs-title"
+        data-pane={stages.some(s => s.id === pane) ? 'stage' : pane} className="scroll-mt-40 space-y-4">
         <div className="rounded-xl border border-blue-200 bg-blue-50/40 p-4">
           <h2 id="cost-inputs-title" className="text-xl font-bold text-slate-900">① 사건·당사자·지출비용</h2>
-          <p className="mt-1 text-sm text-slate-600">참여 당사자와 심급별 지출 내역을 입력하세요. 판결의 부담 기준은 ②에서 따로 정합니다. 작성 중에도 저장할 수 있습니다.</p>
+          <p className="mt-1 text-sm text-slate-600">참여 당사자와 심급별 지출 내역을 입력하세요. 판결의 부담 기준은 ②에서 따로 정합니다.{!example && ' 작성 중에도 저장할 수 있습니다.'}</p>
         </div>
-      {/* 1. 사건·당사자 (좌측: 신청인 / 우측: 피신청인 분리) */}
+      {/* 1. 사건·당사자 */}
       <Section id="cost-parties" title="사건·당사자" open>
-        <div className={grid}>
+        <div className="lc-case">
           <Field label="신청 법원" value={court} change={setCourt} />
           <Field label="신청사건번호" value={caseNumber} change={setCaseNumber} />
-          <label className="block text-sm font-medium text-slate-800">
-            신청일
+          <label className="lc-field">
+            <span>신청일</span>
             <input
               className={input}
               type="date"
@@ -1478,101 +1914,11 @@ export default function PartyForm() {
           </label>
         </div>
 
-        <div className="grid gap-3 border-t border-slate-100 pt-3.5 md:grid-cols-2">
-          {/* 좌측: 신청인 (및 신청인측 신청외) */}
-          <div className="min-w-0 space-y-2.5 rounded-lg border border-blue-200 bg-blue-50/30 p-3.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-sm font-bold text-blue-950">신청인 측</span>
-              <div className="flex flex-wrap gap-1.5">
-                <button className={button} onClick={() => addParty('신청인', '신청인측')}>
-                  + 신청인 추가
-                </button>
-                <button className={button} onClick={() => addParty('신청외', '신청인측')}>
-                  + 신청외 추가
-                </button>
-              </div>
-            </div>
-            {parties
-              .filter((p) => isApplicantSideParty(p))
-              .map((p) => (
-                <div className="flex items-end gap-2" key={p.id}>
-                  <div className="min-w-0 flex-1">
-                    <Field
-                      label={label({ ...p, name: '' }) + ' 이름'}
-                      value={p.name}
-                      change={(name) =>
-                        setParties((old) => old.map((q) => (q.id === p.id ? { ...q, name } : q)))
-                      }
-                    />
-                  </div>
-                  {firstStage?.members[p.id] && (
-                    <label className="w-20 shrink-0 text-xs font-medium text-slate-700">
-                      1심 번호
-                      <input
-                        className={input}
-                        aria-label={label(p) + ' 1심 번호'}
-                        inputMode="numeric"
-                        value={firstStage.members[p.id].number}
-                        onChange={(e) => changeFirstStageNumber(p.id, e.target.value.replace(/[^\d]/g, ''))}
-                      />
-                    </label>
-                  )}
-                  {(p.group === '신청외' || parties.filter((q) => q.group === '신청인').length > 1) && (
-                    <button className={button} aria-label={label(p) + ' 삭제'} onClick={() => dropParty(p)}>
-                      삭제
-                    </button>
-                  )}
-                </div>
-              ))}
-          </div>
-
-          {/* 우측: 피신청인 (및 피신청인측 신청외) */}
-          <div className="min-w-0 space-y-2.5 rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-sm font-bold text-slate-900">피신청인 측</span>
-              <div className="flex flex-wrap gap-1.5">
-                <button className={button} onClick={() => addParty('피신청인', '피신청인측')}>
-                  + 피신청인 추가
-                </button>
-                <button className={button} onClick={() => addParty('신청외', '피신청인측')}>
-                  + 신청외 추가
-                </button>
-              </div>
-            </div>
-            {parties
-              .filter((p) => !isApplicantSideParty(p))
-              .map((p) => (
-                <div className="flex items-end gap-2" key={p.id}>
-                  <div className="min-w-0 flex-1">
-                    <Field
-                      label={label({ ...p, name: '' }) + ' 이름'}
-                      value={p.name}
-                      change={(name) =>
-                        setParties((old) => old.map((q) => (q.id === p.id ? { ...q, name } : q)))
-                      }
-                    />
-                  </div>
-                  {firstStage?.members[p.id] && (
-                    <label className="w-20 shrink-0 text-xs font-medium text-slate-700">
-                      1심 번호
-                      <input
-                        className={input}
-                        aria-label={label(p) + ' 1심 번호'}
-                        inputMode="numeric"
-                        value={firstStage.members[p.id].number}
-                        onChange={(e) => changeFirstStageNumber(p.id, e.target.value.replace(/[^\d]/g, ''))}
-                      />
-                    </label>
-                  )}
-                  {(p.group === '신청외' || parties.filter((q) => q.group === '피신청인').length > 1) && (
-                    <button className={button} aria-label={label(p) + ' 삭제'} onClick={() => dropParty(p)}>
-                      삭제
-                    </button>
-                  )}
-                </div>
-              ))}
-          </div>
-        </div>
+        <PartyDirectory key={caseRevision} parties={parties} stages={stages} label={label}
+          applyBatch={(next, nextStages) => { setNotice(''); setParties(next); setStages(nextStages); }}
+          add={addParty} remove={dropParty} number={changeFirstStageNumber}
+          rename={(id, name) => setParties(old => old.map(p => p.id === id ? { ...p, name } : p))}
+          visit={stage => selectPane(stage.id)} />
 
         {(parties.length > 2 || stages.length > 1) && (
           <details className="rounded-lg border border-slate-200 bg-slate-50/40 px-3.5 py-2.5">
@@ -1620,7 +1966,7 @@ export default function PartyForm() {
       </Section>
 
       {/* 2. 본안 심급 선택 및 탭 전환 바 */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200 bg-blue-50/40 px-4 py-3">
+      <div className="lc-stages flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2.5">
           <span className="text-sm font-bold text-slate-800">포함할 본안 심급:</span>
           {levels.map((lv) => {
@@ -1645,46 +1991,9 @@ export default function PartyForm() {
             );
           })}
         </div>
-        {stages.length > 1 && (
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-medium text-slate-600">화면 표시:</span>
-            {stages.map((s, i) => {
-              const lv = stageLevel(s, i);
-              const isSelected = !showAllStages && currentActiveLevel === lv;
-              return (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => {
-                    setShowAllStages(false);
-                    setActiveStageLevel(lv);
-                  }}
-                  className={`rounded-md border px-3 py-1.5 text-sm font-semibold ${
-                    isSelected
-                      ? 'border-slate-900 bg-slate-900 text-white'
-                      : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  {lv}만 보기
-                </button>
-              );
-            })}
-            <button
-              type="button"
-              onClick={() => setShowAllStages((v) => !v)}
-              className={`rounded-md border px-3 py-1.5 text-sm font-medium ${
-                showAllStages
-                  ? 'border-slate-900 bg-slate-900 text-white'
-                  : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-100'
-              }`}
-            >
-              {showAllStages ? '심급 탭으로 접기' : '전 심급 한눈에 펼치기'}
-            </button>
-          </div>
-        )}
       </div>
 
-      {stages.length === 0 && (
+      {stages.length === 0 && (pane === 'basic' || pane === 'all') && (
         <p className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-sm text-slate-600">
           위 ‘포함할 본안 심급’에서 입력할 심급(1심 · 항소심 · 상고심)을 하나 이상 체크하세요.
         </p>
@@ -1693,13 +2002,13 @@ export default function PartyForm() {
       {/* 3. 선택된 심급 카드 */}
       {stages.map((s, index) => {
         const sLevel = stageLevel(s, index);
-        const isVisible = showAllStages || stages.length === 1 || currentActiveLevel === sLevel;
-        if (!isVisible) return null;
+        if (pane !== 'all' && pane !== s.id) return null;
 
         const scopeKeys = reviewScopeKeys(s);
         const reviewValues = s[scopeKeys.values];
         const savedReviewValues = s[scopeKeys.draft];
         const upperStage = sLevel !== '1심';
+        const previous = stages.find((item, i) => stageLevel(item, i) === (sLevel === '상고심' ? '항소심' : '1심'));
         const { action, appellant } = reviewTerms(s);
         const people = parties.filter((p) => s.members[p.id]);
         const applicantPeople = people.filter((p) => isApplicantSideParty(p));
@@ -1712,6 +2021,35 @@ export default function PartyForm() {
           s.members[p.id].role && (!appellantSelection || s.members[p.id].role !== appealRole(p, appellantSelection))
         );
         const showParticipantChecks = sLevel !== '1심' || stages.length > 1 || parties.length > 2;
+        const changeParticipants = (ids: string[], bulk = false) => {
+          // Check all removals before replacing members so a blocked bulk action is atomic.
+          for (const removed of people.filter(p => !ids.includes(p.id))) {
+            const links = partyLinks(s, removed.id);
+            const entry = s.members[removed.id];
+            const automaticRole = sLevel === '1심' && s.mainValueTarget
+              ? (isApplicantSideParty(removed) === (s.mainValueTarget === '신청인측') ? '원고' : '피고')
+              : sLevel === '항소심' && !reviewValues && appellantSelection ? appealRole(removed, appellantSelection) : '';
+            const manualDetails = bulk && (entry.counterRole || (entry.number && !entry.numberIsDefault) ||
+              (entry.role && entry.role !== automaticRole));
+            const hasDetails = upperStage || bulk ? entry.value || entry.counterValue || manualDetails : memberHasEntries(entry);
+            if (links.length || hasDetails) {
+              setNotice(links.length ? `${label(removed)}: ${links.join(', ')}의 연결을 먼저 정리하세요.` :
+                `${label(removed)}의 지위·번호·소가 입력을 먼저 확인하세요.`);
+              return;
+            }
+          }
+          setNotice('');
+          patchStage(s.id, {
+            members: Object.fromEntries(parties.filter(p => ids.includes(p.id)).map(p => {
+              if (s.members[p.id]) return [p.id, s.members[p.id]];
+              const role = sLevel === '항소심' && !reviewValues && appellantSelection
+                ? appealRole(p, appellantSelection) : '';
+              return [p.id, { ...member(partyNumber(p, parties)), role }];
+            })),
+          });
+        };
+        const prior = upperStage ? previous ?? stages[index - 1] : undefined;
+        const missingPrior = prior ? parties.filter(p => prior.members[p.id] && !s.members[p.id]) : [];
         const hasAvailableFeeParty = (people: Party[]) => isNewAppealCounter(s)
           ? (['본소', '반소'] as const).some(claim => availableFeeParties(s, people, claim).length > 0)
           : availableFeeParties(s, people).length > 0;
@@ -1763,12 +2101,26 @@ export default function PartyForm() {
         };
 
         return (
-          <Section id={'cost-stage-' + s.id} key={s.id} title={sLevel + ' · 참여자와 비용'} open>
+          <Section id={'cost-stage-' + s.id} key={caseRevision + ':' + s.id} title={sLevel + ' · 참여자와 비용' + stageSummary(s)} open>
             {sLevel !== '1심' && !people.length && (
               <p className={small}>{sLevel} 판결문에 기재된 참여 당사자를 선택하세요.</p>
             )}
             {showParticipantChecks && (
               <div className="space-y-2">
+                <div className="lc-heading">
+                  <strong>{sLevel} 참여 {people.length} / {parties.length}명</strong>
+                  <div className="flex flex-wrap gap-1">
+                    {prior && <button type="button" disabled={!missingPrior.length}
+                      title="현재 참여자는 유지하고 이전 심급 참여자 중 빠진 사람만 추가합니다."
+                      onClick={() => changeParticipants([...people, ...missingPrior].map(p => p.id))}>
+                      {stageLevel(prior, stages.indexOf(prior))} 참여자 가져오기
+                    </button>}
+                    <button type="button" disabled={people.length === parties.length}
+                      onClick={() => changeParticipants(parties.map(p => p.id))}>전체 선택</button>
+                    <button type="button" disabled={!people.length}
+                      onClick={() => changeParticipants([], true)}>전체 해제</button>
+                  </div>
+                </div>
                 <Checks
                   title={sLevel + ' 참여 당사자'}
                   choices={parties.map((p) => ({
@@ -1777,39 +2129,14 @@ export default function PartyForm() {
                     label: label(p),
                   }))}
                   selected={people.map((p) => p.id)}
-                  change={(ids) => {
-                    const removed = people.find((p) => !ids.includes(p.id));
-                    if (removed) {
-                      const id = removed.id;
-                      const links = partyLinks(s, id);
-                      const member = s.members[id];
-                      const hasDetails = upperStage
-                        ? Boolean(member.value || member.counterValue)
-                        : memberHasEntries(member);
-                      if (links.length || hasDetails) {
-                        setNotice(links.length ? `${label(removed)}: ${links.join(', ')}의 연결을 먼저 정리하세요.` : `${label(removed)}의 지위·번호·소가 입력을 먼저 정리하세요.`);
-                        return;
-                      }
-                    }
-                    setNotice('');
-                    patchStage(s.id, {
-                      members: Object.fromEntries(ids.map((id) => {
-                        if (s.members[id]) return [id, s.members[id]];
-                        const party = parties.find((candidate) => candidate.id === id);
-                        const number = upperStage && party ? partyNumber(party, parties) : '';
-                        const role = sLevel === '항소심' && !reviewValues && party && appellantSelection
-                          ? appealRole(party, appellantSelection) : '';
-                        return [id, { ...member(number), role }];
-                      })),
-                    });
-                  }}
+                  change={changeParticipants}
                 />
                 {upperStage && <p className="text-xs leading-relaxed text-slate-600">
                   {sLevel}에 참여한 신청인·피신청인을 먼저 모두 선택하세요. 본소·반소 {action} 범위에는 여기서 선택한 당사자만 표시됩니다. 각 {action} 범위에서는 실제 {action}한 당사자를 선택하세요.
                 </p>}
               </div>
             )}
-            <div className="flex flex-wrap items-end gap-3">
+            <div className="lc-stage-fields">
               <div className="min-w-[200px] flex-1 sm:max-w-xs">
                 <Field
                   label={sLevel + ' 사건번호'}
@@ -1933,6 +2260,9 @@ export default function PartyForm() {
                 <button type="button" className={button} onClick={() => setMainSideChange(null)}>취소</button>
               </div>
             </div>}
+            {upperStage && previous && (['본소', '반소'] as const).map(claim =>
+              <PriorAllocation key={`${caseRevision}-${previous.id}-${s.id}-${claim}`} source={previous}
+                stage={s} parties={parties} label={label} claim={claim} patch={patch => patchStage(s.id, patch)} />)}
             {upperStage && <AppealValueSection stage={s} parties={parties} caseRevision={caseRevision} label={label}
               patchStage={patch => patchStage(s.id, patch)}
               changeMode={detailed => changeAppealMode(s, detailed)}
@@ -2010,19 +2340,31 @@ export default function PartyForm() {
               </details>
             )}
 
-            {(upperStage || people.length > 2) && <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-base font-bold text-slate-900">지출 비용</h3>
-              {people.length > 2 && <button type="button" className={button}
-                onClick={() => openStageAllocation(s)}>비용 안분 기준 설정</button>}
-            </div>}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-base font-bold text-slate-900">지출 비용 · 실지출액</h3>
+              <div className="flex flex-wrap gap-1">
+                {people.length > 2 && <button type="button" className={button}
+                  onClick={() => openStageAllocation(s)}>비용 안분 기준 설정</button>}
+                {s.costs.length > 0 && <ExpenseActions />}
+              </div>
+            </div>
+            <StageOverview stage={s} parties={parties} label={label} level={sLevel}
+              onEdit={id => goToExpense(s.id, id)}
+              onCopy={source => {
+                const copy = copyExpenseSettings(source, uid());
+                if (!copy || s.costs.length >= 500) return;
+                patchStage(s.id, { costs: [...s.costs, copy] });
+                goToExpense(s.id, copy.id);
+                setNotice('귀속자와 배분 설정을 복사했습니다. 새 비용의 금액을 입력하세요.', true);
+              }} />
             {/* 3-1 & 3-2 통합: 좌측(신청인 측 지출비용) / 우측(피신청인 측 지출비용) */}
-            <div className="grid items-start gap-3.5 lg:grid-cols-2">
+            <div className="lc-expenses grid items-start gap-3.5 lg:grid-cols-2">
               {/* 좌측 컬럼: 신청인 측 */}
               <div className="min-w-0 space-y-3 rounded-xl border border-blue-200 bg-blue-50/20 p-3.5">
                 <div className="space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <span className="text-sm font-bold text-blue-950">
-                      신청인 측 지출 비용 ({applicantCosts.length}건)
+                      신청인 측 지출 비용 ({applicantCosts.length}건){expenseSummary(applicantCosts)}
                     </span>
                     <div className="flex flex-wrap gap-1.5">
                       {['변호사보수', '송달료', '기타 비용'].map((kind) => (
@@ -2064,7 +2406,7 @@ export default function PartyForm() {
                 <div className="space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <span className="text-sm font-bold text-slate-900">
-                      피신청인 측 지출 비용 ({opponentCosts.length}건)
+                      피신청인 측 지출 비용 ({opponentCosts.length}건){expenseSummary(opponentCosts)}
                     </span>
                     <div className="flex flex-wrap gap-1.5">
                       {['변호사보수', '송달료', '기타 비용'].map((kind) => (
@@ -2106,11 +2448,12 @@ export default function PartyForm() {
       })}
 
       {/* 3. 소송비용액확정신청 */}
-      <div className="space-y-3.5">
-        <Section id="cost-application" title="소송비용액확정신청" open>
+      <div className="lc-application space-y-3.5">
+        <Section key={caseRevision} id="cost-application" title={'소송비용액확정신청' + expenseSummary(applicationCosts)} open>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs text-slate-600">소송비용액확정신청에 지출한 비용을 입력하세요.</p>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {applicationCosts.length > 0 && <ExpenseActions />}
               {['인지대', '송달료', '서기료', '서류 발급비', '기타 비용'].map(
                 (kind) => (
                   <button
@@ -2144,7 +2487,12 @@ export default function PartyForm() {
 
       </div>
 
-        <div className="flex justify-end"><button type="button" className={button} onClick={() => goToStep('cost-orders')}>다음 · ② 부담주문 입력 →</button></div>
+        <div className="flex flex-wrap justify-end gap-2">
+          {previousPane && <button type="button" className={button} onClick={() => selectPane(previousPane[0])}>← 이전 · {previousPane[1]}</button>}
+          {nextPane
+            ? <button type="button" className={button} onClick={() => selectPane(nextPane[0])}>다음 · {nextPane[1]} 입력 →</button>
+            : <button type="button" className={button} onClick={() => goToStep('cost-orders')}>다음 · ② 부담주문 입력 →</button>}
+        </div>
       </section>
 
       <section id="cost-orders" hidden={navigation.step !== 'cost-orders'} tabIndex={-1} aria-labelledby="cost-orders-title" className="scroll-mt-40 space-y-4">
@@ -2153,7 +2501,8 @@ export default function PartyForm() {
           <p className="mt-1 text-sm text-slate-600">각 판결의 주문을 입력하고 적용 당사자·청구·비용 범위를 지정하세요. 지출액을 다시 입력할 필요는 없습니다.</p>
         </div>
         {!stages.length && <p className="text-sm text-slate-600">①에서 본안 심급과 참여 당사자를 먼저 선택하세요.</p>}
-        <BurdenOrderSection key={caseRevision} showSummary={false} stages={stages} parties={parties} label={label} omittedOrdersRef={omittedOrdersRef}
+        <BurdenOrderSection applicationCosts={applicationCosts} key={caseRevision} showSummary={false} stages={stages} parties={parties} label={label} omittedOrdersRef={omittedOrdersRef}
+          locate={navigation.step === 'cost-orders' ? target => goToStep('cost-orders', target) : undefined}
           onUpdateStageRules={(stageId, rules, orderInput, omittedRules) => patchStage(stageId, {
             rules, orderInput: orderInput || (rules.length ? 'entered' : 'pending'),
             ...(omittedRules !== undefined ? { omittedRules } : {}),
@@ -2170,9 +2519,9 @@ export default function PartyForm() {
         <div className="rounded-xl border border-blue-200 bg-blue-50/40 p-4">
           <h2 id="cost-results-title" className="text-xl font-bold text-slate-900">③ 계산 결과</h2>
         </div>
-        <CostReview parties={parties} stages={stages} applicationCosts={applicationCosts}
-          applicationCaseNumber={caseNumber} label={label} onGoToExpense={goToExpense}
-          statementNotes={statementNotes} onStatementNotesChange={saveStatementNotes}
+        <CostReview preview={preview} onPreviewChange={setPreview} parties={parties} stages={stages} applicationCosts={applicationCosts}
+          applicationCourt={court} applicationCaseNumber={caseNumber} label={label} onGoToExpense={goToExpense}
+          statementNotes={statementNotes} onStatementNotesChange={example ? undefined : saveStatementNotes}
           onGoToOrders={() => goToStep('cost-orders')} onGoToApplication={() => goToStep('cost-inputs', 'cost-application')}
           onGoToApplicationBasis={() => goToStep('cost-orders', 'application-burden')} />
         {stages.some(stage => stage.rules.length > 0) && <details className="rounded-xl border border-slate-200 bg-white p-4">
@@ -2185,6 +2534,37 @@ export default function PartyForm() {
           <button type="button" onClick={() => goToStep('cost-orders')}>← ② 부담주문 수정</button>
         </div>
       </section>}
+      <div className="lc-bottom" aria-label="지출 합계 및 사건 작업" role="region">
+        {showIssues && <div id="lc-issues" className="lc-issues">
+          <div className="flex items-center justify-between"><strong>입력 확인 · {summary.issues.length}건</strong>
+            <button type="button" onClick={() => setShowIssues(false)}>닫기</button></div>
+          {summary.issues.map((issue, i) => <button type="button" key={i} onClick={() => inspect(issue)}>
+            <span>{issue.message}{issue.relation && issue.relation.costIds.length > 1 && ` (관련 비용 ${issue.relation.costIds.length}건)`}</span><u>{issue.target === 'order' ? '부담주문' : issue.target === 'basis' ? '신청비용 기준' : '입력 위치'} 이동</u>
+          </button>)}
+        </div>}
+        <div className="lc-balance">
+          <div className="lc-totals" title="납부액에서 환급액을 뺀 금액입니다. 신청비용은 신청인 측에 포함하며 보수 한도와 부담 비율 적용 전입니다.">
+            <span>실지출{summary.partial ? ' (미완성 제외)' : ''}</span>
+            <span>신청인 측 <b>{won(summary.totals.applicant)}</b></span>
+            <span>피신청인 측 <b>{won(summary.totals.opponent)}</b></span>
+          </div>
+          <div className="lc-actions">
+            <span title="임시 자료는 이 탭에서만 복구할 수 있습니다. 계정에 보관하려면 저장하세요.">
+              {isSaving ? '저장 중' : !dirty ? recordId ? '저장 완료' : activeExample ? '예시 불러옴' : '새 자료' :
+                storage === 'failed' ? '미저장 · 임시저장 불가' : backup ? '미저장 · 복구 대기' :
+                written === snapshot ? '미저장 · 탭 임시보관' : '미저장'}
+            </span>
+            {summary.issues.length > 0 && <button type="button" className="lc-warning" aria-controls="lc-issues" aria-expanded={showIssues}
+              onClick={() => setShowIssues(!showIssues)}>입력 확인 {summary.issues.length}건</button>}
+            <button type="button" className={button} disabled={caseOperationPending} onClick={startNewCase}>신규</button>
+            <button type="button" className={button} disabled={caseOperationPending} onClick={() => void saveCurrentCase()}>저장</button>
+            <button type="button" className="lc-primary" onClick={() => goToStep('cost-results')}>계산</button>
+            <button type="button" className={button} disabled={!summary.ready}
+              title={summary.ready ? '계산서 미리보기 · PDF 인쇄 · HWPX 저장' : '비용과 부담주문을 확인하세요.'}
+              onClick={() => { goToStep('cost-results'); setPreview(true); }}>계산서 출력</button>
+          </div>
+        </div>
+      </div>
       {notice && (
         <div
           role="status"

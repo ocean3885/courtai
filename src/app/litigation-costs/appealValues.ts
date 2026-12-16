@@ -1,5 +1,5 @@
 import { isApplicantSideParty, stageLevel, type AppealAppellantSide, type AppealClaimValues, type AppealRole, type AppealValues, type AppellantSelection, type Level, type Party, type PartySide, type Rule, type Stage } from './caseInput';
-import { appealCounterFilingIssue, hasCounterAppeal, isNewAppealCounter } from './appealCounter';
+import { counterPartyIds, appealCounterFilingIssue, hasCounterAppeal, isNewAppealCounter } from './appealCounter';
 
 export const appealBurdenMode = '각자의 항소로 인한 비용 부담';
 export const cassationBurdenMode = '각자의 상고로 인한 비용 부담';
@@ -142,6 +142,7 @@ export function appealValueIssues(stage: Stage, parties: Party[]): string[] {
     else if (appealPortionValue(values.counter, rule.appealPart) === BigInt(0))
       issues.push(`반소 ${rule.appealPart} 불복분에 ${appellant}이 없는데 부담 주문이 지정되었습니다.`);
   }
+  const counterIds = counterPartyIds(stage, parties);
   for (const { name, claim, plaintiffSide } of claims) {
     if (!claim) { issues.push(`${name} 불복분 입력을 확인하세요.`); continue; }
     const initialIssueCount = issues.length;
@@ -159,7 +160,7 @@ export function appealValueIssues(stage: Stage, parties: Party[]): string[] {
       for (const id of part.partyIds) {
         const party = parties.find(p => p.id === id);
         const expectedApplicantSide = role === '원고' ? plaintiffSide === '신청인측' : plaintiffSide === '피신청인측';
-        if (!party || !stage.members[id] || (plaintiffSide && isApplicantSideParty(party) !== expectedApplicantSide))
+        if (!party || !stage.members[id] || (name === '반소' && counterIds && !counterIds.includes(id)) || (plaintiffSide && isApplicantSideParty(party) !== expectedApplicantSide))
           issues.push(`${name} ${role} ${appellant}의 참여·지위를 확인하세요.`);
         if (seen.has(id)) issues.push(`${name}에서 한 당사자가 원고·피고 양쪽 ${appellant}으로 선택되었습니다.`);
         seen.add(id);

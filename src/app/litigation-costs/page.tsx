@@ -1,19 +1,44 @@
+'use client';
+
+import { Suspense } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { useAuth } from '@/components/auth/AuthProvider';
 import { MainLayout } from '@/components/layout';
 
+import './workspace.css';
+import { examples } from './examples';
 import PartyForm from './PartyForm';
 
 export default function LitigationCostsPage() {
+  return <Suspense fallback={<p>소송비용 입력 화면을 준비하고 있습니다.</p>}><Workspace /></Suspense>;
+}
+
+function Workspace() {
+  const router = useRouter();
+  const params = useSearchParams();
+  const id = params.get('example');
+  const example = examples.find(item => item.id === id);
+  const { user } = useAuth();
+  const account = user ? String(user.id) : 'guest';
+  if (id !== null && !example) return <MainLayout wide>
+    <div className="p-5">등록되지 않은 예시입니다. <a className="underline" href="/litigation-costs">소송비용액확정으로 이동</a></div>
+  </MainLayout>;
   return (
     <MainLayout wide>
-      <div className="mx-auto max-w-6xl px-4 py-6 md:px-6">
-        <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
-          <h1 className="text-3xl font-bold text-slate-900">소송비용액확정</h1>
+      <div className="lc-workspace">
+        <div className="lc-title">
+          <h1 className="text-lg font-bold text-slate-900">소송비용액확정{example && ` · 예시 ${example.no} ${example.title}`}</h1>
           <p className="text-sm text-slate-600">
-            사건 자료를 입력하고 로그인한 계정에 저장할 수 있습니다.
+            Enter 다음 입력 · Shift + Enter 이전 입력 · Ctrl + S 계정 저장
           </p>
         </div>
         <div data-case-form>
-          <PartyForm />
+          <PartyForm
+            key={example ? `example-${example.id}-${account}` : account}
+            account={account}
+            example={example}
+            onSelectExample={(next) => router.push(`/litigation-costs?example=${next.id}`)}
+          />
         </div>
       </div>
     </MainLayout>

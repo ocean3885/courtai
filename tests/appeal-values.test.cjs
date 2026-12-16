@@ -93,12 +93,12 @@ test('항소심에서 처음 제기한 반소는 항소인·불복금액·인지
   assert.deepEqual(result.main.expenses.filter(e => e.cost.kind === '변호사보수').map(e => [e.cost.claim, e.feeBasis]),
     [['본소', 100000000n], ['반소', 50000000n]]);
   assert.deepEqual(result.main.lines.filter(line => line.kind.includes('인지대')).map(line => [line.kind, money(line.amount)]),
-    [['신규 반소 제기 인지대', '230,000원'], ['본소 항소 인지대 · 본소', '0원']]);
+    [['인지대 (신규반소)', '230,000원'], ['인지대 (본소항소) · 본소', '0원']]);
   const html = renderToStaticMarkup(createElement(CostStatementModal, { ...restored, label: p => p.name, onClose() {} }));
   assert.match(html, /제2심 소가\s*:\s*150,000,000원/);
   assert.match(html, /신규 반소 소가 50,000,000원 · 2026나123/);
   assert.doesNotMatch(html, /반소 원고 불복분 15,000,000원/);
-  assert.match(html, /신규 반소 제기 인지대/);
+  assert.match(html, /인지대 \(신규반소\)/);
   assert.match(reviewAutomaticApplicationCosts([cost('app', 'a', '인지대', 1000)], parties, restored.stages).errors[0], /부담률을 직접 입력/);
   const linkedApplication = reviewAutomaticApplicationCosts([cost('app', 'a', '인지대', 1000, {
     application: { opponentIds: [], orderReferences: { a: { b: { stageId: s.id, ruleId: 'filing' } } } },
@@ -228,7 +228,7 @@ test('반소만 상고한 경우 상고심 인지대와 보수는 독립된 불�
   const html = renderToStaticMarkup(createElement(CostStatementModal, { ...restored, label: p => p.name, onClose() {} }));
   assert.match(html, /제3심 소가\s*:\s*12,000,000원/);
   assert.match(html, /반소 원고 불복분 12,000,000원/);
-  assert.match(html, /상고심 인지대/);
+  assert.match(html, /인지대 \(상고심\)/);
   s.costs[2].claim = '본소';
   assert.match(reviewCosts([s], parties).errors.join(' '), /상고하지 않은 청구/);
 });
@@ -410,7 +410,7 @@ test('반소 확장 인지대 전용 주문은 항소장 인지대와 확정신�
     cost('extension-stamp', 'b', '인지대', 13922000, { claim: '반소', stampEntry: 'expansion', expansionId: expansion.id })];
   s.rules = [rule('appeal-rule', '반소', '2측 전부 부담', { appealPart: '피고' })];
   const pending = reviewCosts([s], parties);
-  assert.match(pending.errors.join(' '), /청구확장 인지대.*부담 관계/);
+  assert.match(pending.errors.join(' '), /인지대 \(반소 청구확장\).*부담 관계/);
   assert.deepEqual(pending.expenses.map(expense => expense.cost.id), ['appeal-stamp']);
   const statement = () => renderToStaticMarkup(createElement(CostStatementModal, {
     parties, stages: [s], applicationCosts: [], label: party => party.name, onClose: () => {},
@@ -427,8 +427,9 @@ test('반소 확장 인지대 전용 주문은 항소장 인지대와 확정신�
   assert.equal(money(result.application.lines[0].amount), '30원');
   assert.equal(result.stageResults[0].counterValue, 626196802n);
   const printed = statement();
-  assert.match(printed, /반소 청구확장 인지대/);
-  assert.match(printed, /항소 입력 소가/);
+  assert.match(printed, /인지대 \(반소 청구확장\)/);
+  assert.match(printed, /제2심 소가/);
+  assert.match(printed, /반소 청구확장/);
   assert.match(printed, /13,922,000/);
   assert.doesNotMatch(printed, /title="비용과 부담 주문의 입력을 완료하세요\."/);
   const data = { court: '', caseNumber: '', applicationDate: '', parties, stages: [s], applicationCosts: [] };

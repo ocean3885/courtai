@@ -32,7 +32,10 @@ export async function POST(request: NextRequest) {
 
     const token = createAuthToken({ id: user.id, password: user.password });
 
-    const response = NextResponse.json({ success: true, user: { name: user.name, role: user.role } });
+    const response = NextResponse.json({
+      success: true,
+      user: { id: user.id, username: user.username, name: user.name, role: user.role },
+    });
     response.cookies.set('auth_token', token, {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',

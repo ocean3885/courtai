@@ -1,8 +1,8 @@
-import type { Party, Stage, StatementNotes } from './caseInput';
+import type { Party, StatementNotes } from './caseInput';
 import type { ReviewedExpense } from './costReview';
 import type { LitigationCalculation } from './litigationCalculation';
 import {
-  buildCourtFootnotes, buildStageExpenseRows, formatExpenseRemarkLines, formatSubtotalRemarks,
+  buildStageExpenseRows, formatExpenseRemarkLines, formatSubtotalRemarks,
   hasRespondentColumn,
 } from './statementPresentation';
 
@@ -33,7 +33,7 @@ function expenseBasis(expense: ReviewedExpense | undefined) {
 }
 
 export function buildStatementNotes(
-  stages: Stage[], parties: Party[], calculation: LitigationCalculation,
+  parties: Party[], calculation: LitigationCalculation,
   label: (party: Party) => string, notes?: StatementNotes,
 ) {
   const names = new Map(parties.map(party => [party.id, label(party)]));
@@ -74,15 +74,13 @@ export function buildStatementNotes(
   const applicationSubtotal = remark(['application-total'], [], [calculation.applicationTotal.toString()]);
   const grandTotal = remark(['grand-total'], grandTotalLines,
     [calculation.totals.applicant.toString(), calculation.totals.respondent.toString()]);
-  const footnotes = buildCourtFootnotes(stages, parties, calculation)
-    .map(note => resolve('footnote:' + note.id, note.text));
-  const needsReview = footnotes.some(note => note.needsReview) ||
+  const needsReview =
     (stageRows.length > 0 && (mainSubtotal.needsReview || stageRows.some(result =>
       result.subtotal.needsReview || result.rows.some(row => row.remark.needsReview)))) ||
     (applicationRows.length > 0 && (applicationSubtotal.needsReview || applicationRows.some(row => row.remark.needsReview))) ||
     ((stageRows.length > 0 || applicationRows.length > 0) && grandTotal.needsReview);
   return {
-    twoColumns, stageRows, applicationRows, mainSubtotal, applicationSubtotal, grandTotal, footnotes,
+    twoColumns, stageRows, applicationRows, mainSubtotal, applicationSubtotal, grandTotal,
     customFootnotes: notes?.customFootnotes ?? [], needsReview,
   };
 }

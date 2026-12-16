@@ -149,3 +149,56 @@ test('기존 중복 선택은 해제 가능하고 본소·반소 및 다른 심�
   const appeal = { ...s, id: 'appeal', level: '항소심', rules: [{ ...one, id: 'appeal-rule' }] };
   assert.deepEqual(conflictingOrderPairs(appeal, appeal.rules[0]), []);
 });
+
+const { orderCoverage } = load('src/app/litigation-costs/orderCoverage.ts');
+const { separateBurdenPreset, splitPartyOrder } = load('src/app/litigation-costs/burdenOrders.ts');
+const { workspaceSummary } = load('src/app/litigation-costs/workspaceTools.ts');
+
+test('적용 관계 확인은 일부 항소의 1심 잔존 주문과 소송총비용 주문을 모두 반영한다', () => {
+  const stages = fixture();
+  const { groups, issues } = orderCoverage(stages, parties);
+  assert.deepEqual(issues, []);
+  assert.deepEqual(groups.map(g => [g.total, g.sources, g.missing.length]), [[3,[0,1],0],[2,[1],0]]);
+  stages[1].rules[0].scope = '항소심 비용';
+  stages[1].rules[0].right = ['d'];
+  assert.deepEqual(orderCoverage(stages, parties).groups[1].missing.map(([a,b]) => [a.id,b.id]), [['a','c']]);
+});
+
+test('일부반소와 공동청구의 심급별 관계 수는 본소 8개와 반소 2개다', () => {
+  const { parties, stages } = require('./fixtures/partial-counter.cjs')();
+  const { groups, issues } = orderCoverage(stages, parties);
+  assert.deepEqual(issues, []);
+  assert.deepEqual(groups.map(g => g.total), [8,2,8,2]);
+  assert.ok(groups.every(g => g.sources[0] === 1 && !g.missing.length));
+});
+
+test('상대방별 주문 분리는 전체 관계와 비율을 유지하고 직접 지정 및 연대 분담은 보호한다', () => {
+  const stages = fixture();
+  const before = summarizeOrders(stages, parties).rows;
+  const rule = stages[0].rules[0];
+  let i = 0;
+  stages[0].rules = splitPartyOrder(rule, 'right', () => 'part-' + ++i);
+  assert.deepEqual(stages[0].rules.map(r => r.right), [['b'],['c'],['d']]);
+  assert.equal(new Set(stages[0].rules.map(r => r.id)).size, 3);
+  const signature = rows => rows.map(r => [r.owner, r.opponent, r.source, r.rule.mode, r.rule.n, r.rule.d]);
+  assert.deepEqual(signature(summarizeOrders(stages, parties).rows), signature(before));
+  for (const patch of [{ leftLiability:'연대' }, { scope:'선택 비용' }, { mode:'원문만 기록' }])
+    assert.equal(splitPartyOrder({...rule, ...patch}, 'right', () => 'id'), undefined);
+});
+
+test('본소 원고·반소 피고 간편 지정은 신청인 지위가 피고인 일부반소에서도 대상과 기존 ID를 유지한다', () => {
+  const s = fixture()[0];
+  s.counter = '반소';
+  s.partialCounter = { counterPlaintiffIds:['a'], counterDefendantIds:['d'] };
+  const rules = separateBurdenPreset(s, [{...s.rules[0], claim:'본소와 반소'}], false, 'counter');
+  assert.deepEqual(rules.map(r => [r.id, r.mode, r.right]), [['r1','2측 전부 부담',['b','c','d']],['counter','1측 전부 부담',['d']]]);
+  assert.deepEqual(separateBurdenPreset(s, rules, false, 'ignored'), rules);
+});
+
+test('중복 주문과 미입력 경고는 각각 수정할 주문을 가리킨다', () => {
+  const [s] = fixture();
+  s.rules.push({...s.rules[0],id:'duplicate'}, {...s.rules[0],id:'empty',left:[],right:[]});
+  const summary = workspaceSummary(parties,[s],[]);
+  assert.deepEqual(summary.issues.filter(e=>e.ruleId).map(e=>e.ruleId), ['r1','duplicate','empty']);
+  assert.ok(orderCoverage([s], parties).issues.some(m=>m.includes('중복')));
+});

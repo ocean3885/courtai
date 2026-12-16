@@ -1,8 +1,13 @@
 import { type Party, type Stage } from './caseInput';
-import { add, burden, nothing, resolveRuleRoutes, subtract, truncateWon, type Amount, type reviewCosts } from './costReview';
+import { add, burden, fraction, nothing, resolveRuleRoutes, subtract, truncateWon, type Amount, type reviewCosts } from './costReview';
 import { type reviewApplicationCosts } from './applicationCosts';
 import { relationKey } from './relationIndex';
-import { appealCounterFilingIds, isNewAppealCounter } from './appealCounter';
+import { hasPartialCounter } from './calculationSupport';
+import { counterPartyIds } from './appealCounter';
+
+function truncateTens(amount: Amount): Amount {
+  return fraction(amount.n / (amount.d * 10n) * 10n);
+}
 
 export function absoluteAmount(amount: Amount): Amount {
   return amount.n < BigInt(0) ? subtract(nothing, amount) : amount;
@@ -14,7 +19,7 @@ function cannotRecover(stages: Stage[], owner: string, debtor: string): boolean 
   if (!relevant.length) return false;
   try {
     return relevant.every(({ stage, index }) => {
-      const filingIds = isNewAppealCounter(stage) ? appealCounterFilingIds(stage.appealCounterFiling) : undefined;
+      const filingIds = counterPartyIds(stage);
       const claims = stage.counter && (!filingIds || filingIds.includes(owner) && filingIds.includes(debtor)) ? ['본소', '반소'] as const : ['본소'] as const;
       return claims.every(claim => {
         const routes = resolveRuleRoutes(stages, index, owner, undefined, claim).filter(r => r.debtor === debtor);
@@ -35,6 +40,7 @@ export function settleCosts(
   application: ReturnType<typeof reviewApplicationCosts>,
   stages: Stage[] = [],
 ) {
+  const beforeOffset = hasPartialCounter(stages);
   const mainAmounts = new Map<string, Amount>(), applicationAmounts = new Map<string, Amount>();
   const relationships = new Set<string>();
   for (const [lines, amounts] of [[main.lines, mainAmounts], [application.lines, applicationAmounts]] as const) {
@@ -54,7 +60,11 @@ export function settleCosts(
       const net = subtract(forward, reverse);
       const applicationAmount = applicationAmounts.get(relationKey(a.id, b.id)) ?? nothing;
       const applicationUnallocated = application.unallocatedRelations?.has(relationKey(a.id, b.id)) ?? false;
-      const combinedAmount = add(net, applicationAmount);
+      // The worked partial-counterclaim case includes application costs in
+      // the applicant's recovery and truncates each direction before offset.
+      const grossForward = add(forward, applicationAmount);
+      const offset = beforeOffset ? { forward: truncateTens(grossForward), reverse: truncateTens(reverse) } : undefined;
+      const combinedAmount = offset ? subtract(offset.forward, offset.reverse) : add(net, applicationAmount);
       const respondentRecoveryExcluded = !main.ownerTotals.has(b.id) && cannotRecover(stages, b.id, a.id);
       const respondentAssumedZero = !main.ownerTotals.has(b.id) && !respondentRecoveryExcluded;
       let missing = '';
@@ -62,12 +72,14 @@ export function settleCosts(
       else if (!main.ownerTotals.has(a.id)) missing = '신청인 지출 비용을 입력하세요. 반영할 비용이 없으면 0원을 입력하세요.';
       const negative = combinedAmount.n < BigInt(0);
       const exactPayable = absoluteAmount(combinedAmount);
-      const payable = truncateWon(exactPayable);
+      const payable = offset ? exactPayable : truncateWon(exactPayable);
       return { a, b, forward, reverse, net, applicationAmount, applicationUnallocated, combinedAmount, missing,
         applicantEntered: main.ownerTotals.has(a.id), respondentEntered: main.ownerTotals.has(b.id),
         respondentRecoveryExcluded, respondentAssumedZero,
         negative, payer: negative ? a : b, receiver: negative ? b : a,
-        payable, discarded: subtract(exactPayable, payable) };
+        payable, offset, discarded: offset
+          ? add(subtract(grossForward, offset.forward), subtract(reverse, offset.reverse))
+          : subtract(exactPayable, payable) };
     }),
   );
 }

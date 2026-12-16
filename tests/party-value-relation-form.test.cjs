@@ -86,7 +86,7 @@ test('항소인 측 또는 양측 선택은 참여 당사자 지위의 기본값
     },
   };
   states[4] = [first, appeal];
-  states[5] = '항소심';
+  selectTab(f, '항소심');
   const current = () => states[4][1];
   const select = (label, value) => {
     const field = nodes(f.render(), n => n.type === 'select' && n.props['aria-label'] === label)[0];
@@ -196,7 +196,7 @@ test('상대방 배분 기준 누락 시 ③ 결과의 이동 링크로 ① 비�
   stage.rules[0].rightMethod = '';
   const step = id => nodes(f.render(), n => n.type === 'section' && n.props.id === id)[0];
 
-  const inputDetails = nodes(step('cost-inputs'), n => n.type === 'details' && text(n).includes('상세 배분 설정 (선택)'))[0];
+  const inputDetails = nodes(step('cost-inputs'), n => n.type === 'details' && text(n).startsWith('상세 배분 설정 (선택)'))[0];
   assert.equal(inputDetails.props.open, true);
   assert.equal(step('cost-orders').props.hidden, true);
   assert.equal(step('cost-results'), undefined);
@@ -321,11 +321,12 @@ test('1심과 상고심의 보수 산정 소가는 각각 해당 심급의 본�
   const first = f.current();
   const final = { ...first, id: 'final', level: '상고심', value: '6000000', counterValue: '9000000' };
   states[4] = [first, { ...first, id: 'appeal', level: '항소심', value: '2000000', counterValue: '3000000' }, final];
+  selectTab(f, '1심');
   const summary = () => nodes(f.render(), n => n.props.role === 'status' && text(n).includes('보수 산정에 적용할 소가'));
   assert.equal(summary().length, 1);
   assert.match(text(summary()[0]), /보수 산정에 적용할 소가80,000,000원/);
 
-  states[5] = '상고심';
+  selectTab(f, '상고심');
   assert.equal(summary().length, 1);
   assert.match(text(summary()[0]), /보수 산정에 적용할 소가15,000,000원/);
   const absorb = nodes(f.render(), n => n.type === 'input' && n.props.name === 'counter-fee-mode-final' && n.props.value === '흡수')[0];
@@ -345,6 +346,7 @@ test('상급심은 1심 본소 원고 측을 재선택하지 않고 저장된 �
   assert.equal(sideSelect(), undefined);
 
   checkbox('상고심').props.onChange({ target: { checked: true } });
+  selectTab(f, '상고심');
   const last = () => states[4].find(s => s.level === '상고심');
   assert.equal(last().mainValueTarget, '신청인측');
   setAppealMode(f, false);
@@ -369,6 +371,7 @@ test('상고심의 청구별 불복금액, 합계 인지대와 직접 입력 초
   const beforeAppeal = structuredClone(appeal);
   const checkbox = label => nodes(nodes(f.render(), n => n.type === 'label' && text(n) === label)[0], n => n.type === 'input')[0];
   checkbox('상고심').props.onChange({ target: { checked: true } });
+  selectTab(f, '상고심');
   const current = () => states[4].find(s => s.level === '상고심');
   current().mainValueTarget = appeal.mainValueTarget;
   for (const name of ['신청인 1 a', '신청인 2 a2', '피신청인 1 b']) {
@@ -490,7 +493,7 @@ test('일부반소를 켰을 때만 반소원고·반소피고 대상을 선택�
   root = f.render();
   assert(text(root).includes('반소원고(본소 피고 중 선택)'));
   assert(text(root).includes('반소피고(본소 원고 중 선택)'));
-  assert(text(root).includes('상환액 계산과 PDF 인쇄는 계산 로직 연결 후 사용할 수 있습니다'));
+  assert(text(root).includes('화면에서 상환액을 확인할 수 있습니다'));
   assert.equal(nodes(root, n => n.type === 'select' && n.props['aria-label']?.endsWith('반소 지위')).length, 0);
   const counterPlaintiffs = nodes(root, n => n.type === 'fieldset' && text(n).startsWith('반소원고(본소 피고 중 선택)'))[0];
   nodes(counterPlaintiffs, n => n.type === 'input' && n.props.type === 'checkbox')[0].props.onChange({ target: { checked: true } });
@@ -498,6 +501,7 @@ test('일부반소를 켰을 때만 반소원고·반소피고 대상을 선택�
   const counterDefendants = nodes(root, n => n.type === 'fieldset' && text(n).startsWith('반소피고(본소 원고 중 선택)'))[0];
   nodes(counterDefendants, n => n.type === 'input' && n.props.type === 'checkbox')[0].props.onChange({ target: { checked: true } });
   assert.deepEqual(f.current().partialCounter, { counterPlaintiffIds: ['b'], counterDefendantIds: ['a'] });
+  assert.match(text(f.render()), /반소 선택 당사자 기준 관계 1개/);
 });
 
 test('양측 관계 버튼은 설명만 저장하며 1심 소가·양측 보수 한도 유지, 기타도 저장 복원', () => {
@@ -540,7 +544,7 @@ test('항소심 본소 원고만·반소 양측 불복분을 입력하면 청구
   const appeal = { ...first, id: 'appeal', level: '항소심', value: '', counterValue: '', costs: [], rules: [],
     members: { a: { role: '', number: '1', value: '', counterRole: '' }, b: { role: '', number: '1', value: '', counterRole: '' } } };
   states[4] = [first, appeal];
-  states[5] = '항소심';
+  selectTab(f, '항소심');
   const current = () => states[4][1];
   const find = (type, label) => nodes(f.render(), n => n.type === type && n.props['aria-label'] === label)[0];
   setAppealMode(f, true);
@@ -660,7 +664,7 @@ test('저장된 기본 부담 주문만 연결된 당사자는 삭제할 수 있
   for (const edited of [false, true]) {
     const f = setup();
     const button = name => nodes(f.render(), n => n.type === 'button' && text(n).trim() === name)[0];
-    button('새 자료').props.onClick();
+    button('신규').props.onClick();
     button('+ 신청인 추가').props.onClick();
 
     const stage = f.current();
@@ -671,6 +675,9 @@ test('저장된 기본 부담 주문만 연결된 당사자는 삭제할 수 있
     if (edited) stage.rules[0].mode = '각자 부담';
     states[12] = 14;
 
+    const row = nodes(f.render(), n => n.type === 'button' && n.props['aria-label'] === '신청인 1 선택')[0];
+    assert.equal(row.props['aria-pressed'], false);
+    row.props.onClick();
     const remove = nodes(f.render(), n => n.type === 'button' && n.props['aria-label'] === '신청인 1 삭제')[0];
     remove.props.onClick();
     assert.equal(states[3].some(p => p.id === 'a'), edited);
@@ -683,7 +690,7 @@ test('저장된 기본 부담 주문만 연결된 당사자는 삭제할 수 있
 function detailedStampFixture() {
   const f = setup(true);
   f.current().level = '항소심';
-  states[5] = '항소심';
+  selectTab(f, '항소심');
   f.current().costs = [];
   f.current().appealValues = {
     main: { plaintiff: { partyIds: ['a'], amount: '20000000' }, defendant: { partyIds: [], amount: '' } },
@@ -736,8 +743,8 @@ test('반소를 체크하면 신규 제기와 기존 반소를 분기하고 신�
   assert.match(text(appealValueTotal(f)), /150,000,000원/);
 
   const stamp = () => stampSection(f, '피신청인측');
-  assert.deepEqual(nodes(stamp(), n => n.type === 'strong').map(text), ['인지대', '345,000원', '310,500원']);
-  assert.match(text(stamp()), /신규 반소 제기 인지대/);
+  assert.deepEqual(nodes(stamp(), n => n.type === 'strong').map(text), ['인지대 (신규반소)', '345,000원', '310,500원']);
+  assert.match(text(stamp()), /인지대 \(신규반소\)/);
   assert.match(text(stamp()), /소가 기준 인지액 \(참고\)/);
   assert.match(text(stamp()), /본소와 목적이 같은 반소장의 차액은 반영하지 않습니다\./);
   enterAmount(stamp(), '납부액 (원)', '250000');
@@ -807,7 +814,8 @@ test('항소범위와 안분 기준은 청구별 통합 영역에 모으고 비�
   assert.equal(nodes(integrated, n => n.type === 'section' && n.props.id?.startsWith('allocation-')).length, 2);
   const counterSettings = integrated.props.children.find(n => n?.props?.['aria-label'] === '반소 설정');
   assert(counterSettings);
-  const feeSettings = integrated.props.children[integrated.props.children.indexOf(counterSettings) + 1];
+  const feeSettingsRow = integrated.props.children[integrated.props.children.indexOf(counterSettings) + 1];
+  const feeSettings = feeSettingsRow?.type === 'fieldset' ? feeSettingsRow : feeSettingsRow?.props?.children?.[0];
   assert.equal(feeSettings.type, 'fieldset');
   assert.equal(text(feeSettings.props.children[0]), '보수 산정 시 본소·반소 소가 적용');
   assert(text(root).indexOf('항소범위·소가·비용 안분') < text(root).indexOf('② 소송비용부담 주문'));
@@ -920,7 +928,7 @@ test('항소심 인지대는 측별 합계 입력칸 하나를 표시하고 입�
   const f = detailedStampFixture();
   const root = f.render();
   assert.equal(f.current().costs.length, 0);
-  assert(text(root).includes('항소심 인지대'));
+  assert(text(root).includes('인지대 (항소심)'));
   assert.equal(nodes(root, n => n.type === 'select' && n.props['aria-label'] === '비용 발생 범위').length, 0);
   assert.equal(nodes(root, n => n.type === 'button' && text(n) === '자동 연결로 돌아가기').length, 0);
   assert.match(text(stampSection(f)), /본소·반소 인지대는 합산해/);
@@ -1076,7 +1084,7 @@ test('항소범위 변경은 기존 금액·귀속을 보존하고 명시적으�
   assert.equal(f.current().costs[0].payer, 'a');
   assert.equal(f.current().costs[0].claim, '본소');
   assert(text(stampSection(f)).includes('항소범위 변경으로 확인이 필요한 인지대'));
-  clickText(stampSection(f), '기존 금액을 이 구역으로 이동 · 반소 항소 인지대 · 피고 불복분');
+  clickText(stampSection(f), '기존 금액을 이 구역으로 이동 · 인지대 (반소항소 · 피고 불복분)');
   assert.equal(f.current().costs[0].paid, '1234');
   assert.equal(f.current().costs[0].claim, '반소');
   assert.equal(f.current().costs[0].appealPart, '피고');
@@ -1091,7 +1099,7 @@ test('기존 공동 인지대는 불러온 상태로 보존하고 합계 검증 
   const before = structuredClone(f.current().costs);
   f.render();
   assert.deepEqual(f.current().costs, before);
-  for (const title of ['본소 항소 인지대', '반소 항소 인지대 · 피고 불복분']) {
+  for (const title of ['인지대 (본소항소)', '인지대 (반소항소 · 피고 불복분)']) {
     enterAmount(stampSection(f), title + ' 납부액 (원)', '200');
     enterAmount(stampSection(f), title + ' 환급액 (원)', '50');
     enterAmount(stampSection(f), title + ' 인정액 (원)', '150');
@@ -1099,7 +1107,7 @@ test('기존 공동 인지대는 불러온 상태로 보존하고 합계 검증 
   clickText(stampSection(f), '합계 확인 후 나누기');
   assert.deepEqual(f.current().costs, before, '합계 불일치 시 원본 보존');
   assert(text(stampSection(f)).includes('납부액 합계가 기존 내역과 같아야 합니다.'));
-  for (const title of ['본소 항소 인지대', '반소 항소 인지대 · 피고 불복분']) {
+  for (const title of ['인지대 (본소항소)', '인지대 (반소항소 · 피고 불복분)']) {
     enterAmount(stampSection(f), title + ' 납부액 (원)', '250');
     enterAmount(stampSection(f), title + ' 인정액 (원)', '160');
   }
@@ -1176,7 +1184,7 @@ function singleApplicantAppealFixture() {
       },
     ],
   };
-  states = { 3: parties, 4: [appeal], 5: '항소심' };
+  states = { 3: parties, 4: [appeal], 5: appeal.id };
   const alloc = claim => nodes(f.render(), n => n.type === 'section' && n.props.id === `allocation-appeal-${claim}`)[0];
   const sideBox = (claim, title) => nodes(alloc(claim), n => n.type === 'div' && n.props.className === 'min-w-0 space-y-2.5' && text(n).startsWith(title))[0];
   const summaryOf = claim => text(nodes(alloc(claim), n => n.type === 'h4')[0]);
@@ -1231,7 +1239,7 @@ test('항소심에서 단독 당사자 측은 비용 안분용 소가 입력 대
     .props.onChange({ currentTarget: { value: '200000', selectionStart: 6, setSelectionRange() {} } });
   const stampCalc = calculateLitigationCosts(states[3], states[4], []);
   assert.deepEqual(stampCalc.main.errors, []);
-  const counterFilingLines = stampCalc.main.lines.filter(l => l.kind === '신규 반소 제기 인지대');
+  const counterFilingLines = stampCalc.main.lines.filter(l => l.kind === '인지대 (신규반소)');
   assert.deepEqual(counterFilingLines.map(l => [l.owner, l.amount.n]), [['b', 150000n], ['b2', 50000n]]);
 });
 
@@ -1296,4 +1304,118 @@ test('지출비용과 소송비용액확정신청 추가 시 새 입력 항목�
   const appCards = nodes(appSection(), n => n.type === 'div' && n.props.className?.includes('grid gap-2.5 lg:grid-cols-2'))[0];
   assert.deepEqual(nodes(appCards, n => n.type === 'strong').map(text), ['기타 비용', '서기료', '인지대']);
   assert.deepEqual(states[7].map(c => c.kind), ['인지대', '서기료', '기타 비용']);
+});
+
+test('일부반소 예제는 새 탭으로 열고 바로 수정·저장하거나 금액·이름 비우기 및 초기화를 할 수 있다', () => {
+  const main = setup();
+  clickText(main.render(), '예시');
+  const link = nodes(main.render(), n => n.type === 'a' && n.props.target === '_blank' &&
+    n.props.href === '/litigation-costs?example=partial-counter')[0];
+  assert.match(link.props.rel, /noopener/);
+  states = {};
+  const render = () => { cursor = 0; return expand(loaded.exports.default({ example: load('src/app/litigation-costs/examples.ts').examples.find(row => row.id === 'partial-counter') })); };
+  const demo = render();
+  assert.match(text(demo), /15,245,400원/);
+  assert.doesNotMatch(text(demo), /연습용 · 저장 안 됨|사건 구성|이 유형으로 새 사건 작성/);
+  assert.ok(nodes(demo, n => n.props.id === 'lc-save').length > 0);
+  assert.ok(nodes(demo, n => n.type === 'button' && text(n) === '불러오기').length > 0);
+  assert.ok(nodes(demo, n => n.type === 'button' && text(n) === '신규').length > 0);
+  assert.equal(states[3].length, 6);
+  const initialParties = states[3];
+  const initialStages = states[4];
+  clickText(demo, '금액·이름 비우기');
+  assert.ok(states[3].every(p => !p.name));
+  assert.equal(states[4].length, initialStages.length);
+  assert.ok(states[4].every((s, i) => s.rules.length === initialStages[i].rules.length && !s.value));
+  clickText(render(), '예시 초기화');
+  assert.deepEqual(states[3], initialParties);
+  assert.deepEqual(states[4], initialStages);
+  clickText(render(), '③ 계산 결과');
+  assert.match(text(render()), /4,764,820원/);
+
+  clickText(render(), '다른 예시');
+  const switchedLink = nodes(render(), n => n.type === 'a' && n.props.href === '/litigation-costs?example=basic-win')[0];
+  assert.ok(switchedLink);
+  assert.equal(switchedLink.props.target, undefined);
+  let prevented = false;
+  let closed = false;
+  switchedLink.props.onClick({
+    button: 0,
+    preventDefault() { prevented = true; },
+    currentTarget: { closest: () => ({ close() { closed = true; } }) },
+  });
+  assert.equal(prevented, true);
+  assert.equal(closed, true);
+  const switched = render();
+  assert.equal(states[3].length, 2);
+  assert.match(text(switched), /1,841,000원/);
+});
+
+function selectTab(f, name) {
+  const tab = nodes(f.render(), n => n.type === 'button' && n.props['aria-pressed'] !== undefined &&
+    text(n).startsWith(name))[0];
+  assert(tab, name);
+  tab.props.onClick();
+}
+
+test('기본사항에서 선택한 심급만 순차 이동하고 주문에서 복귀하면 하위 탭을 유지한다', () => {
+  const f = setup();
+  selectTab(f, '기본사항');
+  for (const name of ['당사자', '1심', '신청비용']) clickText(f.render(), '다음 · ' + name + ' 입력 →');
+  clickText(f.render(), '← 이전 · 1심');
+  clickText(f.render(), '② 부담주문 입력');
+  clickText(f.render(), '← ① 사건·비용 입력');
+  assert.equal(states[5], 'first');
+  selectTab(f, '전체');
+  assert.equal(states[5], 'all');
+});
+
+test('상급심 참여자 보충은 기존 번호를 보존하고 전체 해제는 마지막 참여자의 주문까지 확인한다', () => {
+  const f = setup();
+  const first = f.current();
+  delete first.members.a2;
+  const appeal = { ...first, id: 'appeal', level: '항소심', costs: [], rules: [],
+    members: { a2: { role: '', number: '17', value: '', counterRole: '', numberIsDefault: false } } };
+  states[4] = [first, appeal];
+  const current = () => states[4][1];
+  selectTab(f, '항소심');
+  clickText(f.render(), '1심 참여자 가져오기');
+  assert.deepEqual(Object.keys(current().members).sort(), ['a', 'a2', 'b', 'b2']);
+  assert.equal(current().members.a2.number, '17');
+  assert.equal(current().members.b.value, '');
+  clickText(f.render(), '전체 해제');
+  assert.equal(Object.keys(current().members).length, 4);
+  current().members.a2.numberIsDefault = true;
+  current().rules = [{ ...first.rules[0], left: [], right: ['b2'] }];
+  clickText(f.render(), '전체 해제');
+  assert.equal(Object.keys(current().members).length, 4);
+  current().rules = [];
+  clickText(f.render(), '전체 해제');
+  assert.deepEqual(current().members, {});
+  clickText(f.render(), '1심 참여자 가져오기');
+  assert.deepEqual(Object.keys(current().members).sort(), ['a', 'b', 'b2']);
+  clickText(f.render(), '전체 선택');
+  assert.equal(current().members.a2.number, '2');
+});
+
+test('일부반소 전체 소가는 반소 참여자만 포함한 공통 청구 한 건에 입력한다', () => {
+  const f = setup(true);
+  const s = f.current();
+  s.partialCounter = { counterPlaintiffIds: ['b'], counterDefendantIds: ['a', 'a2'] };
+  s.useCounterClaimRelations = true;
+  s.counterClaimRelations = [];
+  const panel = () => nodes(f.render(), n => n.props.id === 'allocation-first-반소')[0];
+  clickText(panel(), '전체 소가로 공통 청구 1건 입력');
+  const [row] = f.current().counterClaimRelations;
+  assert.equal(row.plaintiffId, 'b');
+  assert.deepEqual(row.defendantIds, ['a','a2']);
+  assert.equal(row.amount, s.counterValue);
+  assert.equal(row.common, true);
+  assert.equal(f.current().value, s.value);
+  assert.ok(!text(panel()).includes('전체 소가로 공통 청구 1건 입력'));
+  clickText(panel(), '상대방 복사');
+  const copy = f.current().counterClaimRelations[1];
+  assert.notEqual(copy.id, row.id);
+  assert.equal(copy.amount, '');
+  assert.deepEqual(copy.defendantIds, row.defendantIds);
 });

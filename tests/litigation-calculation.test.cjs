@@ -125,12 +125,12 @@ test('35081: 인정액 합계와 관계별 상계액을 구분하고 독립 검�
   assert(rows.includes('본안비용소계9,152,2337,600,000'));
   assert(rows.includes('신청비용소계233,2270'));
   assert(rows.includes('합계9,385,4607,600,000[신청인] 본안비용 9,152,233 ＋ 신청비용 233,227'));
-  assert.match(text(markup), /신청인 : 박경임, 박경순/);
-  assert.match(text(markup), /피신청인 : 박관수, 이보순/);
+  assert.match(text(markup), /신청인 : 원고들 \(2024가단5215484\)/);
+  assert.doesNotMatch(text(markup), /피신청인 : /);
   assert.match(text(html(View, f, { calculation: r })), /박경임, 박경순 1\/3 부담 · 박관수, 이보순 2\/3 부담/);
   assert.doesNotMatch(markup, /aria-label="적용 부담주문"/);
   assert.match(text(markup), /변호사보수의 소송비용산입에 관한 규칙 제3조에 의거 산정하면 7,400,000＋\(105,361,798－100,000,000\)×0\.04=7,614,471원/);
-  assert.match(text(markup), /절사액/);
+  assert.doesNotMatch(text(markup), /절사액/);
   // Original PDF is not an oracle: its 9,165,460 total omits the 220,000
   // clerk fee, and its Park repayment does not equal its printed formula.
   assert.notEqual(r.totals.applicant, 9165460n);
@@ -167,7 +167,7 @@ test('청구별 항소 인지대의 명칭·귀속·인정액을 화면과 PDF�
   assert.equal(result.mainTotals.applicant, 400n);
   for (const type of [View, Statement]) {
     const content = text(html(type, f, { calculation: result }));
-    assert(content.includes('반소 항소 인지대 · 피고 불복분'));
+    assert(content.includes('인지대 (반소항소 · 피고 불복분)'));
     assert(content.includes('400'));
   }
 });

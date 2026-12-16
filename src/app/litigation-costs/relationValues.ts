@@ -1,4 +1,4 @@
-import { appealCounterFilingIds, isNewAppealCounter } from './appealCounter';
+import { counterParticipants, counterPartyIds } from './appealCounter';
 import { usesClaimRelations, claimPlaintiffs, isApplicantSideParty, type ClaimRelation, type Party, type Stage } from './caseInput';
 
 export function stageClaimRelations(stage: Stage, claim: '본소' | '반소' = '본소'): ClaimRelation[] {
@@ -12,9 +12,7 @@ export function stageAllocateToClaimOpponents(stage: Stage, claim: '본소' | '�
 export function claimAllocationParties(stage: Stage, parties: Party[], claim: '본소' | '반소'): Party[] {
   const active = parties.filter(party => stage.members[party.id]);
   if (claim === '본소') return active;
-  const ids = isNewAppealCounter(stage) ? appealCounterFilingIds(stage.appealCounterFiling)
-    : stage.partialCounter ? [...stage.partialCounter.counterPlaintiffIds, ...stage.partialCounter.counterDefendantIds]
-    : null;
+  const ids = counterPartyIds(stage, parties);
   return ids ? active.filter(party => ids.includes(party.id)) : active;
 }
 
@@ -32,43 +30,34 @@ export function claimRelationParties(
       defendants: active.filter(p => isApplicantSideParty(p) !== mainIsApplicant),
     };
   }
-  if (isNewAppealCounter(stage)) {
-    const pSet = new Set(stage.appealCounterFiling?.plaintiffIds ?? []);
-    const dSet = new Set(stage.appealCounterFiling?.defendantIds ?? []);
-    return {
-      plaintiffs: active.filter(p => pSet.has(p.id)),
-      defendants: active.filter(p => dSet.has(p.id)),
-    };
-  }
-  if (stage.partialCounter) {
-    const pSet = new Set(stage.partialCounter.counterPlaintiffIds);
-    const dSet = new Set(stage.partialCounter.counterDefendantIds);
-    return {
-      plaintiffs: active.filter(p => pSet.has(p.id)),
-      defendants: active.filter(p => dSet.has(p.id)),
-    };
-  }
+  const selected = counterParticipants(stage, parties);
+  if (selected) return {
+    plaintiffs: active.filter(p => selected.plaintiffIds.includes(p.id)),
+    defendants: active.filter(p => selected.defendantIds.includes(p.id)),
+  };
   return {
     plaintiffs: active.filter(p => isApplicantSideParty(p) !== mainIsApplicant),
     defendants: active.filter(p => isApplicantSideParty(p) === mainIsApplicant),
   };
 }
 
-export function claimRelationIssue(stage: Stage, parties: Party[], claim: '본소' | '반소' = '본소'): string {
-  if (!stage.mainValueTarget) return '본소 원고 측을 선택하세요.';
+export function invalidRelation(stage: Stage, parties: Party[], claim: '본소' | '반소') {
   const { plaintiffs, defendants } = claimRelationParties(stage, parties, claim);
   const pIds = new Set(plaintiffs.map(p => p.id));
   const dIds = new Set(defendants.map(p => p.id));
   for (const row of stageClaimRelations(stage, claim)) {
-    if (
-      !row.plaintiffId ||
-      claimPlaintiffs(row).some(id => !pIds.has(id)) ||
-      !row.defendantIds.length ||
-      row.defendantIds.some(id => !dIds.has(id)) ||
-      !/^\d{1,16}$/.test(row.amount)
-    ) {
-      return `${claim} 청구 관계마다 ${claim === '반소' ? '반소원고, 반소피고' : '원고, 상대 피고'}와 비용 안분 기준 소가를 확인하세요.`;
-    }
+    if (!row.plaintiffId || claimPlaintiffs(row).some(id => !pIds.has(id)))
+      return { id: row.id, field: 'plaintiff' } as const;
+    if (!row.defendantIds.length || row.defendantIds.some(id => !dIds.has(id)))
+      return { id: row.id, field: 'defendant' } as const;
+    if (!/^\d{1,16}$/.test(row.amount)) return { id: row.id, field: 'amount' } as const;
+  }
+}
+
+export function claimRelationIssue(stage: Stage, parties: Party[], claim: '본소' | '반소' = '본소'): string {
+  if (!stage.mainValueTarget) return '본소 원고 측을 선택하세요.';
+  if (invalidRelation(stage, parties, claim)) {
+    return `${claim} 청구 관계마다 ${claim === '반소' ? '반소원고, 반소피고' : '원고, 상대 피고'}와 비용 안분 기준 소가를 확인하세요.`;
   }
   return '';
 }
@@ -76,16 +65,34 @@ export function claimRelationIssue(stage: Stage, parties: Party[], claim: '본�
 export function claimOpponentIds(
   stage: Stage,
   owner: string,
-  _parties?: Party[],
+  parties?: Party[],
   claim: '본소' | '반소' = '본소',
 ): Set<string> | undefined {
-  if (!stageAllocateToClaimOpponents(stage, claim) || !usesClaimRelations(stage, claim)) return;
+  const selected = claim === '반소' && counterParticipants(stage, parties);
+  const allowed = selected ? new Set(selected.plaintiffIds.includes(owner) ? selected.defendantIds :
+    selected.defendantIds.includes(owner) ? selected.plaintiffIds : []) : undefined;
+  if (!stageAllocateToClaimOpponents(stage, claim) || !usesClaimRelations(stage, claim)) return allowed;
   return new Set(stageClaimRelations(stage, claim).flatMap(row => {
     if (!/^\d{1,16}$/.test(row.amount) || BigInt(row.amount) <= BigInt(0)) return [];
     const plaintiffs = claimPlaintiffs(row);
     if (plaintiffs.includes(owner)) return row.defendantIds;
     return row.defendantIds.includes(owner) ? plaintiffs : [];
-  }));
+  }).filter(id => !allowed || allowed.has(id)));
+}
+
+// A single joint amount is not a sum of individual claims. When every
+// selected party shares exactly the same rows their weights are equal.
+function jointBasis(stage: Stage, rows: ClaimRelation[], ids: string[], side: (row: ClaimRelation) => string[]) {
+  if (!stage.partialCounter || ids.length < 2) return;
+  const selected = new Set(ids);
+  const relevant = rows.filter(row => BigInt(row.amount) > 0n && side(row).some(id => selected.has(id)));
+  if (relevant.length && relevant.every(row => {
+    const members = new Set(side(row));
+    return ids.every(id => members.has(id));
+  })) {
+    const basis = relevant.reduce((sum, row) => sum + BigInt(row.amount), 0n);
+    return ids.map(() => basis);
+  }
 }
 
 export function claimRelationAmounts(
@@ -99,6 +106,11 @@ export function claimRelationAmounts(
   if (issue) throw Error(issue);
   const sourceRows = stageClaimRelations(stage, claim);
   const values = new Map<string, bigint>();
+  const joint = jointBasis(stage, sourceRows, ids, row => {
+    const plaintiffs = claimPlaintiffs(row);
+    return plaintiffs.includes(owner) ? row.defendantIds : row.defendantIds.includes(owner) ? plaintiffs : [];
+  });
+  if (joint) return joint;
   const targets = new Set(ids);
   for (const row of sourceRows) {
     const plaintiffs = claimPlaintiffs(row);
@@ -124,7 +136,7 @@ export function claimOwnerAmounts(
   claim: '본소' | '반소' = '본소',
 ): bigint[] {
   const ownerIds = new Set(ids);
-  const owners = parties.filter(p => ownerIds.has(p.id) && stage.members[p.id]);
+  const owners = claimAllocationParties(stage, parties, claim).filter(p => ownerIds.has(p.id));
   const isApplicantSide = owners.length > 0 && isApplicantSideParty(owners[0]);
   if (owners.length !== ids.length || owners.some(p => isApplicantSideParty(p) !== isApplicantSide))
     throw Error('같은 측의 비용 귀속 당사자를 확인하세요.');
@@ -143,6 +155,8 @@ export function claimOwnerAmounts(
   );
   if (issue) throw Error(issue);
 
+  const joint = jointBasis(stage, rows, ids, row => isPlaintiffSide ? claimPlaintiffs(row) : row.defendantIds);
+  if (joint) return joint;
   const values = new Map<string, bigint>();
   for (const row of rows) {
     const side = isPlaintiffSide ? claimPlaintiffs(row) : row.defendantIds;
@@ -162,4 +176,33 @@ export function claimOwnerAmounts(
     if (value === undefined) throw Error(`선택한 귀속자의 ${claim} 청구 관계별 소가를 입력하세요. 해당 금액이 없으면 0원을 입력하세요.`);
     return value;
   });
+}
+
+// Keep the amount on the original claim group. A joint claim can link several
+// pairs, and separate claims can link the same pair more than once.
+export function stageClaimStructure(stage: Stage, parties: Party[], claim: '본소' | '반소') {
+  const { plaintiffs, defendants } = claimRelationParties(stage, parties, claim);
+  const plaintiffIds = plaintiffs.map(p => p.id);
+  const defendantIds = defendants.map(p => p.id);
+  const enabled = claim === '본소' || Boolean(stage.counter);
+  const explicit = enabled && usesClaimRelations(stage, claim);
+  const issue = explicit ? claimRelationIssue(stage, parties, claim) : '';
+  const groups = explicit && !issue ? stageClaimRelations(stage, claim)
+    .filter(row => BigInt(row.amount) > 0n)
+    .map(row => {
+      const ids = claimPlaintiffs(row);
+      return { id: row.id, plaintiffIds: ids, defendantIds: row.defendantIds, amount: row.amount,
+        common: Boolean(row.common || ids.length > 1 || row.defendantIds.length > 1) };
+    }) : [];
+  const pairs = new Map<string, { plaintiffId: string; defendantId: string }>();
+  if (enabled) {
+    for (const group of explicit ? groups : [{ plaintiffIds, defendantIds }]) {
+      for (const plaintiffId of group.plaintiffIds) {
+        for (const defendantId of group.defendantIds) {
+          pairs.set(JSON.stringify([plaintiffId, defendantId]), { plaintiffId, defendantId });
+        }
+      }
+    }
+  }
+  return { groups, pairs: [...pairs.values()], explicit, issue };
 }

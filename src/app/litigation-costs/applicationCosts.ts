@@ -5,7 +5,7 @@ import { calculationSupportIssues } from './calculationSupport';
 import { isExpansionStampOrder } from './claimExpansions';
 import { isReviewBurdenMode } from './appealValues';
 import { relationKey } from './relationIndex';
-import { appealCounterFilingIds, isNewAppealCounter } from './appealCounter';
+import { counterPartyIds, isNewAppealCounter } from './appealCounter';
 import { preserveUncoveredOrders } from './orderInheritance';
 
 export const unallocatedApplicationNotice = '소송비용확정신청비용은 지출 내역에 표시됩니다. 항소·상고로 인한 부분을 각자 부담하는 주문에서 단일 부담률을 산정할 수 없는 신청비용은 상환액에 반영하지 않았습니다.';
@@ -32,7 +32,7 @@ export type ApplicationLine = {
 };
 
 type ApplicationReview = { lines: ApplicationLine[]; errors: string[]; ownerTotals: Map<string, Amount>; expenses: ReviewedExpense[];
-  unallocatedRelations?: Set<string> };
+  errorCostIds?: (string | undefined)[]; unallocatedRelations?: Set<string> };
 
 export type ApplicationBasisPatch = Partial<Pick<Cost, 'application' | 'method'>>;
 
@@ -60,10 +60,8 @@ export function commonApplicationBasis(costs: Cost[]): ApplicationBasisPatch | u
 }
 
 function matchesApplicationOrder(stage: Stage, rule: Rule, owner: string, debtor: string) {
-  if (rule.claim === '반소' && isNewAppealCounter(stage)) {
-    const participants = appealCounterFilingIds(stage.appealCounterFiling);
-    if (!participants.includes(owner) || !participants.includes(debtor)) return false;
-  }
+  const participants = rule.claim === '반소' && counterPartyIds(stage);
+  if (participants && (!participants.includes(owner) || !participants.includes(debtor))) return false;
   return !isExpansionStampOrder(stage, rule) && (
     (rule.left.includes(owner) && rule.right.includes(debtor)) ||
     (rule.right.includes(owner) && rule.left.includes(debtor)));
@@ -180,7 +178,7 @@ function resolveApplicationOrderBasis(stages: Stage[], parties: Party[], owner: 
 
 export function reviewAutomaticApplicationCosts(costs: Cost[], parties: Party[], inputStages: Stage[]): ApplicationReview {
   const stages = preserveUncoveredOrders(inputStages);
-  const unsupported = calculationSupportIssues(stages);
+  const unsupported = calculationSupportIssues(stages, parties);
   if (unsupported.length) return { lines: [], errors: unsupported, ownerTotals: new Map(), expenses: [] };
   const automaticCosts: Cost[] = [], linkedCosts: Cost[] = [], manualCosts: Cost[] = [];
   for (const cost of costs) {
@@ -197,6 +195,10 @@ export function reviewAutomaticApplicationCosts(costs: Cost[], parties: Party[],
   }
   for (const review of additional) {
     result.lines.push(...review.lines);
+    if (review.errorCostIds) {
+      result.errorCostIds ??= Array(result.errors.length);
+      result.errorCostIds.push(...review.errorCostIds);
+    } else if (result.errorCostIds) result.errorCostIds.length += review.errors.length;
     result.errors.push(...review.errors);
     result.expenses.push(...review.expenses);
     review.ownerTotals.forEach((amount, id) => result.ownerTotals.set(id, add(result.ownerTotals.get(id) ?? nothing, amount)));
@@ -242,7 +244,7 @@ function reviewApplicationCostsByOrder(costs: Cost[], parties: Party[], stages: 
     }
   } catch (error) {
     const prefix = references ? `${costs[0].title || costs[0].kind} — ` : '';
-    return { lines: [], errors: [prefix + (error as Error).message], ownerTotals: new Map(), expenses: [] };
+    return { lines: [], errors: [prefix + (error as Error).message], errorCostIds: [references ? costs[0].id : undefined], ownerTotals: new Map(), expenses: [] };
   }
   const owners = applicants.map(p => p.id), opponents = respondents.map(p => p.id);
   const normalized = costs.map(c => ({ ...c, payer: owners[0], ids: owners, shared: owners.length > 1, method: '균분',
@@ -253,7 +255,7 @@ function reviewApplicationCostsByOrder(costs: Cost[], parties: Party[], stages: 
 
 export function reviewApplicationCosts(costs: Cost[], parties: Party[], stages: Stage[] = [], policy?: ApplicationPolicy,
   reviewOrderRelations?: ReadonlySet<string>): ApplicationReview {
-  const lines: ApplicationLine[] = [], errors: string[] = [];
+  const lines: ApplicationLine[] = [], errors: string[] = [], errorCostIds: string[] = [];
   const ownerTotals = new Map<string, Amount>();
   const expenses: ReviewedExpense[] = [];
   const unallocatedRelations = new Set<string>();
@@ -317,9 +319,10 @@ export function reviewApplicationCosts(costs: Cost[], parties: Party[], stages: 
       expenses.push({ cost: c, owners, paid: BigInt(c.paid), refund: BigInt(c.refund), net, recognized, feeBasis: null, feeLimit: null });
       owners.forEach((owner, i) => ownerTotals.set(owner, add(ownerTotals.get(owner) || nothing, product(fraction(recognized), ownerShares[i]))));
     } catch (error) {
+      errorCostIds.push(c.id);
       errors.push((c.title || c.kind) + ' — ' + (error as Error).message);
     }
   }
-  return { lines: errors.length ? [] : lines, errors, ownerTotals, expenses, unallocatedRelations };
+  return { lines: errors.length ? [] : lines, errors, errorCostIds, ownerTotals, expenses, unallocatedRelations };
 }
 

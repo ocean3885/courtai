@@ -44,7 +44,7 @@ function makeLabel(parties) {
   };
 }
 
-function renderStamp(stage, parties, side, section = 'expense') {
+function renderStamp(stage, parties, side, section = 'expense', issues) {
   const label = makeLabel(parties);
   const stampCosts = () => stage.costs.filter(c => c.kind === '인지대');
   return () => expand(AppealStampSection({
@@ -56,6 +56,7 @@ function renderStamp(stage, parties, side, section = 'expense') {
     costs: stampCosts(),
     legacy: null,
     section,
+    issues,
     onCostsChange: costs => { stage.costs = costs; },
   }));
 }
@@ -324,3 +325,31 @@ test('본소·기존 반소 동시 항소 시 카드 내 배분 방식을 유지
   assert.deepEqual(stage.costs[0].stampAllocation, { amounts: { main: '600', counter: '400' } });
   assert.match(text(render()), /본소 안분 기준 소가 · 신청인 1 a 12,000,000원 \/ 신청인 2 a2 8,000,000원/);
 });
+
+for (const level of ['항소심', '상고심']) {
+  test(level + ' 인지대는 단일 접힘 카드에서 빈 입력칸과 입력 금액 요약을 함께 유지한다', () => {
+    const parties = [{ id: 'a', group: '신청인', name: '갑' }];
+    const stage = {
+      id: level, level, costs: [], rules: [], counter: '',
+      members: { a: { role: level === '항소심' ? '항소인' : '상고인' } },
+      [level === '항소심' ? 'appealValues' : 'cassationValues']: {
+        main: { appellantSide: '원고', plaintiff: { partyIds: ['a'], amount: '50000000' },
+          defendant: { partyIds: [], amount: '' } },
+      },
+    };
+    const render = renderStamp(stage, parties, '신청인측', 'all', []);
+    const panel = () => nodes(render(), n => n.type === 'details' && n.props.className === 'lc-fold')[0];
+    const nestedDetails = () => nodes(panel().props.children, n => n.type === 'details' && n.props.className === 'lc-fold');
+    assert.equal(nestedDetails().length, 0);
+    assert.equal(panel().props['data-incomplete'], undefined);
+    assert.match(text(panel().props.children[0]), new RegExp(`인지대 \\(${level}\\).*미입력 \\(선택\\)`));
+    assert.doesNotMatch(text(render()), /제외하려면 삭제/);
+    assert.deepEqual(stage.costs, []);
+    enterAmount(panel(), '납부액 (원)', '1000');
+    assert.equal(stage.costs[0].paid, '1000');
+    assert.match(text(panel().props.children[0]), new RegExp(`인지대 \\(${level}\\).*1,000원`));
+    clickText(panel(), '삭제');
+    assert.deepEqual(stage.costs, []);
+    assert.match(text(panel().props.children[0]), /미입력 \(선택\)/);
+  });
+}

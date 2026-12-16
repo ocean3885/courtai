@@ -28,8 +28,8 @@ export function verifyAuthToken(token?: string): SessionClaims | null {
   } catch { return null; }
 }
 
-export async function getUserFromRequest(request: NextRequest): Promise<AuthUser | null> {
-  const claims = verifyAuthToken(request.cookies.get('auth_token')?.value);
+export async function getUserFromToken(token?: string): Promise<AuthUser | null> {
+  const claims = verifyAuthToken(token);
   if (!claims) return null;
   const user = (await query<AuthRow>(
     'SELECT id, username, name, role, is_active, password FROM users WHERE id = $1', [claims.id]
@@ -40,6 +40,10 @@ export async function getUserFromRequest(request: NextRequest): Promise<AuthUser
   if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) return null;
   // Always use the current database role, never the token's historical role.
   return { id: user.id, username: user.username, name: user.name, role: user.role };
+}
+
+export async function getUserFromRequest(request: NextRequest): Promise<AuthUser | null> {
+  return getUserFromToken(request.cookies.get('auth_token')?.value);
 }
 
 export async function getUserIdFromRequest(request: NextRequest): Promise<number | null> {

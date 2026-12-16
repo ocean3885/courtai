@@ -1,4 +1,5 @@
 'use client';
+import type { InputIssue } from './workspaceTools';
 import { useState } from 'react';
 import { costOwnerIds, inferFirstStagePlaintiffSide, isApplicantCost, stageLevel, type Cost, type Party, type PartySide, type Stage } from './caseInput';
 import { inferredCostClaim, inferredCostAppealPart } from './costReview';
@@ -47,9 +48,9 @@ function LegacyStampSplit({ cost, scopes, replaceCost }: {
     }}>합계 확인 후 나누기</button>
   </details>;
 }
-type Props = { stage: Stage; stages: Stage[]; parties: Party[]; side: PartySide; label: (party: Party) => string;
+type Props = { issues?: InputIssue[]; stage: Stage; stages: Stage[]; parties: Party[]; side: PartySide; label: (party: Party) => string;
   onCostsChange: (costs: Cost[]) => void; section?: 'expense' | 'all' };
-export function StampCostSection({ stage: s, stages, parties, side, label, onCostsChange, section = 'all' }: Props) {
+export function StampCostSection({ stage: s, stages, parties, side, label, issues, onCostsChange, section = 'all' }: Props) {
   const level = stageLevel(s, stages.findIndex(stage => stage.id === s.id));
   const scopes = stampScopes(s, parties, side);
   const costs = s.costs.filter(c => c.kind === '인지대' && isApplicantCost(c, parties) === (side === '신청인측'));
@@ -62,7 +63,7 @@ export function StampCostSection({ stage: s, stages, parties, side, label, onCos
       owners.length > 0 && owners.every(id => scope.ownerIds.includes(id));
   };
   const replaceCost = (cost: Cost, next: Cost[]) => onCostsChange(s.costs.flatMap(current => current.id === cost.id ? next : [current]));
-  const editor = (cost: Cost) => <CostEditor key={cost.id} section={section} cost={cost} stage={s} parties={parties} stages={stages} label={label}
+  const editor = (cost: Cost) => <CostEditor issues={issues} key={cost.id} section={section} cost={cost} stage={s} parties={parties} stages={stages} label={label}
     update={patch => replaceCost(cost, [{ ...cost, ...patch }])} remove={() => replaceCost(cost, [])} />;
   const legacyEditor = (cost: Cost) => <div key={cost.id} className="space-y-2">
         {editor(cost)}
@@ -86,7 +87,7 @@ export function StampCostSection({ stage: s, stages, parties, side, label, onCos
       </div>;
   const legacy = costs.filter(cost => !scopes.some(scope => matches(cost, scope)));
   if (level === '항소심' || level === '상고심' && (s.cassationValues || costs.some(isTotalStamp)))
-    return <AppealStampSection stage={s} stages={stages} parties={parties} side={side}
+    return <AppealStampSection issues={issues} stage={s} stages={stages} parties={parties} side={side}
     label={label} onCostsChange={onCostsChange} costs={costs} section={section}
     legacy={costs.filter(cost => !isTotalStamp(cost) && cost.stampEntry !== 'expansion' && cost.stampEntry !== 'counter-filing').map(legacyEditor)} />;
   const firstInstancePlaintiffSide = level === '1심' && !s.counter

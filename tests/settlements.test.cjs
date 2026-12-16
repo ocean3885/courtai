@@ -51,10 +51,14 @@ test('화면과 인쇄 모두 상계·신청비용 가산 후에만 1원 미만 
     for (const type of [View, Statement]) {
       const content = render(type, f);
       assert(content.includes(payable));
-      assert(content.includes('최종 지급액에서만 1원 미만 버림'));
       assert(!content.includes('10원 미만'));
       assert(!content.includes('단계별 절사'));
-      if (type === View) assert(content.includes('상환액 산식 ='));
+      if (type === View) {
+        assert(content.includes('최종 지급액에서만 1원 미만 버림'));
+        assert(content.includes('상환액 산식 ='));
+      } else {
+        assert(!content.includes('최종 지급액에서만 1원 미만 버림'));
+      }
     }
   }
 });

@@ -3,17 +3,20 @@
 import { useMemo, useState } from 'react';
 import { customFootnoteLimit, expenseInputId, statementTextLimit, type Cost, type Party, type Stage, type StatementNotes } from './caseInput';
 import { money, type Amount } from './costReview';
+import { hasPartialCounter } from './calculationSupport';
 import { calculateLitigationCosts, type LitigationCalculation } from './litigationCalculation';
 import { reviewScopeValues } from './appealValues';
 import { isNewAppealCounter } from './appealCounter';
 import { unallocatedApplicationNotice } from './applicationCosts';
 import { CostStatementModal } from './CostStatementModal';
+import { FootnoteLibraryModal, type FootnoteLibraryModalInitialView } from './FootnoteLibraryModal';
 import { buildSettlementReport, type FormulaParts } from './settlementReport';
 import { buildStatementNotes, type StatementText } from './statementNotes';
 import {
   buildAppliedOrderSummary,
   buildSettlementDetailGroups,
   buildValueSummaryTable,
+  formatStatementCaseNumbers,
   groupValueSummaryColumns,
   settlementSectionTitle,
   type AppliedOrderSummaryRow,
@@ -22,9 +25,12 @@ import {
 } from './statementPresentation';
 
 type Props = {
+  preview?: boolean;
+  onPreviewChange?: (open: boolean) => void;
   parties: Party[];
   stages: Stage[];
   applicationCosts: Cost[];
+  applicationCourt?: string;
   applicationCaseNumber?: string;
   label: (p: Party) => string;
   onGoToExpense: (stageId: string | undefined, costId: string) => void;
@@ -177,10 +183,16 @@ function SettlementDetails({ rows, label, groups }: { groups: SettlementDetailGr
     <dl className="mt-3 space-y-1.5 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5"><dt>A · 피신청인이 신청인에게 부담할 본안비용</dt><dd className="break-all font-medium tabular-nums text-slate-900">{readableWon(row.forward)}</dd></div>
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5"><dt>B · 신청인이 피신청인에게 부담할 본안비용</dt><dd className="break-all font-medium tabular-nums text-rose-900">{readableWon(row.reverse)}{row.respondentRecoveryExcluded ? ' (판결 주문상 상환 없음)' : row.respondentAssumedZero ? ' (미입력 · 0원 반영)' : ''}</dd></div>
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 border-t border-slate-200 pt-1.5"><dt>본안 차액 · A − B (신청인 기준)</dt><dd className="break-all font-medium tabular-nums text-slate-900">{readableWon(row.net)}</dd></div>
+      {!row.offset && <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 border-t border-slate-200 pt-1.5"><dt>본안 차액 · A − B (신청인 기준)</dt><dd className="break-all font-medium tabular-nums text-slate-900">{readableWon(row.net)}</dd></div>}
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5"><dt>C · 소송비용확정신청비용 중 {row.applicationUnallocated ? '산출된 부담액' : '피신청인 부담액'}</dt><dd className="break-all font-medium tabular-nums text-blue-900">{readableWon(row.applicationAmount)}</dd></div>
+      {row.offset ? <>
+        <div className="flex justify-between"><dt>A + C · 10원 미만 버림</dt><dd>{money(row.offset.forward)}</dd></div>
+        <div className="flex justify-between"><dt>B · 10원 미만 버림</dt><dd>{money(row.offset.reverse)}</dd></div>
+        <div className="flex justify-between border-t pt-1 font-semibold"><dt>상계 후 차액 (신청인 기준)</dt><dd>{money(row.combinedAmount)}</dd></div>
+      </> : <>
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5"><dt>정산 차액 · A − B + C (신청인 기준)</dt><dd className="break-all font-semibold tabular-nums text-slate-900">{readableWon(row.combinedAmount)}{row.negative && ' (신청인 지급 방향)'}</dd></div>
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 border-t border-slate-200 pt-1.5"><dt>{row.applicationUnallocated ? '현재 산출액에서' : '최종 지급액에서만'} 1원 미만 버림</dt><dd className="break-all font-semibold tabular-nums text-slate-900">{row.payable.n === BigInt(0) ? (row.applicationUnallocated ? '현재 산출액 0원' : '지급할 금액 없음') : `${label(row.payer)} → ${recipients} ${rows.length > 1 ? '각 ' : ''}${money(row.payable)}`} · 절사액 {readableWon(row.discarded)}</dd></div>
+      </>}
     </dl>
     <p className="mt-2 text-[13px] text-slate-500">중간 금액은 보기 쉽게 원 미만을 생략한 참고값입니다. 표시값끼리 계산하면 차이가 날 수 있으며, 실제 정산은 생략 전 정밀값으로 계산합니다.</p>
   </details>;
@@ -296,9 +308,6 @@ function ValueSummaryBlock({ table }: { table: ValueSummaryTable }) {
       </div>
       <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
         <table className="w-full min-w-[500px] border-collapse text-sm" aria-label="소송목적의 값">
-          {table.singlePartyValueNote && <caption className="caption-bottom border-t border-slate-200 bg-slate-50/40 px-3 py-1.5 text-left text-xs text-slate-500">
-            {table.singlePartyValueNote}
-          </caption>}
           <thead className="bg-slate-100/80 text-slate-700">
             {hasGroupedHeader ? <>
               <tr>
@@ -419,9 +428,10 @@ function ValueSummaryBlock({ table }: { table: ValueSummaryTable }) {
   </div>;
 }
 
-function StatementTextEditor({ title, initialText, requireText = false, onApply, onCancel, onReset, onHide, onDelete }: {
+function StatementTextEditor({ title, initialText, requireText = false, onApply, onCancel, onReset, onDelete, onSaveToLibrary }: {
   title: string; initialText: string; requireText?: boolean;
-  onApply: (text: string) => void; onCancel: () => void; onReset?: () => void; onHide?: () => void; onDelete?: () => void;
+  onApply: (text: string) => void; onCancel: () => void; onReset?: () => void; onDelete?: () => void;
+  onSaveToLibrary?: (text: string) => void;
 }) {
   const [draft, setDraft] = useState(initialText);
   return <div className="space-y-2 px-3 py-2" onBlur={event => {
@@ -439,22 +449,26 @@ function StatementTextEditor({ title, initialText, requireText = false, onApply,
         }
       }}
       autoFocus rows={3} maxLength={statementTextLimit} className="block w-full rounded-md border border-blue-400 bg-white p-2 text-sm text-slate-900" />
-    {(onReset || onHide || onDelete) && <div onMouseDown={event => event.preventDefault()}
+    {(onReset || onDelete || onSaveToLibrary) && <div onMouseDown={event => event.preventDefault()}
       className="flex flex-wrap items-center gap-3 text-xs font-semibold">
       {onReset && <button type="button" onClick={onReset} className="text-blue-700">자동 문구로 되돌리기</button>}
-      {onHide && <button type="button" onClick={onHide} className="text-slate-700">숨기기</button>}
+      {onSaveToLibrary && <button type="button" disabled={!draft.trim()} onClick={() => onSaveToLibrary(draft.trim())}
+        className="text-emerald-700 disabled:text-slate-400">라이브러리에 저장</button>}
       {onDelete && <button type="button" onClick={onDelete} className="text-red-700">삭제</button>}
     </div>}
   </div>;
 }
 
-export function CostReview({ parties, stages, applicationCosts, applicationCaseNumber, label, onGoToExpense,
+export function CostReview({ preview, onPreviewChange, parties, stages, applicationCosts, applicationCourt, applicationCaseNumber, label, onGoToExpense,
   onGoToOrders, onGoToApplication, onGoToApplicationBasis, statementNotes, onStatementNotesChange }: Props) {
-  const [showStatementModal, setShowStatementModal] = useState(false);
+  const [localPreview, setLocalPreview] = useState(false);
+  const showStatementModal = preview ?? localPreview;
+  const setShowStatementModal = onPreviewChange ?? setLocalPreview;
   const [activeEdit, setActiveEdit] = useState<string | null>(null);
+  const [footnoteLibraryModal, setFootnoteLibraryModal] = useState<FootnoteLibraryModalInitialView | null>(null);
   const calculation = useMemo(() => calculateLitigationCosts(parties, stages, applicationCosts), [parties, stages, applicationCosts]);
-  const statement = useMemo(() => buildStatementNotes(stages, parties, calculation, label, statementNotes),
-    [stages, parties, calculation, label, statementNotes]);
+  const statement = useMemo(() => buildStatementNotes(parties, calculation, label, statementNotes),
+    [parties, calculation, label, statementNotes]);
   if (!calculation.supported) {
     return <section id="cost-review" aria-label="소송비용 계산 및 상환액 산출"
       className="scroll-mt-24 rounded-xl border border-amber-300 bg-amber-50 p-5 text-sm text-amber-950">
@@ -465,6 +479,7 @@ export function CostReview({ parties, stages, applicationCosts, applicationCaseN
       </ul>
     </section>;
   }
+  const partial = hasPartialCounter(stages);
   const { main, application, settlements } = calculation;
   const applicationUnallocated = Boolean(application.unallocatedRelations?.size);
   const { lines, errors } = main;
@@ -474,16 +489,10 @@ export function CostReview({ parties, stages, applicationCosts, applicationCaseN
   const respondents = parties.filter(p => p.group === '피신청인');
   const others = parties.filter(p => p.group === '신청외');
   const hasExpenses = !!main.expenses.length || !!application.expenses.length;
-  const { twoColumns, stageRows, applicationRows, footnotes, customFootnotes } = statement;
+  const { twoColumns, stageRows, applicationRows, customFootnotes } = statement;
   const valueTable = buildValueSummaryTable(stages, calculation.stageResults, parties, label);
 
-  const mainCaseNumbers = stages
-    .flatMap(s => [
-      s.number?.trim() ? `${s.number.trim()}${s.counter ? '(본소)' : ''}` : '',
-      s.counter && s.counterNumber?.trim() ? `${s.counterNumber.trim()}(반소)` : '',
-    ])
-    .filter(Boolean)
-    .join(', ');
+  const mainCaseNumbers = formatStatementCaseNumbers(stages);
 
   const updateOverride = (entry: StatementText, text?: string) => {
     const overrides = { ...statementNotes?.overrides };
@@ -503,27 +512,26 @@ export function CostReview({ parties, stages, applicationCosts, applicationCaseN
       {text}
     </button>
   ) : <div className="whitespace-pre-wrap break-words px-3 py-2">{text}</div>;
-  const renderStatementText = (entry: StatementText, title: string, isFootnote = false) => {
+  const renderStatementText = (entry: StatementText, title: string) => {
     if (activeEdit === entry.id) return <StatementTextEditor key={entry.id}
       title={title} initialText={entry.text} onCancel={() => setActiveEdit(null)}
-      onApply={text => updateOverride(entry, text)} onReset={entry.edited ? () => updateOverride(entry) : undefined}
-      onHide={isFootnote && entry.text ? () => updateOverride(entry, '') : undefined} />;
+      onApply={text => updateOverride(entry, text)} onReset={entry.edited ? () => updateOverride(entry) : undefined} />;
     return <>
-      {editableText(entry.id, title, entry.text || (isFootnote ? '숨긴 주석' : '—'), !isFootnote)}
+      {editableText(entry.id, title, entry.text || '—', true)}
       {entry.needsReview && <p className="px-3 pb-1 text-xs font-medium text-amber-800">산출 근거 변경 · 문구 확인 필요</p>}
     </>;
   };
 
   const subtotalRow = (title: string, applicant: bigint, respondent: bigint, invalid: boolean, remark: StatementText) => (
     <tr key={remark.id} className="border-t border-slate-200 bg-slate-50 font-semibold text-slate-900">
-      <th scope="row" colSpan={2} className="px-3 py-2 text-left">{title}</th>
+      <th scope="row" colSpan={2} className="w-px whitespace-nowrap px-3 py-2 text-left">{title}</th>
       {twoColumns ? <>
-        <td className="whitespace-nowrap border-l border-slate-200 px-3 py-2 text-right tabular-nums">{invalid ? '확인 필요' : won(applicant)}</td>
-        <td className="whitespace-nowrap border-l border-slate-200 px-3 py-2 text-right tabular-nums">{invalid ? '확인 필요' : won(respondent)}</td>
+        <td className="w-px whitespace-nowrap border-l border-slate-200 px-3 py-2 text-right tabular-nums">{invalid ? '확인 필요' : won(applicant)}</td>
+        <td className="w-px whitespace-nowrap border-l border-slate-200 px-3 py-2 text-right tabular-nums">{invalid ? '확인 필요' : won(respondent)}</td>
       </> : (
-        <td className="whitespace-nowrap border-l border-slate-200 px-3 py-2 text-right tabular-nums">{invalid ? '확인 필요' : won(applicant)}</td>
+        <td className="w-px whitespace-nowrap border-l border-slate-200 px-3 py-2 text-right tabular-nums">{invalid ? '확인 필요' : won(applicant)}</td>
       )}
-      <td className="relative border-l border-slate-200 p-0 text-sm font-normal text-slate-600">
+      <td className="relative w-full border-l border-slate-200 p-0 text-sm font-normal text-slate-600">
         {renderStatementText(remark, title + ' 비고')}
       </td>
     </tr>
@@ -550,11 +558,22 @@ export function CostReview({ parties, stages, applicationCosts, applicationCaseN
               onClick={() => setShowStatementModal(true)}
               className="inline-flex items-center gap-1.5 rounded-lg border border-blue-600 bg-blue-50 px-4 py-2 text-sm font-semibold text-blue-700 shadow-xs hover:bg-blue-100 hover:text-blue-800 transition cursor-pointer disabled:opacity-50"
             >
-              📄 소송비용계산서 양식 보기 / PDF 인쇄
+              📄 소송비용계산서 미리보기
             </button>
           )}
         </div>
       </div>
+
+      {hasExpenses && <div className="lc-report" aria-label="인정 비용 요약">
+        <div><span>신청인 측 인정액</span><strong>{won(calculation.totals.applicant)}</strong></div>
+        <div><span>피신청인 측 인정액</span><strong>{won(calculation.totals.respondent)}</strong></div>
+        <div><span>인정액 합계 · 부담률 적용 전</span><strong>{won(calculation.totals.applicant + calculation.totals.respondent)}</strong></div>
+        <div>{calculation.errors.length || settlements.some(row => row.missing) ? '확인 필요 · 일부 내역 제외' :
+          applicationUnallocated ? '신청비용 미배분' : '계산 완료'}
+          {!!settlements.length && <button type="button" className="underline" onClick={() =>
+            document.getElementById('lc-settlements')?.scrollIntoView({ block: 'start' })}>상환액 보기 ↓</button>}
+        </div>
+      </div>}
 
       {/* 2. 오류 및 안내 메시지 */}
       {!lines.length && !errors.length && !application.lines.length && (
@@ -630,7 +649,7 @@ export function CostReview({ parties, stages, applicationCosts, applicationCaseN
               const printedLevel = { '1심': '제1심', '항소심': '제2심', '상고심': '제3심' }[sLevel];
               return (
                 <span key={s.id}>
-                  <span className="font-semibold">{printedLevel} {s.claimExpansions?.length && !isNewAppealCounter(s) ? '항소 입력 소가' : '소가'} :</span>{' '}
+                  <span className="font-semibold">{printedLevel} 소가 :</span>{' '}
                   {combined === null ? '입력 확인 필요' : won(combined)}
                   {s.counter && (
                     <span className="text-slate-600">
@@ -679,19 +698,19 @@ export function CostReview({ parties, stages, applicationCosts, applicationCaseN
           <table className="w-full min-w-[780px] text-sm" aria-label="심급·비목별 인정 비용">
             <thead className="bg-slate-50 text-slate-700">
               <tr>
-                <th scope="col" rowSpan={twoColumns ? 2 : 1} className="px-3 py-2 text-left">심급</th>
-                <th scope="col" rowSpan={twoColumns ? 2 : 1} className="border-l border-slate-200 px-3 py-2 text-left">비목</th>
+                <th scope="col" rowSpan={twoColumns ? 2 : 1} className="w-px whitespace-nowrap px-3 py-2 text-left">심급</th>
+                <th scope="col" rowSpan={twoColumns ? 2 : 1} className="w-px whitespace-nowrap border-l border-slate-200 px-3 py-2 text-left">비목</th>
                 {twoColumns ? (
-                  <th scope="colgroup" colSpan={2} className="border-l border-slate-200 px-3 py-1.5 text-center">비용액</th>
+                  <th scope="colgroup" colSpan={2} className="w-px whitespace-nowrap border-l border-slate-200 px-3 py-1.5 text-center">비용액</th>
                 ) : (
-                  <th scope="col" className="border-l border-slate-200 px-3 py-2 text-right">비용액</th>
+                  <th scope="col" className="w-px whitespace-nowrap border-l border-slate-200 px-3 py-2 text-right">비용액</th>
                 )}
-                <th scope="col" rowSpan={twoColumns ? 2 : 1} className="border-l border-slate-200 px-3 py-2 text-left">비고 (산출 근거)</th>
+                <th scope="col" rowSpan={twoColumns ? 2 : 1} className="w-full whitespace-nowrap border-l border-slate-200 px-3 py-2 text-left">비고 (산출 근거)</th>
               </tr>
               {twoColumns && (
                 <tr className="border-t border-slate-200">
-                  <th scope="col" className="border-l border-slate-200 px-3 py-1.5 text-right">신청인</th>
-                  <th scope="col" className="border-l border-slate-200 px-3 py-1.5 text-right">피신청인</th>
+                  <th scope="col" className="w-px whitespace-nowrap border-l border-slate-200 px-3 py-1.5 text-right">신청인</th>
+                  <th scope="col" className="w-px whitespace-nowrap border-l border-slate-200 px-3 py-1.5 text-right">피신청인</th>
                 </tr>
               )}
             </thead>
@@ -700,24 +719,24 @@ export function CostReview({ parties, stages, applicationCosts, applicationCaseN
                 ...rows.map((row, index) => (
                   <tr key={`${stage.id}:${row.key}:${index}`} className="border-t border-slate-200 align-top">
                     {index === 0 && (
-                      <th scope="rowgroup" rowSpan={rows.length} className="whitespace-nowrap px-3 py-2.5 text-left font-medium text-slate-700">
+                      <th scope="rowgroup" rowSpan={rows.length} className="w-px whitespace-nowrap px-3 py-2.5 text-left font-medium text-slate-700">
                         {level}
                       </th>
                     )}
-                    <th scope="row" className="border-l border-slate-200 px-3 py-2.5 text-left font-medium text-slate-900">{row.label}</th>
+                    <th scope="row" className="w-px whitespace-nowrap border-l border-slate-200 px-3 py-2.5 text-left font-medium text-slate-900">{row.label}</th>
                     {twoColumns ? <>
-                      <td className="whitespace-nowrap border-l border-slate-200 px-3 py-2.5 text-right tabular-nums">
+                      <td className="w-px whitespace-nowrap border-l border-slate-200 px-3 py-2.5 text-right tabular-nums">
                         {row.applicant ? won(row.applicant.recognized) : '—'}
                       </td>
-                      <td className="whitespace-nowrap border-l border-slate-200 px-3 py-2.5 text-right tabular-nums">
+                      <td className="w-px whitespace-nowrap border-l border-slate-200 px-3 py-2.5 text-right tabular-nums">
                         {row.respondent ? won(row.respondent.recognized) : '—'}
                       </td>
                     </> : (
-                      <td className="whitespace-nowrap border-l border-slate-200 px-3 py-2.5 text-right tabular-nums">
+                      <td className="w-px whitespace-nowrap border-l border-slate-200 px-3 py-2.5 text-right tabular-nums">
                         {won((row.applicant ?? row.respondent)!.recognized)}
                       </td>
                     )}
-                    <td className="relative min-w-[260px] max-w-[460px] break-words border-l border-slate-200 p-0 text-sm leading-relaxed text-slate-600">
+                    <td className="relative w-full min-w-[260px] break-words border-l border-slate-200 p-0 text-sm leading-relaxed text-slate-600">
                       {renderStatementText(row.remark, `${level} ${row.label} 비고`)}
                     </td>
                   </tr>
@@ -728,16 +747,16 @@ export function CostReview({ parties, stages, applicationCosts, applicationCaseN
               {applicationRows.map(({ expense, remark }, index) => (
                 <tr key={`app:${expense.cost.id}:${index}`} className="border-t border-slate-200 align-top">
                   {index === 0 && (
-                    <th scope="rowgroup" rowSpan={application.expenses.length} className="whitespace-nowrap px-3 py-2.5 text-left font-medium text-slate-700">
+                    <th scope="rowgroup" rowSpan={application.expenses.length} className="w-px whitespace-nowrap px-3 py-2.5 text-left font-medium text-slate-700">
                       소송비용<br />확정신청
                     </th>
                   )}
-                  <th scope="row" className="border-l border-slate-200 px-3 py-2.5 text-left font-medium text-slate-900">
+                  <th scope="row" className="w-px whitespace-nowrap border-l border-slate-200 px-3 py-2.5 text-left font-medium text-slate-900">
                     {expense.cost.title || expense.cost.kind}
                   </th>
-                  <td className="whitespace-nowrap border-l border-slate-200 px-3 py-2.5 text-right tabular-nums">{won(expense.recognized)}</td>
-                  {twoColumns && <td className="border-l border-slate-200 px-3 py-2.5 text-right text-slate-400">—</td>}
-                  <td className="relative min-w-[260px] max-w-[460px] break-words border-l border-slate-200 p-0 text-sm leading-relaxed text-slate-600">
+                  <td className="w-px whitespace-nowrap border-l border-slate-200 px-3 py-2.5 text-right tabular-nums">{won(expense.recognized)}</td>
+                  {twoColumns && <td className="w-px whitespace-nowrap border-l border-slate-200 px-3 py-2.5 text-right text-slate-400">—</td>}
+                  <td className="relative w-full min-w-[260px] break-words border-l border-slate-200 p-0 text-sm leading-relaxed text-slate-600">
                     {renderStatementText(remark, `확정신청 ${expense.cost.title || expense.cost.kind} 비고`)}
                   </td>
                 </tr>
@@ -750,11 +769,12 @@ export function CostReview({ parties, stages, applicationCosts, applicationCaseN
       </div>}
 
       {/* 5. 2. 상환하여야 할 소송비용액 */}
-      {!!settlements.length && <div className="space-y-2.5" aria-label="최종 상환액 및 계산 내역">
+      {!!settlements.length && <div id="lc-settlements" className="space-y-2.5 scroll-mt-40" aria-label="최종 상환액 및 계산 내역">
         <h3 className={heading}>
           {settlementSectionTitle(parties, report, applicationUnallocated)}{' '}
           <span className="text-sm font-normal text-slate-500">(최종 상환액 및 계산 내역)</span>
         </h3>
+        {partial && <p className="text-sm text-slate-700">{calculation.roundingDescription}</p>}
         {settlements.some(row => !row.missing && row.respondentAssumedZero) && (
           <p role="status" className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
             <strong className="font-semibold text-slate-800">피신청인 지출 비용 미입력 (0원 반영)</strong> · 상계할 비용이 있으면 ① 단계에서 입력하세요.
@@ -782,31 +802,54 @@ export function CostReview({ parties, stages, applicationCosts, applicationCaseN
         </ol>
       </div>}
 
-      {(onStatementNotesChange || footnotes.some(note => note.text || note.needsReview) || customFootnotes.length > 0) && (
+      {(onStatementNotesChange || customFootnotes.length > 0) && (
         <section aria-label="주석" className="space-y-2 border-t border-slate-200 pt-3 text-[13px] leading-relaxed text-slate-600">
-          <ol className="list-decimal space-y-2 pl-5">
-            {footnotes.filter(note => note.text || note.needsReview || onStatementNotesChange).map((note, index) => (
-              <li key={note.id}>{renderStatementText(note, `자동 주석 ${index + 1}`, true)}</li>
-            ))}
-            {customFootnotes.map((note, index) => {
-              const id = 'custom:' + note.id;
-              const title = `직접 작성한 주석 ${index + 1}`;
-              return <li key={id}>{activeEdit === id ? (
-                <StatementTextEditor title={title} initialText={note.text} requireText
-                  onCancel={() => setActiveEdit(null)}
-                  onApply={text => updateCustomFootnotes(customFootnotes.map(item => item.id === note.id ? { ...item, text } : item))}
-                  onDelete={() => updateCustomFootnotes(customFootnotes.filter(item => item.id !== note.id))} />
-              ) : editableText(id, title, note.text)}</li>;
-            })}
-          </ol>
+          {customFootnotes.length > 0 && (
+            <ol className="list-decimal space-y-2 pl-5">
+              {customFootnotes.map((note, index) => {
+                const id = 'custom:' + note.id;
+                const title = `직접 작성한 주석 ${index + 1}`;
+                return <li key={id}>{activeEdit === id ? (
+                  <StatementTextEditor title={title} initialText={note.text} requireText
+                    onCancel={() => setActiveEdit(null)}
+                    onApply={text => updateCustomFootnotes(customFootnotes.map(item => item.id === note.id ? { ...item, text } : item))}
+                    onSaveToLibrary={text => {
+                      updateCustomFootnotes(customFootnotes.map(item => item.id === note.id ? { ...item, text } : item));
+                      setFootnoteLibraryModal({ mode: 'create', content: text, autoInsert: false });
+                    }}
+                    onDelete={() => updateCustomFootnotes(customFootnotes.filter(item => item.id !== note.id))} />
+                ) : editableText(id, title, note.text)}</li>;
+              })}
+            </ol>
+          )}
           {onStatementNotesChange && (activeEdit === 'new-footnote' ? (
             <StatementTextEditor title="새 주석" initialText="" requireText onCancel={() => setActiveEdit(null)}
-              onApply={text => updateCustomFootnotes([...customFootnotes, { id: crypto.randomUUID(), text }])} />
-          ) : customFootnotes.length < customFootnoteLimit && (
-            <button type="button" onClick={() => setActiveEdit('new-footnote')}
-              className="font-semibold text-blue-700 disabled:text-slate-400">주석 추가</button>
+              onApply={text => updateCustomFootnotes([...customFootnotes, { id: crypto.randomUUID(), text }])}
+              onSaveToLibrary={text => {
+                setActiveEdit(null);
+                setFootnoteLibraryModal({ mode: 'create', content: text, autoInsert: true });
+              }} />
+          ) : (
+            <div className="flex flex-wrap items-center gap-3">
+              {customFootnotes.length < customFootnoteLimit && (
+                <button type="button" onClick={() => setActiveEdit('new-footnote')}
+                  className="font-semibold text-blue-700 disabled:text-slate-400">주석 추가</button>
+              )}
+              <button type="button" onClick={() => setFootnoteLibraryModal({ mode: 'browse' })}
+                className="font-semibold text-emerald-700 hover:text-emerald-900">라이브러리에서 찾기</button>
+            </div>
           ))}
         </section>
+      )}
+
+      {footnoteLibraryModal && onStatementNotesChange && (
+        <FootnoteLibraryModal
+          initialView={footnoteLibraryModal}
+          existingTexts={customFootnotes.map(note => note.text.trim()).filter(Boolean)}
+          canInsertMore={customFootnoteLimit > customFootnotes.length}
+          onInsert={text => updateCustomFootnotes([...customFootnotes, { id: crypto.randomUUID(), text }])}
+          onClose={() => setFootnoteLibraryModal(null)}
+        />
       )}
 
       {/* PDF 인쇄 / 미리보기 모달 */}
@@ -815,6 +858,7 @@ export function CostReview({ parties, stages, applicationCosts, applicationCaseN
           parties={parties}
           stages={stages}
           applicationCosts={applicationCosts}
+          applicationCourt={applicationCourt}
           applicationCaseNumber={applicationCaseNumber}
           label={label}
           onClose={() => setShowStatementModal(false)}

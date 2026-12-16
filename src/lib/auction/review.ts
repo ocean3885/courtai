@@ -1,0 +1,360 @@
+import { baseline, catalogLabel, taxEntry, type Catalog } from './standards';
+import { classifyTax, limits, region, previousTaxLimit } from './rules';
+import { settle } from './settle';
+import { allocateRanks, formatWon } from '../auction-distribution';
+import { guidedFields as claimFields, claimKinds, validateGuidedCase as validateAuctionCaseV2, type AuctionCaseV2, type AuctionClaimV2 } from '../auction-distribution-v2';
+import { rankAndAllocate, type Comparison, type Part, type PartKind } from './priority';
+
+type Review = {
+  key: string; creditorIndex: number; name: string; title: string; issues: string[]; reasons: string[];
+  excluded: boolean; reported: bigint; admitted: bigint;
+};
+type Tenant = { review: Review; small: bigint; net: bigint; fixed: string; effective: string; house: boolean; converted: bigint; increases: {date:string; amount:bigint}[] };
+const money = (s: string) => BigInt(s || 0);
+const min = (a: bigint, b: bigint) => a < b ? a : b;
+function nextDay(date: string) {
+  if (!date) return '';
+  const d = new Date(date + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0,10);
+}
+
+function add(parts: Part[], review: Review, kind: PartKind, label: string, date: string, claim: bigint, receipt = '', extra: Partial<Part> = {}) {
+  if (claim <= 0n) { review.issues.push('배당 대상 금액을 확인하세요.'); return; }
+  review.admitted += claim;
+  parts.push({ name: review.name, kind, label, date, receipt, claim, priority: 0, paid: 0n, unpaid: claim, claimKey: review.key, ...extra });
+}
+
+function examine(data: AuctionCaseV2, claim: AuctionClaimV2, review: Review, parts: Part[], tenants: Tenant[], catalog: Catalog) {
+  const { issues, reasons } = review;
+  const { firstRegistrationDate: first, demandDeadline: deadline } = data;
+  const { kind, facts, auctionApplicationDate, demandDate } = claim;
+  const tax = kind === 'nationalTax' || kind === 'localTax';
+  const publicDebt = tax || kind === 'publicCharge';
+  const tenant = kind === 'housingTenant' || kind === 'commercialTenant';
+  const advanced = data.rules;
+  const lease = advanced && kind === 'jeonse';
+  const registered = kind === 'mortgage' || kind === 'provisional' || !!lease;
+  const fact = (key: string, required = true) => {
+    const entry = facts[key];
+    if (entry?.status === 'verified' && entry.value.trim()) return entry.value.trim();
+    if (required || entry?.value) {
+      const label = claimFields[kind].find(f => f.key === key)?.label || key;
+      issues.push(label + ' 입력 및 확인 필요');
+    }
+    return '';
+  };
+  const reported = money(claim.claimedPrincipal) + money(claim.claimedInterest) + money(claim.claimedCosts);
+  review.reported = reported;
+  if (!publicDebt && !tenant && !registered && kind !== 'general' && !(advanced && kind === 'wage')) {
+    issues.push('이 권리는 개별 검토가 필요합니다. 상세 입력과 저장만 지원합니다.');
+    return;
+  }
+  if (!first || !deadline || first > deadline) issues.push('사건의 개시결정 등기일과 배당요구 종기를 확인하세요.');
+  if (claim.events.length && !(advanced && tenant && claim.events.every(e => e.kind === 'depositIncrease'))) issues.push('시점별 금액 변동이 있는 권리는 별도 검토가 필요합니다.');
+  if (claim.participationRoute === 'other') issues.push('기타 참가 경로를 확인하세요.');
+  if (data.distributionDate && [claim.laterStatementDate, claim.amountAsOf, claim.evidenceSubmittedDate].some(date => date > data.distributionDate))
+    issues.push('배당기일 이후의 자료가 있습니다.');
+
+  const registration = registered ? fact('registrationDate') : publicDebt ? fact('seizureDate', false) : '';
+  const request = publicDebt ? fact('collectionRequestDate') : demandDate;
+  const early = registration && first && registration < first;
+  const applied = auctionApplicationDate && deadline && auctionApplicationDate <= deadline;
+  if (kind === 'mortgage' && auctionApplicationDate && registration > auctionApplicationDate)
+    issues.push('담보권 설정일이 경매신청일보다 늦습니다.');
+  if (auctionApplicationDate && deadline && auctionApplicationDate > deadline)
+    issues.push('종기 이후 경매신청의 참가 경로를 확인하세요.');
+  if (claim.participationRoute === 'demand' && !request) issues.push('배당요구일 또는 교부청구일을 입력하세요.');
+  if (registration && registration === first) issues.push('개시결정과 같은 날의 접수 순서를 확인하세요.');
+  if (claim.participationRoute === 'auction' && !applied) issues.push('종기 내 경매신청일을 확인하세요.');
+  if (claim.participationRoute === 'registration' && !early) issues.push('선행 등기일을 확인하세요.');
+  if (auctionApplicationDate && (tenant || publicDebt)) issues.push('이 권리의 경매신청 경로는 개별 검토가 필요합니다.');
+  if (tenant && fact('leaseRegistrationDate', false)) issues.push('임차권등기 전후의 권리관계를 검토하세요.');
+  if (registered && registration > deadline && deadline) issues.push('종기 이후 등기된 권리입니다.');
+  if (first && deadline) {
+    if (applied) reasons.push('종기 내 경매신청 ' + auctionApplicationDate);
+    else if (early && registered) reasons.push('첫 개시결정 전 등기 ' + registration);
+    else if (request && request <= deadline) reasons.push((publicDebt ? '종기 내 교부청구 ' : '종기 내 배당요구 ') + request);
+    else if (publicDebt && early) issues.push('선행 압류의 효력이 미치는 세액과 교부청구 범위를 확인하세요.');
+    else if (request && request > deadline && publicDebt && !registration && facts.seizureDate?.status !== 'notApplicable')
+      issues.push('종기 후 교부청구입니다. 선행 압류가 없으면 압류등기일을 해당 없음으로 확인하세요.');
+    else if (request && request > deadline && tenant && facts.leaseRegistrationDate?.status !== 'notApplicable')
+      issues.push('종기 후 배당요구입니다. 임차권등기가 없으면 임차권등기일을 해당 없음으로 확인하세요.');
+    else if (request && request > deadline && !issues.length && kind !== 'mortgage') {
+      review.excluded = true;
+      reasons.push((publicDebt ? '교부청구일 ' : '배당요구일 ') + request + '이 종기 ' + deadline + ' 이후입니다.');
+      return;
+    } else if (!publicDebt) issues.push('종기 내 배당요구일을 확인하세요. 권리신고만으로는 판단할 수 없습니다.');
+  }
+  if (kind === 'wage') {
+    const priority = money(fact('lastThreeMonths')) + money(fact('lastThreeYearsRetirement')) + money(fact('injuryCompensation'));
+    const regular = money(fact('otherWages')), delay = money(fact('delayDamages'));
+    const sub = money(fact('subrogatedAmount'));
+    const employer = fact('employerName');
+    const confirmed = fact('employerConfirmed'), evidence = fact('wageEvidence');
+    if (confirmed !== 'yes' || employer !== data.ownerName.trim() || evidence !== 'yes')
+      issues.push('사용자와 소유자 일치 및 체불임금 증빙을 확인하세요.');
+    const total = priority + regular + delay;
+    if (sub > priority || !total || reported && total !== reported) issues.push('임금 항목 합계와 최우선임금 대위액을 확인하세요.');
+    review.reported = total;
+    if (sub) add(parts,review,'firstWage','최우선임금 대위',request,sub,'',{recipient:fact('subrogatedBy')});
+    if (priority > sub) add(parts,review,'firstWage','최우선임금',request,priority-sub);
+    if (regular) add(parts,review,'wage','일반임금',request,regular);
+    if (delay) {
+      if (fact('delayTitle') !== 'yes') issues.push('지연손해금의 일반채권 집행권원을 확인하세요.');
+      add(parts,review,'general','임금 지연손해금',request,delay);
+    }
+    reasons.push('최우선 '+formatWon(priority)+' · 일반임금 '+formatWon(regular)+' · 지연손해금 '+formatWon(delay));
+  } else if (lease) {
+    if (!early || fact('survivesSale') !== 'no' || fact('alsoTenant') !== 'no' ||
+      fact('residential') !== 'yes' || data.buildingType !== 'housing' || !request || request > deadline)
+      issues.push('주거용 선행 전세권의 소멸, 중복 임차권 및 종기 내 요구를 확인하세요.');
+    const deposit = money(fact('depositAmount'));
+    add(parts,review,'fixed','주거용 전세권',registration,reported ? min(deposit,reported) : deposit,'',{ eligibleDate: registration });
+    review.reported = reported || deposit;
+  } else if (kind === 'general' || registered) {
+    if (reported <= 0n) issues.push('신고 원금·이자·비용을 입력하세요.');
+    let amount = reported;
+    if (kind === 'mortgage' || kind === 'general') {
+      const own = kind === 'mortgage' && fact('ownAuction') === 'yes';
+      if (kind === 'mortgage' && own !== Boolean(auctionApplicationDate)) issues.push('경매신청 여부와 신청일을 확인하세요.');
+      const limit = fact('requestLimit', kind === 'general' || !!auctionApplicationDate || own || !!claim.initialRequestedAmount);
+      if (limit && claim.initialRequestedAmount && money(limit) > money(claim.initialRequestedAmount)
+          && !facts.requestLimit.source.trim())
+        issues.push('최초 신청액을 넘는 인정 상한의 근거를 출처에 기록하세요.');
+      if (limit) {
+        amount = min(amount, money(limit));
+        reasons.push('신청·요구 인정 상한 ' + formatWon(money(limit)));
+      }
+    }
+    if (kind === 'general') {
+      if (fact('executoryCopy') !== 'yes') issues.push('집행권원의 집행력 확인이 필요합니다.');
+      add(parts, review, 'general', '일반채권', '', amount);
+    } else if (kind === 'mortgage') {
+      const maximum = money(fact('maximumAmount'));
+      const secured = money(fact('securedPrincipal')) + money(fact('securedInterest'));
+      if (fact('partialTransfer') !== 'no') issues.push('일부 이전·질권 여부를 검토하세요.');
+      if (!early && !applied) issues.push('개시결정 이후 설정된 담보권의 소멸 및 배당 범위를 검토하세요.');
+      if (money(claim.claimedCosts)) issues.push('담보권 비용의 별도 집행비용 포함 여부를 확인하세요.');
+      reasons.push('실제 피담보액 ' + formatWon(secured) + ' · 채권최고액 ' + formatWon(maximum));
+      add(parts, review, 'mortgage', '담보권', registration, min(amount, min(secured, maximum)), fact('registrationReceipt', false));
+    } else {
+      const face = money(fact('faceAmount'));
+      if (fact('ordinaryDebt') !== 'yes') issues.push('피보전채권의 우선권을 개별 검토하세요.');
+      const submitted = fact('titleSubmittedDate', false);
+      if (submitted && data.distributionDate && submitted > data.distributionDate)
+        issues.push('배당기일 이후 제출된 집행권원을 검토하세요.');
+      if (submitted && submitted <= deadline && amount > face)
+        issues.push('종기 내 집행권원 제출에 따른 초과액 순위를 별도 검토하세요.');
+      if (!submitted && amount > face && facts.titleSubmittedDate?.status !== 'notApplicable')
+        issues.push('청구 한도를 넘습니다. 집행권원 제출일을 확인하거나 미제출 시 해당 없음을 선택하세요.');
+      if (!submitted) reasons.push('집행권원 제출 미확인 · 지급 전 공탁 검토 필요');
+      reasons.push('가압류 청구 한도 ' + formatWon(face));
+      add(parts, review, 'provisional', '가압류', registration, min(amount, face));
+    }
+  } else if (publicDebt) {
+    const main = money(fact(tax ? 'taxPrincipal' : 'chargePrincipal'));
+    const total = main + money(fact('surcharge'));
+    if (reported && reported !== total) issues.push('신고 합계와 본세·원금 및 가산액 합계를 맞춰주세요.');
+    review.reported = total;
+    if (tax) {
+      const item = fact('taxItem');
+      const taxDate = advanced?.date || '9999-12-31';
+      const classification = classifyTax(kind,item,taxDate,catalog);
+      const taxRule = taxEntry(kind,item,taxDate,catalog);
+      if (advanced && taxRule) reasons.push(taxRule.law + ' · ' + (taxRule.since==='0001-01-01'?'초기 기준':taxRule.since+' 시행'));
+      const property = advanced && classification === 'ordinary' ? false : fact('propertyTax') === 'yes';
+      if (advanced && (classification === 'unknown' || classification === 'ordinary' && facts.propertyTax?.value === 'yes'))
+        issues.push('세목과 해당 재산 부과 여부를 확인하세요. 목록에 없는 세목은 개별 검토합니다.');
+      const date = fact('statutoryDate');
+      const requested = money(fact('collectionAmount'));
+      if (date > deadline && deadline) issues.push('종기 이후 법정기일의 세액을 검토하세요.');
+      reasons.push((property ? '당해세' : '일반조세') + ' · 법정기일 ' + date + ' · 교부청구 한도 ' + formatWon(requested));
+      const amount = min(total, requested);
+      const national = kind === 'nationalTax';
+      const seizureKind = advanced ? fact('seizureKind') : '';
+      if (advanced && seizureKind === 'join' && registration && registration > deadline)
+        issues.push('종기 후 참가압류의 효력 범위를 검토하세요.');
+      if (advanced && ((seizureKind === 'none') === Boolean(registration))) issues.push('압류 구분과 등기일을 일치시켜 주세요.');
+      const info = { national, seizure: registration, seizureKind,
+        reviewSubstitution: property && classifyTax(kind,item)!=='candidate',
+        comprehensive: national && property && ['종부세','종합부동산세'].includes(item) };
+      const label = (property ? '당해세' : '일반조세') + ' · ' + item + (facts.period?.value ? ' '+facts.period.value : '');
+      let prior = 0n;
+      if (advanced && data.ownershipTransferDate) {
+        if (fact('taxpayer') !== data.ownerName.trim()) issues.push('현 소유자에게 부과된 조세인지 확인하세요.');
+        if (national && !property) {
+          const limit = previousTaxLimit(data);
+          if (!limit) issues.push('직전 보유자 취득일과 체납국세 한도 또는 세액별 자료를 확인하세요.');
+          prior = min(amount,limit?.amount || 0n);
+          reasons.push('직전 보유자 체납 한도 적용분 '+formatWon(prior));
+        }
+      }
+      if (prior) add(parts,review,'tax',label+' (한도분)',date,prior,'',{ ...info,previousLimit:true });
+      if (amount > prior || !amount) add(parts, review, property ? 'propertyTax' : 'tax',label,date,amount-prior,'',info);
+    } else {
+      if (fact('hasPreference') !== 'yes') issues.push('근거법상 공과금 우선권 확인이 필요합니다.');
+      const due = fact('dueDate');
+      if (due > deadline && deadline) issues.push('종기 이후 납부기한의 공과금을 검토하세요.');
+      reasons.push('공과금 납부기한 ' + due);
+      add(parts, review, 'charge', '공과금', due, total,'',{seizure:registration});
+    }
+  } else {
+    const house = kind === 'housingTenant';
+    if (data.buildingType !== (house ? 'housing' : 'commercial') || !data.location.trim()) issues.push('소재지와 임대차 건물 유형을 확인하세요.');
+    const delivery = fact('deliveryDate'), filed = fact(house ? 'moveInDate' : 'businessApplicationDate');
+    const last = delivery > filed ? delivery : filed;
+    const effective = nextDay(last);
+    if (fact('possessionMaintained') !== 'yes' || fact('registrationMaintained') !== 'yes')
+      issues.push('배당요구 종기까지 점유·등록 유지 여부를 확인하세요.');
+    if (effective > deadline || last === first) issues.push('대항요건 충족 시점에 대한 검토가 필요합니다.');
+    const fixed = fact('fixedDate', facts.fixedDate?.status !== 'notApplicable');
+    if (fixed > deadline) issues.push('종기 이후 확정일자를 검토하세요.');
+    if (!house && fixed) fact('fixedDateIssuer');
+    const increases = claim.events.map(e => ({date:e.date, amount:money(e.amount)})).sort((a,b) => a.date.localeCompare(b.date));
+    if (claim.events.some(e => !e.source.trim() || !e.date || e.date <= fixed || e.date > deadline || !money(e.amount) || !fixed))
+      issues.push('증액은 최초 확정일자 이후 종기 내 새 확정일자와 증빙 출처를 입력하세요.');
+    const deposit = money(fact('depositAmount')) + increases.reduce((sum,e) => sum + e.amount,0n);
+    const converted = house ? deposit : deposit + 100n * money(fact('monthlyRent'));
+    const arrears = money(fact('rentArrears'));
+    if (increases.length && arrears) issues.push('보증금 증액과 연체차임이 함께 있습니다. 공제 순서를 확인하세요.');
+    const net = deposit - arrears;
+    if (net <= 0n || (reported && reported !== net)) issues.push('보증금에서 연체차임을 뺀 금액과 신고액을 확인하세요.');
+    review.reported = net > 0n ? net : 0n;
+    const automatic = advanced && limits(advanced.zone || region(data.location,advanced.date,catalog),advanced.date,house,catalog);
+    if (advanced && !automatic) issues.push('지원 지역 구분과 적용 기준일을 확인하세요.');
+    if (!house) {
+      reasons.push('환산보증금 ' + formatWon(converted));
+      if (converted > (automatic?.scope ?? money(fact('commercialLimit')))) issues.push('상가 환산보증금 적용 범위를 초과합니다.');
+    }
+    if (!advanced && fact('uniformLimits') !== 'yes') issues.push('시기별·상대 권리별 보호 범위를 개별 검토하세요.');
+    const threshold = automatic?.threshold ?? money(fact('smallThreshold'));
+    const limit = automatic?.limit ?? money(fact('smallLimit'));
+    if (automatic) reasons.push(automatic.zone+' 제'+automatic.band+'지역 · '+automatic.since+' 기준 · '+automatic.law+' · 소액 상한 '+formatWon(threshold)+' · 한도 '+formatWon(limit));
+    if (!threshold || !limit || threshold < limit) issues.push('지역·시기별 소액보증금 상한 및 변제 한도를 확인하세요.');
+    const small = last < first && converted <= threshold ? min(net, limit) : 0n;
+    reasons.push('대항력 기준일 ' + effective + ' · 소액 해당액 ' + formatWon(small > 0n ? small : 0n));
+    if (!small && !fixed && !issues.length) issues.push('최우선변제 대상 외 보증금의 집행권원 및 배당 근거가 필요합니다.');
+    if (!issues.length) tenants.push({ review, small, net, fixed, effective, house, converted, increases });
+  }
+  if (claim.laterStatementAmount && money(claim.laterStatementAmount) !== review.reported)
+    issues.push('후속 채권계산서와 신고 합계가 다릅니다. 청구 범위를 확인하세요.');
+  if (review.admitted > 0n && review.reported > review.admitted) reasons.push('한도 등으로 미산입 ' + formatWon(review.reported - review.admitted));
+}
+
+function splitTenants(tenants: Tenant[], parts: Part[], available: bigint, data: AuctionCaseV2, catalog: Catalog) {
+  const shares = tenants.map(t => ({ priority: 1, claim: t.small, paid: 0n, unpaid: t.small }));
+  allocateRanks(shares, available / 2n);
+  const securities = parts.filter(p => p.kind === 'mortgage' || p.kind === 'fixed').map(p => p.date);
+  tenants.forEach(({ review, small, net, fixed, effective, house, converted, increases }, i) => {
+    const amount = shares[i].paid;
+    if (small > amount) review.reasons.push('배당재단 1/2 한도 적용 · 최우선 ' + formatWon(amount));
+    const cutoffs = new Map<string,bigint>();
+    if (data.rules && amount) {
+      const dates = [...securities,...tenants.filter(t => t.review !== review && t.fixed).map(t => t.fixed > t.effective ? t.fixed : t.effective)];
+      for (const date of dates) {
+        const basis = limits(data.rules.zone || region(data.location,date,catalog),date,house,catalog);
+        if (!basis) { review.issues.push(date+' 담보권 취득 당시 지역별 한도를 별도 검토하세요.'); continue; }
+        const cap = converted <= basis.threshold ? min(amount,basis.limit) : 0n;
+        cutoffs.set(date,cap);
+        review.reasons.push(date+' 상대 권리 기준 보호액 '+formatWon(cap)+' · '+basis.zone+' 제'+basis.band+'지역 · '+basis.since+' 시행표');
+      }
+      if (tenants.length > 1 && [...cutoffs.values()].some(n => n !== amount))
+        review.issues.push('복수 임차인 사이의 상대적 한도가 다릅니다. 개별 안분을 검토하세요.');
+    }
+    const bands = [...new Set([amount,...cutoffs.values()])].sort((a,b) => a < b ? -1 : 1);
+    let last = 0n;
+    for (const band of bands) {
+      const against = Object.fromEntries([...cutoffs].map(([date,cap]) => [date,band <= cap]));
+      if (band > last) add(parts,review,'small','소액임차보증금',effective,band-last,'',{against});
+      last = band;
+    }
+    const balance = net - amount;
+    if (balance && fixed) {
+      let remaining = balance;
+      for (const increase of [...increases].reverse()) {
+        const portion = min(remaining,increase.amount);
+        if (portion) add(parts,review,'fixed','증액 보증금',increase.date > effective ? increase.date : effective,portion,'',
+          house ? { eligibleDate: increase.date } : {});
+        remaining -= portion;
+      }
+      const date = fixed > effective ? fixed : effective;
+      review.reasons.push('확정일자부 잔액 기준일 ' + date);
+      if (remaining) add(parts,review,'fixed','확정일자부 보증금',date,remaining,'',house ? { eligibleDate: fixed } : {});
+    } else if (balance) review.reasons.push('확정일자 없음 · 잔액 ' + formatWon(balance) + '은 우선배당에서 제외');
+  });
+}
+
+export function reviewDistribution(data: AuctionCaseV2, catalog:Catalog=baseline) {
+  const issues: string[] = [], reviews: Review[] = [], parts: Part[] = [], tenants: Tenant[] = [];
+  const comparisons: Comparison[] = [];
+  const valid = validateAuctionCaseV2(data);
+  const proceeds = valid ? money(data.salePrice) + money(data.otherProceeds) : 0n;
+  const cost = valid ? money(data.enforcementCost) : 0n;
+  const available = proceeds > cost ? proceeds - cost : 0n;
+  const result = { standard:catalogLabel(catalog), issues, reviews, comparisons, proceeds, cost, available, draft: undefined as ReturnType<typeof rankAndAllocate> };
+  if (!valid) { issues.push('날짜·금액·입력 형식 또는 저장 한도를 확인하세요.'); return result; }
+  if (!money(data.salePrice) || !data.otherProceeds || !data.enforcementCost || cost > proceeds)
+    issues.push('매각대금·기타 재원·집행비용을 확인하세요. 없는 항목은 0원으로 입력하세요.');
+  if (!data.firstRegistrationDate || !data.demandDeadline || data.firstRegistrationDate > data.demandDeadline ||
+    (data.distributionDate && data.distributionDate < data.demandDeadline)) issues.push('첫 개시결정 등기일과 배당요구 종기, 배당기일 순서를 확인하세요.');
+  if (data.coOwned !== 'no' || data.shareDetails.trim()) issues.push('단독 소유의 단일 배당재단만 지원합니다. 공유지분 여부를 확인하세요.');
+  if (data.salePaymentDate && data.distributionDate && data.salePaymentDate > data.distributionDate)
+    issues.push('매각대금 지급일과 배당기일의 순서를 확인하세요.');
+  if (data.rules) {
+    const {date,approval,source,previousAcquired} = data.rules;
+    if (date && date < data.firstRegistrationDate) issues.push('적용 기준일은 첫 개시결정 등기일 이후로 입력하세요.');
+    if (!date || !source.trim()) issues.push('사건정보에서 적용 기준일과 법령·경과규정 확인 근거를 입력하세요.');
+    if (approval && (approval < data.firstRegistrationDate || data.salePaymentDate && approval > data.salePaymentDate))
+      issues.push('매각허가결정일을 확인하세요.');
+    if (data.rules.arrears?.some(r => !r.date || !r.amount || !r.source.trim()))
+      issues.push('직전 보유자 세액별 법정기일·금액·출처를 확인하세요.');
+    if (data.previousOwnerName || data.ownershipTransferDate || previousAcquired || data.rules.arrears?.length) {
+      if (!data.ownerName.trim() || !data.previousOwnerName.trim() || !data.ownershipTransferDate ||
+        previousAcquired && previousAcquired >= data.ownershipTransferDate || data.ownershipTransferDate >= data.firstRegistrationDate)
+        issues.push('직전·현재 소유자와 개시결정 전 소유권 이전일을 확인하세요.');
+    }
+  } else if (data.previousOwnerName.trim() || data.ownershipTransferDate) issues.push('소유권 이전 전후의 권리관계는 별도 검토가 필요합니다.');
+  if (!data.creditors.length) issues.push('채권자와 권리를 추가하세요.');
+  data.creditors.forEach((creditor, creditorIndex) => {
+    const name = creditor.name.trim() || '채권자 ' + (creditorIndex + 1);
+    if (!creditor.claims.length || !creditor.name.trim()) issues.push(name + '의 이름과 권리를 입력하세요.');
+    creditor.claims.forEach((claim,i) => {
+      const review: Review = { key: JSON.stringify([creditor.id,claim.id]), creditorIndex, name, title: (i+1) + '. ' + claimKinds[claim.kind],
+        issues: [], reasons: [], excluded: false, reported: 0n, admitted: 0n };
+      reviews.push(review);
+      examine(data, claim, review, parts, tenants, catalog);
+    });
+  });
+  splitTenants(tenants, parts, available, data, catalog);
+  if (reviews.some(r => r.issues.length) || issues.length) return result;
+  if (!parts.length) issues.push('배당할 권리가 없습니다.');
+  if (data.rules) {
+    if (parts.some(p => p.kind === 'charge' && p.date && parts.some(q => q.kind === 'charge' && q !== p)))
+      issues.push('복수 공과금의 우선권과 안분 범위를 개별 검토하세요.');
+    if (data.ownershipTransferDate && parts.some(p => p.kind === 'provisional' || p.kind === 'charge' || p.kind === 'small' || p.date === data.ownershipTransferDate))
+      issues.push('소유권 이전과 가압류·공과금·소액임차권 또는 같은 날 등기가 경합합니다.');
+    if (data.ownershipTransferDate && new Set(parts.filter(p => p.national && p.kind === 'tax').map(p => p.claimKey)).size > 1)
+      issues.push('직전 보유자 체납 한도의 복수 국세 배분을 검토하세요.');
+    if (data.ownershipTransferDate && parts.some(p => p.kind === 'fixed' && p.label !== '주거용 전세권' && p.date < data.ownershipTransferDate) && parts.some(p => p.national && p.kind === 'tax'))
+      issues.push('전 소유자의 임대차·전세권에 대한 체납 한도를 재검토하세요.');
+    if (parts.some(p => p.kind === 'charge' && p.seizure) && parts.filter(p => p.kind === 'tax').length > 1)
+      issues.push('공과금 압류가 조세 압류에 앞서는지 확인하세요.');
+    const wageKeys = new Set<string>();
+    for (const p of parts.filter(p => p.kind === 'firstWage' || p.kind === 'wage')) {
+      const key = [p.name,p.label,p.date,p.claim].join('/');
+      if (wageKeys.has(key)) issues.push('동일한 임금채권이 중복된 것으로 보입니다. 대위액과 원채권을 확인하세요.');
+      wageKeys.add(key);
+    }
+    if (!issues.length) result.draft = settle(parts,available,issues,comparisons,data);
+    return result;
+  }
+  for (const kind of ['propertyTax','tax','charge']) {
+    if (parts.filter(p => p.kind === kind).length > 1) issues.push('동일 유형의 조세·공과금이 여러 건입니다. 압류선착 및 상호 순위를 검토하세요.');
+  }
+  if (parts.some(p => p.kind === 'propertyTax') && tenants.some(t => t.fixed))
+    issues.push('당해세와 확정일자부 임차권이 함께 있습니다. 대신 변제 및 순환관계를 검토하세요.');
+  if (!issues.length) result.draft = rankAndAllocate(parts, available, issues, comparisons);
+  return result;
+}
+export type AuctionReview = ReturnType<typeof reviewDistribution>;
