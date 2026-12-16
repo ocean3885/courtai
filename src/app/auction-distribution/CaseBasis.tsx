@@ -6,22 +6,22 @@ import {
   newRules,
   previousTaxLimit,
   region,
-  ruleVersion,
-  zones,
   type Rules,
 } from '@/lib/auction/rules';
-import { baseline, catalogLabel, taxList, type Catalog, type TaxKind } from '@/lib/auction/standards';
-import { useEffect, useMemo, useState } from 'react';
+import { baseline, taxList, type Catalog, type TaxKind } from '@/lib/auction/standards';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   type AuctionCaseV2,
   type AuctionClaimV2,
   type AuctionCreditorV2,
   type Fact,
+  type FieldDefinition,
   guidedFields as claimFields,
   intakeFields,
-  claimKinds,
 } from '@/lib/auction-distribution-v2';
-import { Field, SelectField, FactField, secondaryButton } from './IntakeFields';
+import { Field, FactField, secondaryButton } from './IntakeFields';
+import { splitEssentialAndAdvanced } from './claimGroups';
+import { prepareCaseForReview } from './intakeDefaults';
 import type { StoredReport } from '@/lib/auction/intake';
 const moneyInput = (value: string) =>
   value
@@ -60,16 +60,17 @@ export function useCaseReview(data: AuctionCaseV2) {
       window.removeEventListener('focus', refresh);
     };
   }, [reload, enabled]);
+  const prepared = useMemo(() => prepareCaseForReview(data, catalog), [data, catalog]);
   const result = useMemo(() => {
-    const review = reviewDistribution(data, catalog);
-    if (data.rules && (!published || catalogError)) {
+    const review = reviewDistribution(prepared, catalog);
+    if (prepared.rules && (!published || catalogError)) {
       review.issues.unshift(catalogError || '기준표를 확인하고 있습니다.');
       review.draft = undefined;
     }
     return review;
-  }, [data, catalog, published, catalogError]);
+  }, [prepared, catalog, published, catalogError]);
 
-  return { result, catalog, published, catalogError, setPublished, retry: () => setReload((n) => n + 1) };
+  return { prepared, result, catalog, published, catalogError, setPublished, retry: () => setReload((n) => n + 1) };
 }
 type Review = ReturnType<typeof useCaseReview>;
 export function CaseBasis({
@@ -77,36 +78,44 @@ export function CaseBasis({
   review,
   updateCase,
   frozen,
+  section = 'all',
 }: {
   data: AuctionCaseV2;
   review: Review;
   updateCase: <K extends keyof AuctionCaseV2>(key: K, value: AuctionCaseV2[K]) => void;
   frozen: StoredReport | null;
+  section?: 'notices' | 'rules' | 'arrears' | 'all';
 }) {
   const { published, catalog, catalogError, retry } = review;
   const rules = data.rules;
   const example = rules?.sample || data.exampleNumber;
   const arrears = rules?.arrears || [];
   const taxLimit = previousTaxLimit(data);
+  const updateRules = (patch: Partial<Rules>) => updateCase('rules', { ...newRules(), ...rules, ...patch });
   function editArrears(i: number, update: Partial<(typeof arrears)[number]>) {
     updateRules({ arrears: arrears.map((r, k) => (k === i ? { ...r, ...update } : r)) });
   }
-  const zone = rules?.zone || region(data.location, rules?.date, catalog);
-  const basis = published && !catalogError && rules && limits(zone, rules.date, data.buildingType === 'housing', catalog);
-  const updateRules = (patch: Partial<Rules>) => updateCase('rules', { ...newRules(), ...rules, ...patch });
+  const effectiveDate = rules?.date || data.distributionDate || data.demandDeadline || data.firstRegistrationDate || '';
+  const zone = rules?.zone || region(data.location, effectiveDate, catalog);
+  const basis = published && !catalogError && rules && limits(zone, effectiveDate, data.buildingType === 'housing', catalog);
+
+  const showNotices = section === 'all' || section === 'notices';
+  const showRules = section === 'all' || section === 'rules';
+  const showArrears = section === 'all' || section === 'arrears';
+
   return (
     <>
-      {rules && catalogError && (
-        <p role="alert" className="bg-amber-50 p-3 text-sm text-amber-900">
-          {catalogError}{' '}
-          <button className="underline" onClick={retry}>
+      {showNotices && rules && catalogError && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-amber-300 bg-amber-50 px-3 py-2 text-[13px] text-amber-900">
+          <span>{catalogError}</span>
+          <button type="button" className={secondaryButton} onClick={retry}>
             다시 조회
           </button>
-        </p>
+        </div>
       )}
-      {example && (
-        <p className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-950">
-          <strong>연습용 사례 {example} · </strong>
+      {showNotices && example && (
+        <p className="rounded-[4px] border border-[#b9d9d7] border-l-4 border-l-[#137975] bg-[#e2f2f1]/60 px-3 py-2 text-[13px] leading-5 text-[#17365d]">
+          <strong className="text-[#0d5c59]">연습용 사례 {example} · </strong>
           {example === 1
             ? '순위 검증용으로 금액과 일부 날짜를 가정했습니다. 종기 후 지방세 추가분은 제외합니다.'
             : example === 3
@@ -116,55 +125,76 @@ export function CaseBasis({
                 : '자료에 없는 상세 날짜·세목·증빙 조건은 예제용으로 가정했습니다.'}
         </p>
       )}
-      {frozen && (
-        <details className="rounded border border-slate-200 p-3 text-sm">
-          <summary className="cursor-pointer">저장 당시 결과 · {frozen.ruleVersion}</summary>
-          <p className="my-2">현재 화면은 입력값을 다시 계산합니다. 아래는 불러온 시점의 저장본입니다.</p>
+      {showNotices && frozen && (
+        <details className="rounded-[4px] border border-[#dce2e8] bg-[#f4f6f8] px-3 py-2 text-[13px] text-[#17365d]">
+          <summary className="cursor-pointer font-semibold">저장 당시 결과</summary>
+          <p className="my-1.5 text-[#4b6086]">현재 화면은 입력값을 다시 계산합니다. 아래는 불러온 시점의 저장본입니다.</p>
           {frozen.draft ? (
-            <>
-              <b>배당액 {formatWon(BigInt(frozen.draft.distributed))}</b>
+            <div className="space-y-0.5 text-[13px]">
+              <strong className="text-[#0d5c59]">배당액 {formatWon(BigInt(frozen.draft.distributed))}</strong>
               {frozen.draft.payouts?.map((p) => (
                 <p key={p.name}>
-                  {p.name}　{formatWon(BigInt(p.amount))}
+                  {p.name} · {formatWon(BigInt(p.amount))}
                 </p>
               ))}
-            </>
+            </div>
           ) : (
             '검토 중 저장한 사건입니다.'
           )}
         </details>
       )}
-      {rules && (
-        <div className="mt-4 space-y-3 rounded-md bg-slate-50 p-4 text-sm">
-          <h3 className="font-semibold">
-            {ruleVersion} · {published ? catalogLabel(catalog) : '기준표 조회 중'}
-          </h3>
-          <p className="text-slate-600">
-            사건 기준일과 상대 담보권 취득일 각각에 맞춰 기준표를 조회합니다. 주소 자동 분류는 상세 주소부터 적용하며, 직접
-            선택한 지역이 우선합니다. 법령과 부칙을 확인하세요.
-          </p>
-          <div className="grid gap-3 md:grid-cols-3">
-            {data.creditors.some((c) => c.claims.some((q) => q.kind === 'housingTenant')) && (
-              <Field
-                label={rules.sample ? '주택가액 (대지 포함 · 연습용 초기값은 매각대금)' : '주택가액 (대지 포함)'}
-                type="money"
-                value={data.housingValue || ''}
-                onChange={(v) => updateCase('housingValue', v)}
-              />
-            )}
-            <Field label="적용 기준일" type="date" value={rules.date} onChange={(date) => updateRules({ date })} />
-            <Field
-              label="매각허가결정일"
-              type="date"
-              value={rules.approval}
-              onChange={(approval) => updateRules({ approval })}
-            />
-            <SelectField
-              label="보호 지역 구분"
-              value={rules.zone}
-              options={zones.map(([value, label]) => ({ value, label }))}
-              onChange={(zone) => updateRules({ zone })}
-            />
+      {showRules &&
+        rules &&
+        (() => {
+          const hasHousingTenant = data.creditors.some((c) => c.claims.some((q) => q.kind === 'housingTenant'));
+          const showBasisBanner = Boolean(data.buildingType && data.buildingType !== 'other');
+          if (published && !hasHousingTenant && !showBasisBanner) return null;
+          return (
+            <div className="space-y-2.5 border-t border-[#dce2e8] pt-2.5 text-[13px]">
+              {!published && <p className="text-xs text-[#4b6086]">기준표 조회 중...</p>}
+              {hasHousingTenant && (
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                  <div className="min-w-0">
+                    <Field
+                      label={rules.sample ? '주택가액 (대지 포함 · 연습 초기값)' : '주택가액 (대지 포함)'}
+                      type="money"
+                      value={data.housingValue || ''}
+                      onChange={(v) => updateCase('housingValue', v)}
+                    />
+                    {data.salePrice && data.housingValue !== data.salePrice && (
+                      <button
+                        type="button"
+                        className="mt-1 min-h-0! text-xs font-medium text-[#137975] underline"
+                        onClick={() => updateCase('housingValue', data.salePrice)}
+                      >
+                        매각대금 {formatWon(BigInt(data.salePrice))} 적용
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+              {showBasisBanner && (
+                <p className="rounded-[3px] border border-[#b9d9d7] bg-[#e2f2f1]/60 px-3 py-1.5 text-[13px] font-medium text-[#0d5c59]">
+                  {basis
+                    ? [
+                        basis.zone + ' 제' + basis.band + '지역',
+                        basis.since + ' 시행표',
+                        basis.law,
+                        '소액 상한 ' + formatWon(basis.threshold),
+                        '최우선 한도 ' + formatWon(basis.limit),
+                        basis.scope ? '상가 적용 한도 ' + formatWon(basis.scope) : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')
+                    : '소재지(보호 지역)와 경매 일정(배당기일 등)을 입력하면 소액임차인 보호 기준이 표시됩니다.'}
+                </p>
+              )}
+            </div>
+          );
+        })()}
+      {showArrears && rules && (
+        <div className="space-y-2.5 border-t border-[#dce2e8] pt-2.5 text-[13px]">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
             <Field
               label="직전 보유자 취득일"
               type="date"
@@ -179,13 +209,20 @@ export function CaseBasis({
                 onChange={(previousLimit) => updateRules({ previousLimit })}
               />
             )}
-            <Field label="법령·경과규정 확인 근거" value={rules.source} onChange={(source) => updateRules({ source })} />
           </div>
           {(data.ownershipTransferDate || arrears.length > 0) && (
-            <div className="space-y-2 border-t border-slate-200 pt-3">
-              <div className="flex flex-wrap items-center gap-3">
-                <b>직전 보유자 체납국세</b>
+            <div className="space-y-2 rounded-[4px] border border-[#dce2e8] bg-[#f4f6f8] p-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <strong className="text-[13px] font-bold text-[#17365d]">직전 보유자 체납국세 내역</strong>
+                  {taxLimit && (
+                    <span className="rounded-[2px] border border-[#b9d9d7] bg-[#e2f2f1] px-2 py-0.5 text-xs font-semibold text-[#0d5c59]">
+                      선행 권리 {taxLimit.earliest || '없음'} · 한도 {formatWon(taxLimit.amount)}
+                    </span>
+                  )}
+                </div>
                 <button
+                  type="button"
                   className={secondaryButton}
                   disabled={arrears.length >= 100}
                   onClick={() => updateRules({ arrears: [...arrears, { date: '', amount: '', source: '' }] })}
@@ -193,9 +230,8 @@ export function CaseBasis({
                   + 체납세액 추가
                 </button>
               </div>
-              <p>
-                내역이 있으면 직접 입력한 한도 대신 가장 빠른 담보권 설정일 전 법정기일의 체납국세를 합산합니다. 직전 취득
-                이전 설정 권리가 있으면 0원입니다.
+              <p className="text-xs text-[#4b6086]">
+                내역이 있으면 직접 입력한 한도 대신 가장 빠른 담보권 설정일 전 법정기일의 체납국세를 합산합니다. 직전 취득 이전 설정 권리가 있으면 0원입니다.
               </p>
               {arrears.map((r, i) => (
                 <div key={i} className="grid items-end gap-2 md:grid-cols-[1fr_1fr_1fr_auto]">
@@ -208,6 +244,7 @@ export function CaseBasis({
                   <Field label="체납액" type="money" value={r.amount} onChange={(amount) => editArrears(i, { amount })} />
                   <Field label="체납 자료 출처" value={r.source} onChange={(source) => editArrears(i, { source })} />
                   <button
+                    type="button"
                     className={secondaryButton}
                     onClick={() => updateRules({ arrears: arrears.filter((_, k) => k !== i) })}
                   >
@@ -215,28 +252,7 @@ export function CaseBasis({
                   </button>
                 </div>
               ))}
-              {taxLimit && (
-                <b className="text-teal-800">
-                  선행 권리 {taxLimit.earliest || '없음'} · 한도 {formatWon(taxLimit.amount)}
-                </b>
-              )}
             </div>
-          )}
-          {data.buildingType && data.buildingType !== 'other' && (
-            <p className="font-medium text-teal-800">
-              {basis
-                ? [
-                    basis.zone + ' 제' + basis.band + '지역',
-                    basis.since + ' 시행표',
-                    basis.law,
-                    '소액 상한 ' + formatWon(basis.threshold),
-                    '최우선 한도 ' + formatWon(basis.limit),
-                    basis.scope ? '상가 적용 한도 ' + formatWon(basis.scope) : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')
-                : '소재지와 적용 기준일을 입력하세요. 자동 분류가 어려운 지역은 직접 지정하세요.'}
-            </p>
           )}
         </div>
       )}
@@ -259,37 +275,47 @@ export function TaxRows({
   creditor,
   updateFact,
   addClaim,
+  onSelectClaim,
+  onDeleteClaim,
 }: {
   data: AuctionCaseV2;
   catalog: Catalog;
   creditor: AuctionCreditorV2;
   updateFact: UpdateFact;
   addClaim: (c: AuctionCreditorV2, k: TaxKind) => void;
+  onSelectClaim?: (index: number) => void;
+  onDeleteClaim?: (claimId: string) => void;
 }) {
   const rules = data.rules;
   const itemsFor = taxOptions(catalog, rules);
+  const taxClaims = creditor.claims.filter((c) => c.kind === 'nationalTax' || c.kind === 'localTax');
   return (
     <>
-      {rules && creditor.claims.some((c) => c.kind === 'nationalTax' || c.kind === 'localTax') && (
-        <div className="space-y-2">
+      {rules && taxClaims.length >= 2 && (
+        <div className="space-y-2 rounded-[4px] border border-[#dce2e8] bg-white p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <b>세액별 내역</b>
-            <div className="flex gap-2">
-              <button className={secondaryButton} onClick={() => addClaim(creditor, 'nationalTax')}>
+            <h4 className="flex items-center gap-1.5 text-[13px] font-bold text-[#17365d]">
+              <span aria-hidden="true" className="text-[#137975]">▪</span>
+              세액별 일괄 입력 표
+            </h4>
+            <div className="flex gap-1.5">
+              <button type="button" className={secondaryButton} onClick={() => addClaim(creditor, 'nationalTax')}>
                 + 국세 추가
               </button>
-              <button className={secondaryButton} onClick={() => addClaim(creditor, 'localTax')}>
+              <button type="button" className={secondaryButton} onClick={() => addClaim(creditor, 'localTax')}>
                 + 지방세 추가
               </button>
             </div>
           </div>
           <div className="overflow-auto">
-            <table className="w-full whitespace-nowrap text-left text-sm [&_th]:bg-slate-100 [&_th]:p-2 [&_td]:p-2">
+            <table className="ad-table whitespace-nowrap text-left">
               <thead>
                 <tr>
-                  {['세목', '귀속연월', '법정기일', '본세', '가산금', '압류일', '교부청구일', '분류'].map((h) => (
-                    <th key={h}>{h}</th>
-                  ))}
+                  {['세목', '법정기일', '본세', '가산금', '압류일', '교부청구일', '분류', ...(onDeleteClaim ? [''] : [])].map(
+                    (h, idx) => (
+                      <th key={h || `action-${idx}`}>{h}</th>
+                    ),
+                  )}
                 </tr>
               </thead>
               <tbody>
@@ -299,11 +325,14 @@ export function TaxRows({
                       <tr key={c.id}>
                         <td>
                           <select
-                            className="border"
+                            className="rounded-[3px] border border-[#bdc6d0] bg-white px-1.5 text-[13px]"
                             aria-label={i + 1 + '번 세목'}
                             value={c.facts.taxItem?.value || ''}
                             onChange={(e) =>
-                              updateFact(creditor.id, c, 'taxItem', { value: e.target.value, status: 'unknown' })
+                              updateFact(creditor.id, c, 'taxItem', {
+                                value: e.target.value,
+                                status: e.target.value.trim() ? 'verified' : 'unknown',
+                              })
                             }
                           >
                             <option value="">세목 선택</option>
@@ -311,12 +340,21 @@ export function TaxRows({
                               <option key={item}>{item}</option>
                             ))}
                           </select>
-                          <a className="ml-2 text-teal-800 underline" href={'#claim-' + i}>
-                            확인
-                          </a>
+                          {onSelectClaim ? (
+                            <button
+                              type="button"
+                              onClick={() => onSelectClaim(i)}
+                              className="ml-1.5 text-xs font-medium text-[#137975] underline"
+                            >
+                              상세
+                            </button>
+                          ) : (
+                            <a className="ml-1.5 text-xs font-medium text-[#137975] underline" href={'#claim-' + i}>
+                              확인
+                            </a>
+                          )}
                         </td>
                         {[
-                          'period',
                           'statutoryDate',
                           'taxPrincipal',
                           'surcharge',
@@ -328,20 +366,21 @@ export function TaxRows({
                             <td key={k}>
                               <input
                                 aria-label={i + 1 + '번 ' + claimFields[c.kind].find((f) => f.key === k)?.label}
-                                className="w-32 border"
-                                type={money ? 'text' : k === 'period' ? 'month' : 'date'}
+                                className={`w-28 rounded-[3px] border border-[#bdc6d0] bg-white px-1.5 text-[13px] ${money ? 'text-right tabular-nums' : ''}`}
+                                type={money ? 'text' : 'date'}
                                 value={c.facts[k]?.value || ''}
-                                onChange={(e) =>
+                                onChange={(e) => {
+                                  const nextVal = money ? moneyInput(e.target.value) : e.target.value;
                                   updateFact(creditor.id, c, k, {
-                                    value: money ? moneyInput(e.target.value) : e.target.value,
-                                    status: 'unknown',
-                                  })
-                                }
+                                    value: nextVal,
+                                    status: nextVal.trim() ? 'verified' : 'unknown',
+                                  });
+                                }}
                               />
                             </td>
                           );
                         })}
-                        <td>
+                        <td className="text-xs font-medium text-[#17365d]">
                           {
                             {
                               unknown: '검토',
@@ -352,9 +391,27 @@ export function TaxRows({
                                     ? '당해세'
                                     : '일반조세'
                                   : '당해세 후보',
-                            }[classifyTax(c.kind, c.facts.taxItem?.value || '', rules.date, catalog)]
+                            }[
+                              classifyTax(
+                                c.kind,
+                                c.facts.taxItem?.value || '',
+                                rules.date || data.distributionDate || data.demandDeadline || data.firstRegistrationDate || '',
+                                catalog,
+                              )
+                            ]
                           }
                         </td>
+                        {onDeleteClaim && (
+                          <td>
+                            <button
+                              type="button"
+                              onClick={() => onDeleteClaim(c.id)}
+                              className="min-h-0! text-xs font-medium text-rose-700 hover:underline"
+                            >
+                              삭제
+                            </button>
+                          </td>
+                        )}
                       </tr>
                     ),
                 )}
@@ -372,48 +429,88 @@ export function CaseFacts({
   creditor,
   claim,
   updateFact,
+  fieldsOverride,
+  leadingEssential,
 }: {
   data: AuctionCaseV2;
   catalog: Catalog;
   creditor: AuctionCreditorV2;
   claim: AuctionClaimV2;
   updateFact: UpdateFact;
+  fieldsOverride?: readonly FieldDefinition[];
+  leadingEssential?: ReactNode;
 }) {
   const rules = data.rules;
-  const itemsFor = taxOptions(catalog, rules);
+  const effectiveDate = rules?.date || data.distributionDate || data.demandDeadline || data.firstRegistrationDate || '';
+  const itemsFor = taxOptions(catalog, rules ? { ...rules, date: effectiveDate } : undefined);
+  const rawFields =
+    fieldsOverride ??
+    (data.editor === 'unified' ? intakeFields : claimFields)[claim.kind].filter((d) =>
+      rules
+        ? !['uniformLimits', 'smallThreshold', 'smallLimit', 'commercialLimit'].includes(d.key)
+        : !['period', 'seizureKind', 'delayTitle', 'wageEvidence', 'employerConfirmed', 'residential'].includes(d.key),
+    );
+  const filteredFields = rawFields
+    .filter((definition) => {
+      if (claim.kind === 'nationalTax' || claim.kind === 'localTax') {
+        if (definition.key === 'seizureDate') {
+          const kindVal = claim.facts.seizureKind?.value || '';
+          return kindVal === 'first' || kindVal === 'join' || !!claim.facts.seizureDate?.value;
+        }
+        if (definition.key === 'propertyTax') {
+          const cls = classifyTax(claim.kind, claim.facts.taxItem?.value || '', effectiveDate, catalog);
+          if (cls === 'ordinary' && !claim.facts.propertyTax?.value) return false;
+        }
+      }
+      return true;
+    })
+    .map((definition) =>
+      rules && definition.key === 'taxItem' && (claim.kind === 'nationalTax' || claim.kind === 'localTax')
+        ? {
+            ...definition,
+            type: 'choice' as const,
+            options: [
+              { value: '', label: '세목 선택' },
+              ...itemsFor(claim.kind, claim.facts.taxItem?.value).map((value) => ({ value, label: value })),
+            ],
+          }
+        : definition,
+    );
+
+  const { essential, advanced } = splitEssentialAndAdvanced(claim.kind, filteredFields);
+
   return (
-    <div className="mt-5">
-      <h5 className="font-semibold">{claimKinds[claim.kind]} 추가 항목</h5>
-      <p className="mt-1 text-xs text-slate-600">
-        각 항목의 확인 상태와 자료 출처를 함께 남기세요. 필수 금액이 없으면 0원을 입력하세요.
-      </p>
-      <div className="mt-3 grid gap-3 lg:grid-cols-2">
-        {(data.editor === 'unified' ? intakeFields : claimFields)[claim.kind]
-          .filter((d) =>
-            rules
-              ? !['uniformLimits', 'smallThreshold', 'smallLimit', 'commercialLimit'].includes(d.key)
-              : !['period', 'seizureKind', 'delayTitle', 'wageEvidence', 'employerConfirmed', 'residential'].includes(d.key),
-          )
-          .map((definition) => (
+    <div className="space-y-3">
+      {(leadingEssential || essential.length > 0) && (
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+          {leadingEssential}
+          {essential.map((definition) => (
             <FactField
               key={definition.key}
-              definition={
-                rules && definition.key === 'taxItem' && (claim.kind === 'nationalTax' || claim.kind === 'localTax')
-                  ? {
-                      ...definition,
-                      type: 'choice',
-                      options: [
-                        { value: '', label: '세목 선택' },
-                        ...itemsFor(claim.kind, claim.facts.taxItem?.value).map((value) => ({ value, label: value })),
-                      ],
-                    }
-                  : definition
-              }
+              definition={definition}
               fact={claim.facts[definition.key]}
               onChange={(patch) => updateFact(creditor.id, claim, definition.key, patch)}
             />
           ))}
-      </div>
+        </div>
+      )}
+      {advanced.length > 0 && (
+        <details className="rounded-[4px] border border-[#dce2e8] bg-[#f8fafb] px-3 py-2">
+          <summary className="cursor-pointer text-xs font-medium text-[#4b6086]">
+            예외·세부 요건 설정 (일반 사안은 입력 불필요)
+          </summary>
+          <div className="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+            {advanced.map((definition) => (
+              <FactField
+                key={definition.key}
+                definition={definition}
+                fact={claim.facts[definition.key]}
+                onChange={(patch) => updateFact(creditor.id, claim, definition.key, patch)}
+              />
+            ))}
+          </div>
+        </details>
+      )}
     </div>
   );
 }

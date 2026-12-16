@@ -1,98 +1,148 @@
 import type { AuctionCaseV2, AuctionClaimV2, Fact } from '@/lib/auction-distribution-v2';
 import { visibleMortgageFields, mortgageValue } from '@/lib/mortgage-fields';
 import { reviewMortgage } from '@/lib/mortgage-review';
-import { FactField, won } from './IntakeFields';
+import { FactField, Field, won } from './IntakeFields';
 
 function money(value?: bigint) {
   return value === undefined ? '산정 대기' : won(value);
 }
+
+const essentialKeys = [
+  'mortgageType',
+  'registrationDate',
+  'registrationReceipt',
+  'maximumAmount',
+  'registeredPrincipal',
+  'securedPrincipal',
+  'contractInterest',
+  'delayInterest',
+  'annualDelay',
+] as const;
+
+const omittedKeys = new Set([
+  'extinguished',
+  'partialTransfer',
+  'statementFiled',
+  'applicationScope',
+  'grantor',
+  'securedInterest',
+]);
+
 export default function MortgageReview({
   data,
   claim,
+  preparedClaim,
   update,
+  updateClaim,
 }: {
   data: AuctionCaseV2;
   claim: AuctionClaimV2;
+  preparedClaim?: AuctionClaimV2;
   update: (key: string, patch: Partial<Fact>) => void;
+  updateClaim?: (patch: Partial<AuctionClaimV2>) => void;
 }) {
-  const r = reviewMortgage(data, claim);
-  const maximum = mortgageValue(claim, 'mortgageType') === 'maximum';
-  const fields = visibleMortgageFields(claim, data.firstRegistrationDate, r.excess);
-  const groups = [
-    [
-      '등기와 참가 요건',
-      [
-        'mortgageType',
-        'registrationDate',
-        'registrationReceipt',
-        'openingReceipt',
-        'extinguished',
-        'ownAuction',
-        'demandFiled',
-        'statementFiled',
-        'partialTransfer',
-        'claimFixedDate',
-        'fixedReason',
-      ],
-    ],
-    ['경매신청서', ['scope', 'requestedPrincipal', 'applicationScope']],
-    [
-      '피담보채권과 청구 범위',
-      [
-        'maximumAmount',
-        'registeredPrincipal',
-        'securedPrincipal',
-        'securedInterest',
-        'contractInterest',
-        'delayInterest',
-        'annualDelay',
-        'penalty',
-        'requestedInterest',
-        'requestedDelay',
-        'penaltyClaimed',
-      ],
-    ],
-    ['최고액 초과분', ['grantor', 'sameDebtor', 'thirdOwner', 'excessClaimed', 'competing', 'extraBasis', 'extraDemand']],
-  ] as const;
+  const reviewClaim = preparedClaim ?? claim;
+  const r = reviewMortgage(data, reviewClaim);
+  const maximum = mortgageValue(reviewClaim, 'mortgageType') === 'maximum';
+  const fields = visibleMortgageFields(reviewClaim, data.firstRegistrationDate, r.excess);
+
+  const essentialFields = essentialKeys
+    .map((key) => fields.find((f) => f.key === key))
+    .filter((f): f is NonNullable<typeof f> => !!f);
+
+  const exceptionFields = fields.filter(
+    (f) =>
+      !(essentialKeys as readonly string[]).includes(f.key) &&
+      !omittedKeys.has(f.key),
+  );
+
+  const isOwnAuction = mortgageValue(reviewClaim, 'ownAuction') === 'yes';
+  const hasExceptionData = !!(
+    isOwnAuction ||
+    claim.auctionApplicationDate ||
+    claim.demandDate ||
+    Number(claim.facts.penalty?.value || 0) > 0 ||
+    claim.facts.claimFixedDate?.value ||
+    (r.excess && r.excess > 0n)
+  );
+
   return (
-    <div className="mt-5 space-y-5">
-      <p className="text-sm leading-6 text-slate-600">
-        이자와 손해금은 산정된 금액을 입력하세요. 금액이 없으면 0원을 입력합니다. 집행비용은 사건에서 한 번만 공제합니다.
-        신청일과 최초 신청액은 아래 신청 내역에서 입력합니다.
-      </p>
-      {groups.map(([title, keys]) => {
-        const items = fields.filter((f) => (keys as readonly string[]).includes(f.key));
-        return (
-          items.length > 0 && (
-            <section key={title}>
-              <h5 className="mb-2 font-semibold">{title}</h5>
-              <div className="grid gap-3 lg:grid-cols-2">
-                {items.map((definition) => (
-                  <FactField
-                    key={definition.key}
-                    definition={definition}
-                    fact={claim.facts[definition.key]}
-                    onChange={(patch) => update(definition.key, patch)}
-                  />
-                ))}
-              </div>
-            </section>
-          )
-        );
-      })}
-      <section className="space-y-3 rounded-xl border border-blue-200 bg-white p-4 text-sm">
+    <div className="space-y-3">
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+        {essentialFields.map((definition) => {
+          const factValue =
+            definition.key === 'mortgageType' && !claim.facts.mortgageType?.value
+              ? { value: 'maximum', status: 'verified' as const, source: '' }
+              : claim.facts[definition.key];
+          return (
+            <FactField
+              key={definition.key}
+              definition={definition}
+              fact={factValue}
+              onChange={(patch) => update(definition.key, patch)}
+            />
+          );
+        })}
+      </div>
+
+      {(exceptionFields.length > 0 || updateClaim) && (
+        <details
+          open={hasExceptionData}
+          className="rounded-[4px] border border-[#dce2e8] bg-[#f8fafb] p-2.5"
+        >
+          <summary className="cursor-pointer text-[13px] font-medium text-[#4b6086]">
+            경매신청·후행등기·위약금·최고액 초과분 (예외 설정)
+          </summary>
+          <div className="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+            {updateClaim && isOwnAuction && (
+              <Field
+                label="경매신청일"
+                type="date"
+                value={claim.auctionApplicationDate}
+                onChange={(value) => updateClaim({ auctionApplicationDate: value })}
+              />
+            )}
+            {updateClaim && !isOwnAuction && (
+              <Field
+                label="후행 등기 배당요구일"
+                type="date"
+                value={claim.demandDate}
+                onChange={(value) => updateClaim({ demandDate: value })}
+              />
+            )}
+            {exceptionFields.map((definition) => (
+              <FactField
+                key={definition.key}
+                definition={definition}
+                fact={claim.facts[definition.key]}
+                onChange={(patch) => update(definition.key, patch)}
+              />
+            ))}
+          </div>
+        </details>
+      )}
+      <section className="space-y-2.5 rounded-[4px] border border-[#dce2e8] bg-[#f8fafb] p-3 text-[13px]">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h5 className="font-bold">담보권 배당 검토</h5>
-          <span className="rounded bg-slate-100 px-2 py-1">
+          <h5 className="flex items-center gap-1.5 text-[13px] font-bold text-[#17365d]">
+            <span aria-hidden="true" className="text-[#137975]">▪</span>
+            담보권 배당 검토
+          </h5>
+          <span className={`rounded-[3px] border px-2 py-0.5 text-xs font-medium ${
+            r.entry.status === 'candidate'
+              ? 'border-[#b9d9d7] bg-[#e2f2f1] text-[#0d5c59]'
+              : r.entry.status === 'review'
+                ? 'border-amber-200 bg-amber-50 text-amber-900'
+                : 'border-[#dce2e8] bg-white text-[#4b6086]'
+          }`}>
             {r.entry.status === 'excluded' ? '참가 경로 제외' : r.entry.status === 'review' ? '참가 검토 필요' : '참가 후보'}
           </span>
         </div>
-        <p>{r.entry.reason}</p>
-        <p>
+        <p className="text-[#17365d]">{r.entry.reason}</p>
+        <p className="text-xs text-[#4b6086]">
           순위 기준 등기일 {r.priorityDate || '미입력'} · 접수번호 {r.receipt || '미입력'}
+          {maximum && <> · 피담보채권 확정일 {r.fixedDate ? r.fixedDate + ' · ' + r.fixedReason : '확인 필요'}</>}
         </p>
-        {maximum && <p>피담보채권 확정일 {r.fixedDate ? r.fixedDate + ' · ' + r.fixedReason : '확인 필요'}</p>}
-        <dl className="grid gap-3 sm:grid-cols-2">
+        <dl className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
           {Object.entries({
             '입력 채권 합계': r.actual,
             '담보 범위 내 채권액 (최고액 적용 전)': r.collateral,
@@ -102,26 +152,26 @@ export default function MortgageReview({
               ? { '확정 후 제외 원금': r.after, '최고액 초과분': r.excess, '청구 범위 내 초과분': r.claimedExcess }
               : {}),
           }).map(([label, value]) => (
-            <div key={label}>
-              <dt className="text-xs text-slate-600">{label}</dt>
-              <dd className="font-semibold tabular-nums">{money(value)}</dd>
+            <div key={label} className="rounded-[3px] border border-[#dce2e8] bg-white px-2.5 py-1.5">
+              <dt className="text-xs text-[#4b6086]">{label}</dt>
+              <dd className="mt-0.5 font-semibold text-[#17365d] tabular-nums">{money(value)}</dd>
             </div>
           ))}
         </dl>
-        <div className="rounded-lg bg-blue-50 p-3 text-blue-950" aria-live="polite">
-          우선변제 후보액 <strong>{r.entry.status === 'candidate' ? money(r.candidate) : '보류'}</strong>
-          <p className="mt-1 text-xs">입력값 기준 추정치입니다. 타 권리와의 순위 및 실제 배당재원은 반영 전입니다.</p>
+        <div className="rounded-[3px] border border-[#b9d9d7] bg-[#e2f2f1]/70 px-3 py-2 text-[#0d5c59]" aria-live="polite">
+          우선변제 후보액 <strong className="text-sm font-bold">{r.entry.status === 'candidate' ? money(r.candidate) : '보류'}</strong>
+          <p className="mt-0.5 text-xs text-[#17365d]">입력값 기준 추정치입니다. 타 권리와의 순위 및 실제 배당재원은 반영 전입니다.</p>
         </div>
         {r.issues.length > 0 && (
-          <ul className="list-disc space-y-1 rounded-lg bg-amber-50 py-3 pl-7 pr-3 text-amber-950">
+          <ul className="list-disc space-y-1 rounded-[3px] border border-amber-200 bg-amber-50 py-2 pl-6 pr-3 text-xs text-amber-950">
             {r.issues.map((issue) => (
               <li key={issue}>{issue}</li>
             ))}
           </ul>
         )}
         <details>
-          <summary className="cursor-pointer font-semibold">산정 방법과 근거</summary>
-          <div className="mt-2 space-y-2 text-xs leading-5 text-slate-600">
+          <summary className="cursor-pointer text-xs font-semibold text-[#4b6086]">산정 방법과 근거</summary>
+          <div className="mt-2 space-y-1.5 text-xs leading-5 text-[#4b6086]">
             <p>
               민사집행법 제88조·제148조·제268조에 따라 등기와 신청·요구 시점을 비교합니다. 종기 내 제출 자료의 적법성은 별도
               확인하세요.

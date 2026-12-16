@@ -1,21 +1,40 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { parseWon, readWon } from '@/lib/auction-intake';
 import type { FieldDefinition, Fact } from '@/lib/auction-distribution-v2';
-export const inputClass =
-  'mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600';
-export const secondaryButton =
-  'rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50';
 
-function MoneyField({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+export const inputClass =
+  'w-full rounded-[3px] border border-[#bdc6d0] bg-white px-2 text-sm font-normal text-[#17365d] placeholder:text-[#8b9bb4] focus:border-[#137975] focus:outline-none';
+export const secondaryButton =
+  'rounded-[3px] border border-[#bdc6d0] bg-white px-2.5 py-1 text-[13px] font-medium text-[#17365d] transition-colors hover:border-[#137975] hover:bg-[#f4f6f8] disabled:cursor-not-allowed disabled:opacity-50';
+export const primaryButton =
+  'rounded-[3px] border border-[#137975] bg-[#137975] px-3 py-1 text-[13px] font-semibold text-white transition-colors hover:border-[#0d605e] hover:bg-[#0d605e] disabled:cursor-not-allowed disabled:opacity-50';
+export const dangerButton =
+  'rounded-[3px] border border-red-200 bg-white px-2.5 py-1 text-[13px] font-medium text-red-700 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50';
+
+const labelClass = 'mb-0.5 block text-[13px] font-medium text-[#4b6086]';
+
+function MoneyInput({
+  id,
+  ariaLabel,
+  value,
+  onChange,
+}: {
+  id?: string;
+  ariaLabel: string;
+  value: string;
+  onChange: (v: string) => void;
+}) {
   const [error, setError] = useState(false);
   const [editing, setEditing] = useState(false);
   const formatted = value && Number(value).toLocaleString('ko-KR');
+
   return (
-    <label className="block min-w-0 text-sm font-medium text-slate-700">
-      {label} (원)
+    <>
       <input
-        aria-label={label}
-        className={inputClass + ' text-right tabular-nums'}
+        id={id}
+        data-fact-control="true"
+        aria-label={ariaLabel}
+        className={`${inputClass} text-right tabular-nums`}
         inputMode="numeric"
         value={editing ? value : formatted}
         onFocus={() => setEditing(true)}
@@ -27,19 +46,32 @@ function MoneyField({ label, value, onChange }: { label: string; value: string; 
         }}
       />
       {error && (
-        <span role="alert" className="block text-xs text-red-700">
+        <span role="alert" className="mt-0.5 block text-xs text-red-700">
           입력을 반영하지 않았습니다. 원 단위 숫자 15자리 이내로 입력하세요.
         </span>
       )}
       {value && (
-        <span className="block text-right text-xs text-blue-700">
+        <span className="mt-0.5 block text-right text-[11px] font-normal text-[#137975]">
           {editing && formatted + '원 · '}
           {readWon(value)}
         </span>
       )}
-    </label>
+    </>
   );
 }
+
+function MoneyField({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+  const id = useId();
+  return (
+    <div className="min-w-0" data-field-label={label}>
+      <label htmlFor={id} className={labelClass}>
+        {label} (원)
+      </label>
+      <MoneyInput id={id} ariaLabel={label} value={value} onChange={onChange} />
+    </div>
+  );
+}
+
 export function Field({
   label,
   value,
@@ -55,29 +87,33 @@ export function Field({
   maxLength?: number;
   placeholder?: string;
 }) {
+  const id = useId();
   if (type === 'money') return <MoneyField label={label} value={value} onChange={onChange} />;
   const invalidDate = type === 'date' && value && !/^(?:0[1-9]\d{2}|[1-9]\d{3})-\d{2}-\d{2}$/.test(value);
   const inputProps = {
+    id,
     value,
     onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => onChange(event.target.value),
-    className: inputClass,
+    className: type === 'memo' ? `${inputClass} resize-y` : inputClass,
     placeholder,
     maxLength,
   };
   return (
-    <label className="block min-w-0 text-sm font-medium text-slate-700">
-      {label}
+    <div className="min-w-0" data-field-label={label}>
+      <label htmlFor={id} className={labelClass}>
+        {label}
+      </label>
       {type === 'memo' ? (
-        <textarea {...inputProps} rows={2} />
+        <textarea {...inputProps} data-fact-control="true" rows={1} />
       ) : (
-        <input {...inputProps} type={type} aria-invalid={!!invalidDate} />
+        <input {...inputProps} data-fact-control="true" type={type} aria-invalid={!!invalidDate} />
       )}
       {invalidDate && (
-        <span role="alert" className="text-xs text-red-700">
+        <span role="alert" className="mt-0.5 block text-xs text-red-700">
           연도를 네 자리로 입력하세요.
         </span>
       )}
-    </label>
+    </div>
   );
 }
 
@@ -92,19 +128,35 @@ export function SelectField({
   options: readonly { value: string; label: string }[];
   onChange: (value: string) => void;
 }) {
+  const id = useId();
   return (
-    <label className="block min-w-0 text-sm font-medium text-slate-700">
-      {label}
-      <select className={inputClass} value={value} onChange={(event) => onChange(event.target.value)}>
+    <div className="min-w-0" data-field-label={label}>
+      <label htmlFor={id} className={labelClass}>
+        {label}
+      </label>
+      <select
+        id={id}
+        data-fact-control="true"
+        className={inputClass}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+      >
         {options.map((option) => (
           <option key={option.value} value={option.value}>
             {option.label}
           </option>
         ))}
       </select>
-    </label>
+    </div>
   );
 }
+
+const isYesNoSegment = (options?: readonly { value: string; label: string }[]) =>
+  !!options &&
+  options.length === 3 &&
+  options[0].value === '' &&
+  options[1].value === 'yes' &&
+  options[2].value === 'no';
 
 export function FactField({
   definition,
@@ -115,51 +167,100 @@ export function FactField({
   fact: Fact | undefined;
   onChange: (change: Partial<Fact>) => void;
 }) {
-  const current = fact || { value: '', status: 'unknown', source: '' };
+  const inputId = useId();
+  const current = fact || { value: '', status: 'unknown' as const, source: '' };
+  const isInvalidDate =
+    definition.type === 'date' &&
+    current.value &&
+    !/^(?:0[1-9]\d{2}|[1-9]\d{3})-\d{2}-\d{2}$/.test(current.value);
+
+  const commit = (value: string) => {
+    onChange({ value, status: value.trim() ? 'verified' : 'unknown' });
+  };
+
   return (
-    <div className="rounded-lg border border-slate-200 bg-white p-3">
-      {definition.type === 'choice' ? (
-        <SelectField
-          label={definition.label}
+    <div className="min-w-0" data-field-label={definition.label}>
+      <label htmlFor={inputId} className={labelClass} title={definition.label}>
+        {definition.label}
+        {definition.type === 'money' ? ' (원)' : ''}
+      </label>
+
+      {definition.type === 'choice' && isYesNoSegment(definition.options) ? (
+        <div
+          id={inputId}
+          role="group"
+          aria-label={definition.label}
+          className="grid grid-cols-3 overflow-hidden rounded-[3px] border border-[#bdc6d0]"
+        >
+          {definition.options!.map((opt, index) => {
+            const pressed = current.value === opt.value;
+            const activeClass =
+              opt.value === ''
+                ? 'bg-[#f3f5f7] font-medium text-[#4b6086]'
+                : 'bg-[#e2f2f1] font-semibold text-[#0d5c59]';
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                data-fact-control={index === 0 ? 'true' : undefined}
+                aria-pressed={pressed}
+                onClick={() => commit(opt.value)}
+                className={`min-h-[29px] rounded-none! border-r border-[#dce2e8] px-1.5 text-[12px] transition-colors last:border-r-0 ${
+                  pressed ? activeClass : 'bg-white font-normal text-[#4b6086] hover:bg-[#f8fafb]'
+                }`}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+      ) : definition.type === 'choice' ? (
+        <select
+          id={inputId}
+          data-fact-control="true"
+          className={inputClass}
           value={current.value}
-          options={definition.options || []}
-          onChange={(value) => onChange({ value, status: 'unknown' })}
+          onChange={(e) => commit(e.target.value)}
+        >
+          {(definition.options || []).map((opt) => (
+            <option key={opt.value} value={opt.value}>
+              {opt.label}
+            </option>
+          ))}
+        </select>
+      ) : definition.type === 'money' ? (
+        <MoneyInput id={inputId} ariaLabel={definition.label} value={current.value} onChange={commit} />
+      ) : definition.type === 'memo' ? (
+        <textarea
+          id={inputId}
+          data-fact-control="true"
+          rows={1}
+          maxLength={1000}
+          value={current.value}
+          onChange={(e) => commit(e.target.value)}
+          className={`${inputClass} resize-y`}
         />
       ) : (
-        <Field
-          label={definition.label}
-          value={current.value}
-          type={definition.type}
-          maxLength={definition.type === 'money' ? 15 : definition.type === 'date' ? 10 : 1000}
-          onChange={(value) => onChange({ value, status: 'unknown' })}
-        />
+        <>
+          <input
+            id={inputId}
+            data-fact-control="true"
+            type={definition.type}
+            maxLength={definition.type === 'date' ? 10 : 1000}
+            aria-invalid={!!isInvalidDate}
+            value={current.value}
+            onChange={(e) => commit(e.target.value)}
+            className={inputClass}
+          />
+          {isInvalidDate && (
+            <span role="alert" className="mt-0.5 block text-xs text-red-700">
+              연도를 네 자리로 입력하세요.
+            </span>
+          )}
+        </>
       )}
-      {definition.hint && <p className="mt-1 text-xs text-slate-500">{definition.hint}</p>}
-      <details className="mt-2 rounded-md bg-slate-50 px-2 py-1 text-xs text-slate-600">
-        <summary className="cursor-pointer font-medium">
-          확인 상태: {current.status === 'verified' ? '확인' : current.status === 'notApplicable' ? '해당 없음' : '미확인'} ·
-          출처
-        </summary>
-        <div className="mt-2 grid gap-2 pb-2 sm:grid-cols-2">
-          <SelectField
-            label={`${definition.label} 확인 상태`}
-            value={current.status}
-            options={[
-              { value: 'unknown', label: '미확인' },
-              { value: 'verified', label: '확인' },
-              { value: 'notApplicable', label: '해당 없음' },
-            ]}
-            onChange={(value) => onChange({ status: value as Fact['status'] })}
-          />
-          <Field
-            label={`${definition.label} 출처`}
-            value={current.source}
-            maxLength={500}
-            onChange={(source) => onChange({ source })}
-            placeholder="등기사항증명서, 채권계산서 등"
-          />
-        </div>
-      </details>
+
+      {definition.hint && <p className="mt-0.5 text-[11px] leading-4 text-[#64748b]">{definition.hint}</p>}
     </div>
   );
 }

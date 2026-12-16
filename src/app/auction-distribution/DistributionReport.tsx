@@ -3,7 +3,7 @@ import type { AuctionCaseV2 } from '@/lib/auction-distribution-v2';
 import { formatPercent, formatWon } from '@/lib/auction-distribution';
 import type { AuctionReview } from '@/lib/auction/review';
 
-const tableStyle = 'w-full text-sm text-left whitespace-nowrap [&_th]:bg-slate-100 [&_th]:font-medium [&_th]:px-3 [&_td]:px-3 [&_th]:py-3 [&_td]:py-3 [&_tr]:border-b [&_tr]:border-slate-200';
+const tableStyle = 'ad-table whitespace-nowrap text-right tabular-nums';
 
 export function DistributionReport({ data, result, showDraft, edit, navigate }: {
   data: AuctionCaseV2; result: AuctionReview; showDraft: boolean; edit: (index: number) => void; navigate: (step: number) => void;
@@ -11,78 +11,96 @@ export function DistributionReport({ data, result, showDraft, edit, navigate }: 
   const { issues, reviews, comparisons, draft, available } = result;
   const pending = reviews.filter(r => r.issues.length).length;
   const excluded = reviews.filter(r => r.excluded).length;
-  return <section className="space-y-4 text-sm">
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <h2 className="text-xl font-bold">{showDraft ? '배당표 초안' : '배당 참가 자격과 채권액'}</h2>
+  return <section className="space-y-3 text-[13px]">
+    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#4b6086] pb-1.5">
+      <h2 className="flex items-center gap-1.5 text-sm font-bold text-[#17365d]">
+        <span aria-hidden="true" className="text-[#137975]">▪</span>
+        {showDraft ? '배당표 초안' : '배당 참가 자격과 채권액'}
+      </h2>
       {showDraft && draft
-        ? <span className="rounded bg-teal-50 px-3 py-1 font-semibold text-teal-800">검산 완료 · 원 단위</span>
-        : <p>참가 {reviews.length - pending - excluded}건　검토 {pending}건　제외 {excluded}건</p>}
+        ? <span className="rounded-[3px] border border-[#b9d9d7] bg-[#e2f2f1] px-2.5 py-0.5 text-xs font-semibold text-[#0d5c59]">검산 완료 · 원 단위</span>
+        : <p className="text-xs text-[#4b6086]">참가 {reviews.length - pending - excluded}건 · 검토 {pending}건 · 제외 {excluded}건</p>}
     </div>
-    {!draft && <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-4 leading-6 text-amber-950">
+    {showDraft && draft && (
+      <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+        {[
+          ['배당 가능액', available],
+          ['예상 지급액', draft.payout ?? draft.distributed],
+          ['예상 공탁액', draft.deposit ?? 0n],
+          ['잔액(잉여금)', draft.remainder],
+        ].map(([label, amount]) => (
+          <div key={String(label)} className="rounded-[4px] border border-[#b9d9d7] bg-[#e2f2f1]/60 px-3 py-2">
+            <p className="text-xs font-medium text-[#4b6086]">{label}</p>
+            <p className="mt-0.5 text-base font-bold text-[#0d5c59] tabular-nums">{formatWon(amount as bigint)}</p>
+          </div>
+        ))}
+      </div>
+    )}
+    {!draft && <div role="alert" className="rounded-[4px] border border-amber-200 bg-amber-50 p-3.5 leading-6 text-amber-950">
       <strong>검토를 마치면 배당표를 작성할 수 있습니다.</strong>
-      <ul className="mt-1 list-inside list-disc">
+      <ul className="mt-1 list-inside list-disc text-[13px]">
         {issues.map((message,i) => <li key={i}>{message}</li>)}
         {!!pending && <li>권리 {pending}건의 입력과 확인 상태를 검토하세요.</li>}
       </ul>
-      <div className="mt-2 flex gap-4 font-semibold underline">
-        <button onClick={() => navigate(0)}>사건정보 수정</button>
-        <button onClick={() => navigate(1)}>권리 입력으로 이동</button>
+      <div className="mt-2.5 flex gap-3 font-semibold text-[#137975] underline">
+        <button type="button" onClick={() => navigate(0)}>사건정보 수정</button>
+        <button type="button" onClick={() => navigate(1)}>권리 입력으로 이동</button>
       </div>
     </div>}
     {showDraft && draft ? <Analysis key={data.rules?.sample || data.caseNumber} data={data} result={result} draft={draft}>
-      <div className="overflow-x-auto rounded-lg border border-slate-200">
+      <div className="overflow-x-auto rounded-[4px] border border-[#dce2e8]">
         <table className={tableStyle} aria-label="배당표 초안">
-          <thead><tr><th>순위</th><th>채권자</th><th>배당이유</th><th>기준일</th>
+          <thead><tr><th className="text-left">순위</th><th className="text-left">채권자</th><th className="text-left">배당이유</th><th className="text-left">기준일</th>
           {['배당채권액','배당액','배당비율','미배당액'].map(s => <th className="text-right" key={s}>{s}</th>)}</tr></thead>
           <tbody>{draft.rows.map((row,i) => <tr key={i}>
-            <td>{row.priority}</td><td className="font-semibold">{row.name}</td><td>{row.label}{row.settlement==='deposit'?' · 공탁':''}</td><td>{row.date || '—'}</td>
-            <td className="text-right">{formatWon(row.claim)}</td><td className="text-right font-bold text-teal-800">{formatWon(row.paid)}</td>
+            <td className="text-left">{row.priority}</td><td className="text-left font-semibold text-[#17365d]">{row.name}</td><td className="text-left">{row.label}{row.settlement==='deposit'?' · 공탁':''}</td><td className="text-left">{row.date || '—'}</td>
+            <td className="text-right">{formatWon(row.claim)}</td><td className="text-right font-bold text-[#0d5c59]">{formatWon(row.paid)}</td>
             <td className="text-right">{formatPercent(row.paid,row.claim)}</td><td className="text-right">{formatWon(row.unpaid)}</td>
           </tr>)}</tbody>
-          <tfoot><tr className="bg-slate-50 font-bold"><td colSpan={4}>합계</td>
+          <tfoot><tr><td colSpan={4} className="text-left">합계</td>
             <td className="text-right">{formatWon(draft.rows.reduce((sum,r) => sum + r.claim, 0n))}</td>
             <td className="text-right">{formatWon(draft.distributed)}</td><td></td>
             <td className="text-right">{formatWon(draft.rows.reduce((sum,r) => sum + r.unpaid, 0n))}</td>
           </tr></tfoot>
         </table>
       </div>
-      <div className="rounded-lg bg-teal-50 p-4 leading-6 text-teal-950">
-        <p className="font-bold">배당 가능액 {formatWon(available)} = 배당액 {formatWon(draft.distributed)} + 잔액 {formatWon(draft.remainder)}</p>
+      <div className="rounded-[4px] border border-[#b9d9d7] bg-[#e2f2f1]/50 p-3 leading-6 text-[#17365d]">
+        <p className="font-bold text-[#0d5c59]">배당 가능액 {formatWon(available)} = 배당액 {formatWon(draft.distributed)} + 잔액 {formatWon(draft.remainder)}</p>
         <p>예상 지급액 {formatWon(draft.payout??draft.distributed)} · 예상 공탁액 {formatWon(draft.deposit??0n)}</p>
         <p>집행비용 {formatWon(result.cost)} 포함 총 재원 {formatWon(result.proceeds)} · 제외 {excluded}건</p>
-        {draft.remainder > 0n && <p>잔액은 최고액 초과분과 잉여금 귀속 검토 후 처리하세요.</p>}
+        {draft.remainder > 0n && <p className="text-xs text-[#4b6086]">잔액은 최고액 초과분과 잉여금 귀속 검토 후 처리하세요.</p>}
       </div>
-      <p className="leading-6 text-slate-600">동순위는 배당채권액 비율로 안분합니다. 원 미만 잔액은 소수점 잔여분이 큰 순서, 같으면 계산 목록 순서로 배정합니다. 미배당액은 인정된 배당채권액 기준입니다. 지급·공탁 및 매수인 인수 여부는 별도로 확인하세요.</p>
+      <p className="text-xs leading-5 text-[#4b6086]">동순위는 배당채권액 비율로 안분합니다. 원 미만 잔액은 소수점 잔여분이 큰 순서, 같으면 계산 목록 순서로 배정합니다. 미배당액은 인정된 배당채권액 기준입니다. 지급·공탁 및 매수인 인수 여부는 별도로 확인하세요.</p>
       {reviews.some(r => r.reasons.some(s => s.includes('공탁') || s.includes('제외') || s.includes('미산입') || s.includes('1/2'))) &&
-        <ul className="space-y-1 border-l-2 border-amber-500 pl-3 text-amber-900">
+        <ul className="space-y-1 border-l-2 border-amber-500 pl-3 text-xs text-amber-900">
           {reviews.map((r,i) => <li key={i}>{r.reasons.filter(s => /공탁|제외|미산입|1\/2/.test(s)).map(s => <p key={s}>{r.name} · {s}</p>)}</li>)}
         </ul>}
-      <button className="font-semibold text-teal-800 underline" onClick={() => navigate(2)}>참가·제외 사유 및 채권액 산정 근거 보기</button>
+      <button type="button" className="text-[13px] font-semibold text-[#137975] underline auction-no-print" onClick={() => navigate(2)}>참가·제외 사유 및 채권액 산정 근거 보기</button>
     </Analysis> : <>
-      <div className="divide-y divide-slate-200 rounded-lg border border-slate-200">
-        {reviews.map((r,i) => <article key={i} className="grid gap-3 px-4 py-4 lg:grid-cols-[1.1fr_2fr_1fr]">
-          <div><button className="text-left font-bold underline underline-offset-4" onClick={() => edit(r.creditorIndex)}>{r.name} 수정</button>
-          <p className="mt-1 text-slate-600">{r.title}</p></div>
+      <div className="divide-y divide-[#dce2e8] rounded-[4px] border border-[#dce2e8] bg-white">
+        {reviews.map((r,i) => <article key={i} className="grid gap-3 px-3.5 py-3 lg:grid-cols-[1.1fr_2fr_1fr]">
+          <div><button type="button" className="text-left font-bold text-[#137975] underline underline-offset-4" onClick={() => edit(r.creditorIndex)}>{r.name} 수정</button>
+          <p className="mt-0.5 text-xs text-[#4b6086]">{r.title}</p></div>
           <div className="space-y-1">
-            <strong className={r.issues.length ? 'text-amber-800' : r.excluded ? 'text-slate-600' : 'text-teal-800'}>
+            <strong className={r.issues.length ? 'text-amber-800' : r.excluded ? 'text-[#4b6086]' : 'text-[#0d5c59]'}>
               {r.issues.length ? '검토 필요' : r.excluded ? '배당 제외' : '배당 참가'}</strong>
-            {r.issues.map((s,j) => <p key={j} className="text-amber-900">{s}</p>)}
-            {r.reasons.map(s => <p key={s} className="text-slate-600">{s}</p>)}
+            {r.issues.map((s,j) => <p key={j} className="text-xs text-amber-900">{s}</p>)}
+            {r.reasons.map(s => <p key={s} className="text-xs text-[#4b6086]">{s}</p>)}
           </div>
-          <div className="lg:text-right"><p>신고 {formatWon(r.reported)}</p><p className="mt-1 font-bold">인정 {r.issues.length ? '보류' : formatWon(r.admitted)}</p></div>
+          <div className="lg:text-right tabular-nums"><p className="text-xs text-[#4b6086]">신고 {formatWon(r.reported)}</p><p className="mt-0.5 font-bold text-[#17365d]">인정 {r.issues.length ? '보류' : formatWon(r.admitted)}</p></div>
         </article>)}
       </div>
-      <p className="leading-6 text-slate-600">민사집행법 제148조의 참가 경로를 기준으로 검토합니다. 신고액은 원금·이자·비용 합계이며 임차권은 연체차임 공제 후 금액, 조세·공과금은 상세 금액을 사용합니다.</p>
+      <p className="text-xs leading-5 text-[#4b6086]">민사집행법 제148조의 참가 경로를 기준으로 검토합니다. 신고액은 원금·이자·비용 합계이며 임차권은 연체차임 공제 후 금액, 조세·공과금은 상세 금액을 사용합니다.</p>
     </>}
-    {(!data.rules || !draft || !showDraft) && !!comparisons.length && <details className="rounded-lg border border-slate-200 p-4">
-      <summary className="cursor-pointer font-semibold">권리별 순위 비교 근거 · {comparisons.length}건</summary>
-      <div className="mt-3 max-h-96 overflow-auto">{comparisons.slice(0,300).map((c,i) =>
-        <div key={i} className="border-t border-slate-200 py-3">
-          <p>{c.left} <b className="text-teal-800">{c.order === 0 ? '＝' : c.order < 0 ? '＞' : '＜'}</b> {c.right}</p>
-          <p className="mt-1 text-slate-600">{c.reason}</p>
+    {(!data.rules || !draft || !showDraft) && !!comparisons.length && <details className="rounded-[4px] border border-[#dce2e8] bg-white p-3">
+      <summary className="cursor-pointer font-semibold text-[#17365d]">권리별 순위 비교 근거 · {comparisons.length}건</summary>
+      <div className="mt-2.5 max-h-96 overflow-auto">{comparisons.slice(0,300).map((c,i) =>
+        <div key={i} className="border-t border-[#dce2e8] py-2.5">
+          <p>{c.left} <b className="text-[#137975]">{c.order === 0 ? '＝' : c.order < 0 ? '＞' : '＜'}</b> {c.right}</p>
+          <p className="mt-1 text-xs text-[#4b6086]">{c.reason}</p>
         </div>)}</div>
-      {comparisons.length > 300 && <p>처음 300건을 표시합니다.</p>}
+      {comparisons.length > 300 && <p className="text-xs text-[#4b6086]">처음 300건을 표시합니다.</p>}
     </details>}
-    <p className="text-xs leading-5 text-slate-500">단일 재단에 대한 검토용 초안입니다. 신청 범위와 당해세 해당 여부는 입력 자료에 따릅니다. {data.rules ? '지역·시기별 보호 한도와 경과규정, 조정 근거를 확인한 후 사용하세요.' : '기존 형식에서는 순환배당·압류선착 조정·당해세 대신 변제는 지원하지 않습니다.'}</p>
+    <p className="text-xs leading-5 text-[#4b6086]">단일 재단에 대한 검토용 초안입니다. 신청 범위와 당해세 해당 여부는 입력 자료에 따릅니다. {data.rules ? '지역·시기별 보호 한도와 경과규정, 조정 근거를 확인한 후 사용하세요.' : '기존 형식에서는 순환배당·압류선착 조정·당해세 대신 변제는 지원하지 않습니다.'}</p>
   </section>;
 }

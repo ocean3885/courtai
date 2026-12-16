@@ -1,0 +1,96 @@
+/* Scoped density, palette, and table rules matching litigation-costs. */
+@media screen {
+  .auction-workspace {
+    --ink: #17365d;
+    --rule: #4b6086;
+    --line: #dce2e8;
+    --surface: #f4f6f8;
+    --label: #f3f5f7;
+    --accent: #137975;
+    --accent-hover: #0d605e;
+    --tint: #e2f2f1;
+    --control: 29px;
+    color: var(--ink);
+    font-family: Arial, "Malgun Gothic", "Noto Sans CJK KR", sans-serif;
+    font-variant-numeric: tabular-nums;
+    word-break: keep-all;
+  }
+
+  .auction-workspace :is(input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), select, textarea) {
+    min-height: var(--control);
+    border-radius: 3px;
+    border-color: #bdc6d0;
+    padding: 0.2rem 0.5rem;
+    font-size: 0.875rem;
+    color: var(--ink);
+  }
+
+  .auction-workspace button {
+    min-height: var(--control);
+    flex-shrink: 0;
+    border-radius: 3px;
+  }
+
+  .auction-workspace input[type="checkbox"],
+  .auction-workspace input[type="radio"] {
+    width: 15px;
+    height: 15px;
+    flex-shrink: 0;
+    accent-color: var(--accent);
+  }
+
+  .auction-workspace :is(input, select, textarea, button, summary):focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+
+  @media (max-width: 768px), (pointer: coarse) {
+    .auction-workspace :is(input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), select, textarea) {
+      min-height: 44px;
+      font-size: 1rem;
+    }
+
+    .auction-workspace button {
+      min-height: 44px;
+    }
+
+    .auction-workspace input[type="checkbox"],
+    .auction-workspace input[type="radio"] {
+      width: 18px;
+      height: 18px;
+    }
+  }
+}
+
+.auction-workspace .ad-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.auction-workspace .ad-table thead th {
+  background: #62738b;
+  color: white;
+  font-weight: 600;
+  border: 1px solid #8493a5;
+  padding: 6px 8px;
+}
+
+.auction-workspace .ad-table tbody td,
+.auction-workspace .ad-table tbody th {
+  border: 1px solid var(--line, #dce2e8);
+  padding: 6px 8px;
+}
+
+.auction-workspace .ad-table tbody tr:hover {
+  background: #f0f8f8;
+}
+
+.auction-workspace .ad-table tfoot td,
+.auction-workspace .ad-table tfoot th {
+  background: var(--tint, #e2f2f1);
+  color: var(--ink, #17365d);
+  font-weight: 700;
+  border: 1px solid #b9d9d7;
+  padding: 6px 8px;
+}
