@@ -3,79 +3,103 @@ import type { ClaimKindV2, FieldDefinition } from '@/lib/auction-distribution-v2
 type SplitSpec = {
   essential: readonly string[];
   advanced: readonly string[];
-  omitted?: readonly string[];
+};
+
+const taxFields: SplitSpec = {
+  essential: [
+    'taxItem',
+    'period',
+    'propertyTax',
+    'taxpayer',
+    'taxScope',
+    'securedTax',
+    'statutoryDate',
+    'taxPrincipal',
+    'surcharge',
+    'surchargeClaimed',
+    'collectionAmount',
+    'collectionRequestDate',
+    'seizureKind',
+    'seizureDate',
+  ],
+  advanced: [],
 };
 
 const splitSpecs: Partial<Record<ClaimKindV2, SplitSpec>> = {
   housingTenant: {
-    essential: ['depositAmount', 'rentArrears', 'deliveryDate', 'moveInDate', 'fixedDate'],
-    advanced: [
-      'leaseRegistrationDate',
-      'household',
+    essential: [
+      'depositAmount',
+      'rentArrears',
+      'deliveryDate',
+      'moveInDate',
+      'fixedDate',
       'possessionMaintained',
       'registrationMaintained',
       'priorLease',
       'corporate',
-      'leaseExtinguished',
-      'preservedUntilRegistration',
     ],
-    omitted: ['contractDate'],
+    advanced: ['contractDate', 'household', 'leaseRegistrationDate'],
   },
   commercialTenant: {
-    essential: ['depositAmount', 'monthlyRent', 'rentArrears', 'deliveryDate', 'businessApplicationDate', 'fixedDate'],
-    advanced: ['leaseRegistrationDate', 'possessionMaintained', 'registrationMaintained'],
-    omitted: ['contractDate', 'fixedDateIssuer'],
-  },
-  nationalTax: {
     essential: [
-      'taxItem',
-      'propertyTax',
-      'statutoryDate',
-      'taxPrincipal',
-      'surcharge',
-      'collectionAmount',
-      'collectionRequestDate',
-      'seizureKind',
-      'seizureDate',
+      'depositAmount',
+      'monthlyRent',
+      'rentArrears',
+      'deliveryDate',
+      'businessApplicationDate',
+      'fixedDate',
+      'fixedDateIssuer',
+      'possessionMaintained',
+      'registrationMaintained',
     ],
-    advanced: ['taxpayer', 'taxScope', 'surchargeClaimed', 'securedTax'],
-    omitted: ['period'],
+    advanced: ['contractDate', 'leaseRegistrationDate'],
   },
-  localTax: {
-    essential: [
-      'taxItem',
-      'propertyTax',
-      'statutoryDate',
-      'taxPrincipal',
-      'surcharge',
-      'collectionAmount',
-      'collectionRequestDate',
-      'seizureKind',
-      'seizureDate',
-    ],
-    advanced: ['taxpayer', 'taxScope', 'surchargeClaimed', 'securedTax'],
-    omitted: ['period'],
-  },
+  nationalTax: taxFields,
+  localTax: taxFields,
   provisional: {
-    essential: ['registrationDate', 'registrationReceipt', 'faceAmount', 'paymentProof'],
-    advanced: ['openingReceipt', 'demandFiled', 'convertedToExecution', 'titleSubmittedDate', 'titleAttached'],
-    omitted: ['underlyingRight', 'titleObtainedDate', 'ordinaryRight', 'ordinaryDebt', 'reported', 'depositStatus'],
+    essential: [
+      'registrationDate',
+      'registrationReceipt',
+      'openingReceipt',
+      'demandFiled',
+      'faceAmount',
+      'reported',
+      'underlyingRight',
+      'ordinaryRight',
+      'convertedToExecution',
+      'paymentProof',
+      'titleObtainedDate',
+      'titleSubmittedDate',
+      'titleAttached',
+    ],
+    advanced: ['depositStatus'],
   },
   general: {
-    essential: ['calculateInterest', 'interestRate', 'interestStart', 'interestEnd'],
-    advanced: ['limited', 'extension', 'titleObtainedDate'],
-    omitted: [
+    essential: [
       'titleType',
       'executoryCopy',
+      'titleObtainedDate',
       'ordinaryRight',
       'principalOnly',
+      'limited',
+      'extension',
       'interestAllowed',
       'costAllowed',
-      'applicationWording',
+      'calculateInterest',
+      'interestRate',
+      'interestStart',
+      'interestEnd',
     ],
+    advanced: ['applicationWording'],
   },
   wage: {
     essential: [
+      'employerName',
+      'employerProperty',
+      'workerProof',
+      'registrationDate',
+      'faceAmount',
+      'paymentProof',
       'lastThreeMonths',
       'lastThreeYearsRetirement',
       'injuryCompensation',
@@ -83,28 +107,36 @@ const splitSpecs: Partial<Record<ClaimKindV2, SplitSpec>> = {
       'delayDamages',
       'delayTitle',
       'subrogatedAmount',
+      'subrogatedBy',
       'paymentDate',
+      'agencyProof',
     ],
-    advanced: ['employerName', 'registrationDate', 'faceAmount', 'paymentProof', 'subrogatedBy', 'agencyProof'],
-    omitted: [
-      'hireDate',
-      'retirementDate',
-      'employerOwnerRelation',
-      'employerProperty',
-      'workerProof',
-      'employerConfirmed',
-      'wageEvidence',
-    ],
+    advanced: ['hireDate', 'retirementDate', 'employerOwnerRelation'],
   },
   jeonse: {
-    essential: ['registrationDate', 'registrationReceipt', 'depositAmount'],
-    advanced: ['survivesSale', 'alsoTenant', 'residential'],
-    omitted: ['propertyScope'],
+    essential: [
+      'registrationDate',
+      'registrationReceipt',
+      'depositAmount',
+      'residential',
+      'survivesSale',
+      'alsoTenant',
+      'propertyScope',
+    ],
+    advanced: [],
   },
   publicCharge: {
-    essential: ['dueDate', 'chargePrincipal', 'surcharge', 'collectionRequestDate', 'seizureDate'],
-    advanced: ['hasPreference'],
-    omitted: ['agency', 'legalBasis'],
+    essential: [
+      'agency',
+      'legalBasis',
+      'hasPreference',
+      'dueDate',
+      'chargePrincipal',
+      'surcharge',
+      'collectionRequestDate',
+      'seizureDate',
+    ],
+    advanced: [],
   },
 };
 
@@ -118,13 +150,11 @@ export function splitEssentialAndAdvanced(
   }
 
   const byKey = new Map(fields.map((field) => [field.key, field]));
-  const omitted = new Set(spec.omitted || []);
   const used = new Set<string>();
 
   const pick = (keys: readonly string[]) => {
     const out: FieldDefinition[] = [];
     for (const key of keys) {
-      if (omitted.has(key)) continue;
       const def = byKey.get(key);
       if (def) {
         out.push(def);
@@ -138,7 +168,7 @@ export function splitEssentialAndAdvanced(
   const advanced = pick(spec.advanced);
 
   for (const field of fields) {
-    if (!omitted.has(field.key) && !used.has(field.key)) {
+    if (!used.has(field.key)) {
       advanced.push(field);
     }
   }

@@ -17,16 +17,8 @@ const essentialKeys = [
   'contractInterest',
   'delayInterest',
   'annualDelay',
+  'extinguished', 'ownAuction', 'statementFiled', 'partialTransfer', 'scope', 'requestedPrincipal', 'demandFiled',
 ] as const;
-
-const omittedKeys = new Set([
-  'extinguished',
-  'partialTransfer',
-  'statementFiled',
-  'applicationScope',
-  'grantor',
-  'securedInterest',
-]);
 
 export default function MortgageReview({
   data,
@@ -52,8 +44,7 @@ export default function MortgageReview({
 
   const exceptionFields = fields.filter(
     (f) =>
-      !(essentialKeys as readonly string[]).includes(f.key) &&
-      !omittedKeys.has(f.key),
+      !(essentialKeys as readonly string[]).includes(f.key),
   );
 
   const isOwnAuction = mortgageValue(reviewClaim, 'ownAuction') === 'yes';
@@ -70,10 +61,7 @@ export default function MortgageReview({
     <div className="space-y-3">
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
         {essentialFields.map((definition) => {
-          const factValue =
-            definition.key === 'mortgageType' && !claim.facts.mortgageType?.value
-              ? { value: 'maximum', status: 'verified' as const, source: '' }
-              : claim.facts[definition.key];
+          const factValue = claim.facts[definition.key];
           return (
             <FactField
               key={definition.key}
@@ -83,6 +71,17 @@ export default function MortgageReview({
             />
           );
         })}
+        {updateClaim && (claim.facts.statementFiled?.value === 'yes' || claim.laterStatementAmount) &&
+          <Field label="채권계산서 금액 (선택)" type="money" value={claim.laterStatementAmount}
+            onChange={(laterStatementAmount) => updateClaim({laterStatementAmount})} />}
+        {updateClaim && <Field label="이자 산정 기준일" type="date" value={claim.amountAsOf}
+          onChange={(amountAsOf) => updateClaim({amountAsOf})} />}
+        {updateClaim && (claim.facts.statementFiled?.value === 'yes' || claim.laterStatementDate) &&
+          <Field label="채권계산서 제출일" type="date" value={claim.laterStatementDate}
+            onChange={(laterStatementDate) => updateClaim({laterStatementDate})} />}
+        {updateClaim && isOwnAuction && claim.facts.scope?.value === 'fixed' &&
+          <Field label="최초 신청액" type="money" value={claim.initialRequestedAmount}
+            onChange={(initialRequestedAmount) => updateClaim({initialRequestedAmount})} />}
       </div>
 
       {(exceptionFields.length > 0 || updateClaim) && (

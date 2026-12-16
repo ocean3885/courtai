@@ -9,7 +9,7 @@ import { exampleNames, newRules, region, zones, type Example } from '@/lib/aucti
 import { intakeSave, readIntakeRecord, newIntake, type StoredReport } from '@/lib/auction/intake';
 import { CaseBasis, CaseFacts, TaxRows, useCaseReview } from './CaseBasis';
 
-import { prepareCaseForReview, supportedClaimKinds } from './intakeDefaults';
+import { supportedClaimKinds } from './intakeDefaults';
 import { useEffect, useState, useRef } from 'react';
 import { CalculationGuide, CalculationInfo } from './CalculationInfo';
 import { active as effective } from '@/lib/auction/standards';
@@ -292,18 +292,21 @@ export default function AuctionDistributionIntake() {
     const existing = claim.facts[key] || { value: '', status: 'unknown', source: '' };
     const nextStatus =
       patch.status ?? (patch.value !== undefined ? (patch.value.trim() ? 'verified' : 'unknown') : existing.status);
-    updateClaim(creditorId, claim.id, {
-      facts: { ...claim.facts, [key]: { ...existing, ...patch, status: nextStatus } },
-    });
+    const facts = { ...claim.facts, [key]: { ...existing, ...patch, status: nextStatus } };
+    if (key === 'principalOnly' && patch.value === 'yes') {
+      for (const k of ['calculateInterest','interestAllowed','costAllowed']) delete facts[k];
+    }
+    if (key === 'taxItem' && existing.value !== patch.value) delete facts.propertyTax;
+    updateClaim(creditorId, claim.id, { facts });
   }
   function changeKind(creditorId: string, claim: AuctionClaimV2, nextKind: ClaimKindV2) {
     if (nextKind === claim.kind) return;
     if (
-      (Object.keys(claim.facts).length || claim.events.length) &&
-      !window.confirm('권리 종류를 바꾸면 종류별 입력과 금액 내역이 초기화됩니다. 계속할까요?')
+      (Object.keys(claim.facts).length || claim.events.length || claim.claimedPrincipal || claim.demandDate || claim.notes || claim.evidenceType || claim.debtKey || claim.claimedInterest || claim.claimedCosts || claim.auctionApplicationDate || claim.initialRequestedAmount || claim.laterStatementAmount || claim.laterStatementDate || claim.evidenceSubmittedDate || claim.evidenceDate || claim.participationRoute) &&
+      !window.confirm('권리 종류를 바꾸면 권리 입력값과 금액 내역이 초기화됩니다. 메모는 유지됩니다. 계속할까요?')
     )
       return;
-    updateClaim(creditorId, claim.id, { kind: nextKind, facts: {}, events: [] });
+    updateClaim(creditorId, claim.id, { ...newClaim(data, nextKind), id: claim.id, debtKey: undefined, notes: claim.notes });
   }
 
   function addCreditor(template?: AuctionCreditorV2, requestedKind: ClaimKindV2 = 'housingTenant') {
@@ -385,8 +388,7 @@ export default function AuctionDistributionIntake() {
   useLinkedCase(status === 'ready', savedCases, dirty || busy || recordId !== null, loadCase);
 
   async function saveCase() {
-    const normalized = prepareCaseForReview(data, catalog);
-    const payload = intakeSave(normalized, published?.revision);
+    const payload = intakeSave(data, published?.revision);
     if (!payload) {
       setFailed(true);
       const invalid = document.querySelector<HTMLElement>('input[aria-invalid="true"]');
@@ -736,6 +738,24 @@ export default function AuctionDistributionIntake() {
                   onChange={(value) => updateCase('distributionDate', value)}
                 />
               </div>
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+                <SelectField label="공유지분 여부" value={data.coOwned}
+                  options={[{value:'',label:'미확인'},{value:'no',label:'단독 소유'},{value:'yes',label:'공유지분 · 별도 검토'}]}
+                  onChange={(v) => updateCase('coOwned', v as AuctionCaseV2['coOwned'])} />
+                {(data.coOwned === 'yes' || data.shareDetails) && <Field label="공유지분 내역" value={data.shareDetails}
+                  onChange={(v) => updateCase('shareDetails', v)} />}
+                <Field label="경매신청 채권자" value={data.applicantName} onChange={(v) => updateCase('applicantName', v)} />
+                {data.rules && <>
+                  <Field label="매각허가결정일" type="date" value={data.rules.approval}
+                    onChange={(approval) => updateCase('rules', {...data.rules!, approval})} />
+                  <Field label="법령 적용 기준일" type="date" value={data.rules.date}
+                    onChange={(date) => updateCase('rules', {...data.rules!, date})} />
+                  <div className="sm:col-span-2">
+                    <Field label="법령·경과규정 확인 근거" value={data.rules.source}
+                      onChange={(source) => updateCase('rules', {...data.rules!, source})} />
+                  </div>
+                </>}
+              </div>
               <CaseBasis data={data} updateCase={updateCase} review={review} frozen={frozen} section="rules" />
             </section>
 
@@ -789,11 +809,43 @@ export default function AuctionDistributionIntake() {
           (() => {
             const filterActive =
               showListFilter || data.creditors.length >= 6 || Boolean(search || filter || incomplete || sortDate);
+            const activeIssues = active && activeClaim
+              ? result.reviews.find(r => r.key === JSON.stringify([active.id, activeClaim.id]))?.issues
+              : undefined;
             const missingLabels = activeClaim ? missing(preparedClaim ?? activeClaim) : [];
             const canShowCalcInfo = Boolean(activeClaim && (detailedKind(activeClaim.kind) || unified));
             const leadingEssential =
               active && activeClaim ? (
                 <>
+                  {unified && activeClaim.kind === 'provisional' && <>
+                    {(activeClaim.demandDate || (activeClaim.facts.registrationDate?.value || '') >= data.firstRegistrationDate &&
+                      activeClaim.facts.demandFiled?.value !== 'no') && (
+                      <Field label="가압류 배당요구일" type="date" value={activeClaim.demandDate}
+                        onChange={(demandDate) => updateClaim(active.id, activeClaim.id, { demandDate })} />
+                    )}
+                    {(activeClaim.facts.reported?.value !== 'no' || activeClaim.claimedPrincipal || activeClaim.claimedInterest || activeClaim.claimedCosts) && <>
+                      <Field label="실제 신고 원금" type="money" value={activeClaim.claimedPrincipal}
+                        onChange={(claimedPrincipal) => updateClaim(active.id, activeClaim.id, { claimedPrincipal })} />
+                      <Field label="신고 이자" type="money" value={activeClaim.claimedInterest}
+                        onChange={(claimedInterest) => updateClaim(active.id, activeClaim.id, { claimedInterest })} />
+                      <Field label="신고 비용" type="money" value={activeClaim.claimedCosts}
+                        onChange={(claimedCosts) => updateClaim(active.id, activeClaim.id, { claimedCosts })} />
+                    </>}
+                  </>}
+                  {activeClaim.kind === 'jeonse' && <Field label="실제 신고액 (미입력 시 전세금)" type="money" value={activeClaim.claimedPrincipal}
+                    onChange={(claimedPrincipal) => updateClaim(active.id, activeClaim.id, { claimedPrincipal })} />}
+                  {unified && activeClaim.kind === 'wage' && <>
+                    <Field label="증빙 종류" maxLength={200} value={activeClaim.evidenceType}
+                      onChange={(evidenceType) => updateClaim(active.id, activeClaim.id, { evidenceType })} />
+                    <Field label="증빙 작성일" type="date" value={activeClaim.evidenceDate}
+                      onChange={(evidenceDate) => updateClaim(active.id, activeClaim.id, { evidenceDate })} />
+                  </>}
+                  {unified && (activeClaim.kind === 'wage' || (activeClaim.kind === 'general' &&
+                    (activeClaim.evidenceSubmittedDate || (activeClaim.participationRoute !== 'auction' && activeClaim.demandDate &&
+                      (activeClaim.facts.titleObtainedDate?.value || '') > activeClaim.demandDate)))) &&
+                    <Field label={activeClaim.kind === 'wage' ? '증빙 제출일' : '집행권원 보완서류 제출일'} type="date"
+                      value={activeClaim.evidenceSubmittedDate}
+                      onChange={(evidenceSubmittedDate) => updateClaim(active.id, activeClaim.id, { evidenceSubmittedDate })} />}
                   {(activeClaim.kind === 'housingTenant' ||
                     activeClaim.kind === 'commercialTenant' ||
                     activeClaim.kind === 'jeonse') && (
@@ -880,7 +932,7 @@ export default function AuctionDistributionIntake() {
                         />
                       )}
                       <Field
-                        label="원금"
+                        label="신고 원금"
                         type="money"
                         value={activeClaim.claimedPrincipal}
                         onChange={(value) =>
@@ -888,7 +940,7 @@ export default function AuctionDistributionIntake() {
                         }
                       />
                       <Field
-                        label="이자 (빈칸=0원)"
+                        label={activeClaim.facts.calculateInterest?.value === 'yes' ? '신고 이자 (빈칸=자동 계산)' : '이자 (빈칸=0원)'}
                         type="money"
                         value={activeClaim.claimedInterest}
                         onChange={(value) =>
@@ -1286,6 +1338,13 @@ export default function AuctionDistributionIntake() {
                                 </div>
                               )}
 
+                              {unified && <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                                <Field label="채권 식별번호 (중복 구분용)" maxLength={100} value={activeClaim.debtKey || ''}
+                                  onChange={(debtKey) => updateClaim(active.id, activeClaim.id, { debtKey })} />
+                                <p className="self-end text-xs text-[#4b6086] sm:col-span-2">
+                                  서로 다른 채권은 다른 번호로 구분하세요. 선택 금액인 이자·비용·가산금·연체차임 등은 빈칸을 0원으로 계산합니다.
+                                </p>
+                              </div>}
                               {detailedKind(activeClaim.kind) && activeClaim.kind === 'mortgage' ? (
                                 <MortgageReview
                                   data={prepared}
@@ -1302,6 +1361,7 @@ export default function AuctionDistributionIntake() {
                                       const defs = claimFields[activeClaim.kind].filter((def) => {
                                         if (activeClaim.kind === 'wage') return visibleWageField(evalClaim, def.key);
                                         if (activeClaim.kind === 'general') {
+                                          if (['interestStart','interestEnd','interestRate'].includes(def.key) && evalClaim.facts.principalOnly?.value === 'yes') return false;
                                           if (def.key === 'extension') return evalClaim.facts.limited?.value === 'yes';
                                           if (['interestStart', 'interestEnd', 'interestRate'].includes(def.key))
                                             return (
@@ -1311,6 +1371,9 @@ export default function AuctionDistributionIntake() {
                                           if (['interestAllowed', 'costAllowed', 'calculateInterest'].includes(def.key))
                                             return evalClaim.facts.principalOnly?.value !== 'yes';
                                         }
+                                        if (activeClaim.kind === 'provisional' && def.key === 'demandFiled')
+                                          return !!activeClaim.facts.demandFiled?.value || (!!data.firstRegistrationDate &&
+                                            (activeClaim.facts.registrationDate?.value || '') >= data.firstRegistrationDate);
                                         if (activeClaim.kind === 'provisional' && def.key === 'openingReceipt')
                                           return (
                                             !!data.firstRegistrationDate &&
@@ -1362,6 +1425,14 @@ export default function AuctionDistributionIntake() {
                                 <UnsecuredCard row={analysis.rows.find((row) => row.claim === preparedClaim)!} />
                               )}
 
+                              {!!activeIssues?.length && (
+                                <details className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                                  <summary className="cursor-pointer font-medium">이 권리 확인 사항 {activeIssues.length}건 · {activeIssues[0]}</summary>
+                                  <ul className="mt-2 list-disc space-y-1 pl-4">
+                                    {activeIssues.map((issue, i) => <li key={i}>{issue}</li>)}
+                                  </ul>
+                                </details>
+                              )}
                               {/* 시점별 금액 변동 · 검토 메모 (기본 접힘) */}
                               <details
                                 open={

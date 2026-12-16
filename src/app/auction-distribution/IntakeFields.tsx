@@ -260,6 +260,15 @@ export function FactField({
         </>
       )}
 
+      {['fixedDate', 'leaseRegistrationDate', 'seizureDate'].includes(definition.key) && !current.value && (
+        <label className="mt-1 flex items-center gap-1 text-xs text-[#4b6086]">
+          <input type="checkbox" checked={current.status === 'notApplicable'}
+            onChange={(e) => onChange({value:'',status:e.target.checked ? 'notApplicable' : 'unknown'})} />
+          {definition.label} 해당 없음
+        </label>
+      )}
+      {current.value && current.status === 'unknown' &&
+        <button type="button" className="text-xs text-teal-800 underline" onClick={() => commit(current.value)}>입력값 확인</button>}
       {definition.hint && <p className="mt-0.5 text-[11px] leading-4 text-[#64748b]">{definition.hint}</p>}
     </div>
   );

@@ -69,6 +69,8 @@ export function missingFields(claim: AuctionClaimV2, data?: AuctionCaseV2) {
       'registrationDate',
       'ownAuction',
       'extinguished',
+      'partialTransfer',
+      'statementFiled',
       'maximumAmount',
       'registeredPrincipal',
       'securedPrincipal',
@@ -78,6 +80,9 @@ export function missingFields(claim: AuctionClaimV2, data?: AuctionCaseV2) {
       'scope',
       'requestedPrincipal',
     ];
+    if (claim.facts.statementFiled?.value === 'yes' && !claim.laterStatementDate) fields.push('채권계산서 제출일');
+    if (claim.facts.ownAuction?.value === 'yes' && claim.facts.scope?.value === 'fixed' && !claim.initialRequestedAmount)
+      fields.push('최초 신청액');
     for (const f of visibleMortgageFields(claim, '')) {
       if (required.includes(f.key) && !mortgageValue(claim, f.key)) fields.push(f.label);
     }
@@ -97,6 +102,10 @@ export function missingFields(claim: AuctionClaimV2, data?: AuctionCaseV2) {
     }
     if (!claim.evidenceType) fields.push('증빙 종류');
     if (!claim.evidenceSubmittedDate) fields.push('증빙 제출일');
+  } else if (claim.kind === 'provisional' && data?.editor === 'unified') {
+    if (claim.facts.reported?.value === 'yes' && !claim.claimedPrincipal) fields.push('실제 신고 원금');
+    if (data.firstRegistrationDate && (claim.facts.registrationDate?.value || '') > data.firstRegistrationDate &&
+      claim.facts.demandFiled?.value !== 'no' && !claim.demandDate) fields.push('가압류 배당요구일');
   } else if (!claim.claimedPrincipal) fields.push('신고 원금');
   return fields;
 }

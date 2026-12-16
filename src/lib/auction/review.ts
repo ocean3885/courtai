@@ -244,6 +244,7 @@ function examine(data: AuctionCaseV2, claim: AuctionClaimV2, review: Review, par
       if (prior) add(parts,review,'tax',label+' (한도분)',date,prior,'',{ ...info,previousLimit:true });
       if (amount > prior || !amount) add(parts, review, property ? 'propertyTax' : 'tax',label,date,amount-prior,'',info);
     } else {
+      if (data.editor === 'unified') { fact('agency'); fact('legalBasis'); }
       if (fact('hasPreference') !== 'yes') issues.push('근거법상 공과금 우선권 확인이 필요합니다.');
       const due = fact('dueDate');
       if (due > deadline && deadline) issues.push('종기 이후 납부기한의 공과금을 검토하세요.');
@@ -393,6 +394,8 @@ export function reviewDistribution(data: AuctionCaseV2, catalog:Catalog=baseline
         issues: [], reasons: [], excluded: false, reported: 0n, admitted: 0n };
       reviews.push(review);
       const row=detailed?.rows.find(r=>r.claim===claim);
+      if (detailed && Object.values(claim.facts).some(f => f.status === 'unknown' && f.value.trim()))
+        review.issues.push('미확인 자료가 있습니다. 해당 값을 확인하거나 지우세요.');
       if(row?.duplicate)review.issues.push('중복 채권 가능성 · 같은 채무인지 확인하고 채권 식별번호를 입력하세요.');
       else if(row && usesClaimReview(claim.kind))addReviewedClaim(data,row,review,parts);
       else examine(data, claim, review, parts, tenants, catalog);

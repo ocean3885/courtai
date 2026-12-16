@@ -60,7 +60,7 @@ export function useCaseReview(data: AuctionCaseV2) {
       window.removeEventListener('focus', refresh);
     };
   }, [reload, enabled]);
-  const prepared = useMemo(() => prepareCaseForReview(data, catalog), [data, catalog]);
+  const prepared = useMemo(() => prepareCaseForReview(data), [data]);
   const result = useMemo(() => {
     const review = reviewDistribution(prepared, catalog);
     if (prepared.rules && (!published || catalogError)) {
@@ -453,6 +453,7 @@ export function CaseFacts({
   const filteredFields = rawFields
     .filter((definition) => {
       if (claim.kind === 'nationalTax' || claim.kind === 'localTax') {
+        if (definition.key === 'surchargeClaimed') return Number(claim.facts.surcharge?.value) > 0;
         if (definition.key === 'seizureDate') {
           const kindVal = claim.facts.seizureKind?.value || '';
           return kindVal === 'first' || kindVal === 'join' || !!claim.facts.seizureDate?.value;
@@ -462,6 +463,8 @@ export function CaseFacts({
           if (cls === 'ordinary' && !claim.facts.propertyTax?.value) return false;
         }
       }
+      if (definition.key === 'fixedDateIssuer') return !!claim.facts.fixedDate?.value;
+      if (['leaseExtinguished','preservedUntilRegistration'].includes(definition.key)) return !!claim.facts.leaseRegistrationDate?.value;
       return true;
     })
     .map((definition) =>
@@ -497,7 +500,7 @@ export function CaseFacts({
       {advanced.length > 0 && (
         <details className="rounded-[4px] border border-[#dce2e8] bg-[#f8fafb] px-3 py-2">
           <summary className="cursor-pointer text-xs font-medium text-[#4b6086]">
-            예외·세부 요건 설정 (일반 사안은 입력 불필요)
+            추가 자료 및 예외 요건
           </summary>
           <div className="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
             {advanced.map((definition) => (

@@ -1,3 +1,4 @@
+import { prepareCaseForReview } from './prepare';
 import { baseline, catalogLabel, type Catalog } from './standards';
 import { validateAuctionCaseV2, type AuctionCaseV2 } from '../auction-distribution-v2';
 import { validateAuctionCaseData } from '../auction-distribution';
@@ -5,7 +6,7 @@ import { reviewDistribution } from './review';
 import { ruleVersion, timeline } from './rules';
 
 export function snapshot(input: AuctionCaseV2, catalog:Catalog=baseline) {
-  const { draft, issues, reviews, available, cost, proceeds } = reviewDistribution(input,catalog);
+  const { draft, issues, reviews, available, cost, proceeds } = reviewDistribution(prepareCaseForReview(input),catalog);
   const payload = { ruleVersion:ruleVersion+' · '+catalogLabel(catalog), catalogRevision:catalog.revision, timeline:timeline(input), available, cost, proceeds, issues, reviews, draft:draft || null };
   return JSON.parse(JSON.stringify(payload, (_, value) => typeof value === 'bigint' ? value.toString() : value));
 }
