@@ -1,3 +1,5 @@
+import { apportionWon } from './apportion-won';
+
 export type Participation = 'included' | 'excluded' | 'review';
 export type ParticipationBasis = 'demand' | 'registered' | 'other';
 export type ClaimKind = 'mortgage' | 'tenant' | 'tax' | 'wage' | 'provisional' | 'general' | 'other';
@@ -214,16 +216,11 @@ export function calculateAuctionDistribution(data: AuctionCaseData): Distributio
       continue;
     }
     if (remaining === 0n) continue;
-    let allocated = 0n;
-    for (const row of group) {
-      row.paid = remaining * row.claim / total;
-      allocated += row.paid;
-    }
-    // Distribute remaining whole won by largest fractional remainder, then input order.
-    const byRemainder = group.map((row, index) => ({ row, index, fraction: remaining * row.claim % total }))
-      .sort((a, b) => a.fraction === b.fraction ? a.index - b.index : a.fraction > b.fraction ? -1 : 1);
-    for (let index = 0; index < Number(remaining - allocated); index++) byRemainder[index].row.paid += 1n;
-    for (const row of group) row.unpaid = row.claim - row.paid;
+    const shares = apportionWon(remaining, group.map(row => row.claim));
+    group.forEach((row, i) => {
+      row.paid = shares[i];
+      row.unpaid = row.claim - row.paid;
+    });
     remaining = 0n;
   }
   return {
