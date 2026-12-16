@@ -202,7 +202,19 @@ export function calculateAuctionDistribution(data: AuctionCaseData): Distributio
   }
 
   // Only user-confirmed rank groups are calculated. The rank is not derived from claim type.
-  const groups = new Map<number, DistributionRow[]>();
+  const remaining = allocateRanks(rows, available);
+  return {
+    errors: [], warnings, proceeds, enforcementCost, available,
+    distributed: available - remaining, remainder: remaining,
+    rows: rows.sort((a, b) => a.priority - b.priority),
+  };
+}
+
+/** Mutates fresh rows in input order. Unpaid amounts start at the full claim. */
+export function allocateRanks<T extends Pick<DistributionRow, 'priority' | 'claim' | 'paid' | 'unpaid'>>(
+  rows: T[], available: bigint,
+): bigint {
+  const groups = new Map<number, T[]>();
   for (const row of rows) groups.set(row.priority, [...(groups.get(row.priority) || []), row]);
   let remaining = available;
   for (const rank of [...groups.keys()].sort((a, b) => a - b)) {
@@ -226,9 +238,5 @@ export function calculateAuctionDistribution(data: AuctionCaseData): Distributio
     for (const row of group) row.unpaid = row.claim - row.paid;
     remaining = 0n;
   }
-  return {
-    errors: [], warnings, proceeds, enforcementCost, available,
-    distributed: available - remaining, remainder: remaining,
-    rows: rows.sort((a, b) => a.priority - b.priority),
-  };
+  return remaining;
 }
