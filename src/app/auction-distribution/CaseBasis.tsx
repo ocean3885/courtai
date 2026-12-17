@@ -1,3 +1,4 @@
+import { seizureContext, seizureFields } from '@/lib/auction/seizure';
 import { formatWon } from '@/lib/auction-distribution';
 import { reviewDistribution } from '@/lib/auction/review';
 import {
@@ -406,8 +407,14 @@ export function CaseFacts({
         ? !['uniformLimits', 'smallThreshold', 'smallLimit', 'commercialLimit'].includes(d.key)
         : !['period', 'seizureKind', 'delayTitle', 'wageEvidence', 'employerConfirmed', 'residential'].includes(d.key),
     );
+  const seizure = seizureContext(data,claim);
   const filteredFields = rawFields
     .filter((definition) => {
+      if (seizureFields.some(f=>f.key===definition.key)) {
+        if (claim.facts[definition.key]?.value) return true;
+        if (!seizure.early && !seizure.entered) return false;
+        if (definition.key==='requestedLater') return seizure.timely && Number(claim.facts.laterArrears?.value)>0;
+      }
       if (claim.kind === 'nationalTax' || claim.kind === 'localTax') {
         if (definition.key === 'surchargeClaimed') return Number(claim.facts.surcharge?.value) > 0;
         if (definition.key === 'seizureDate') {
@@ -440,6 +447,11 @@ export function CaseFacts({
 
   return (
     <div className="space-y-3">
+      {seizure.early && data.editor === 'unified' && (
+        <p className="text-xs text-[#17365d]">
+          개시 전 압류입니다. 교부청구가 없으면 교부청구일과 청구액을 비워 두세요. 종기 내 청구가 없거나 압류 당시 체납분도 함께 반영하려면 체납분과 추가 발생분을 구분하고 증빙을 입력하세요.
+        </p>
+      )}
       {(leadingEssential || essential.length > 0) && (
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
           {leadingEssential}

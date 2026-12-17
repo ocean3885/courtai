@@ -676,6 +676,11 @@ export default function AuctionDistributionIntake() {
                 <span aria-hidden="true" className="text-[#137975]">▪</span>
                 사건 기본정보 및 배당재원
               </h2>
+              {data.creditors.some(c => c.claims.some(q => q.kind === 'jeonse' && q.facts.propertyScope?.value === '부분 재원 확정')) && (
+                <p className="text-xs text-[#17365d]">
+                  부분 전세권 사건입니다. 매각대금에는 해당 부분에 배정된 금액을 입력하고 그 재원에 참가하는 채권만 등록하세요. 이미 공제한 비용은 다시 입력하지 마세요.
+                </p>
+              )}
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                 <Field label="사건번호" value={data.caseNumber} onChange={(value) => updateCase('caseNumber', value)} />
                 <SelectField

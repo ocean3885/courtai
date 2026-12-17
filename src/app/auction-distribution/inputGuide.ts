@@ -1,3 +1,4 @@
+import { seizureContext } from '@/lib/auction/seizure';
 import { intakeFields, guidedFields, type AuctionCaseV2, type AuctionClaimV2 } from '@/lib/auction-distribution-v2';
 import { classifyTax, type Catalog } from '@/lib/auction/standards';
 import { wageAmounts } from '@/lib/wage-review';
@@ -14,6 +15,7 @@ export function amountLabel(c: AuctionClaimV2) {
   }
   return (
     f('depositAmount') ||
+    (f('seizedArrears') && f('taxPrincipal')) ||
     f('collectionAmount') ||
     f('securedPrincipal') ||
     f('chargePrincipal') ||
@@ -64,6 +66,7 @@ export function caseGuide(d: AuctionCaseV2, issues: string[]) {
     claims.some(
       (q) =>
         (q.kind === 'general' && q.facts.calculateInterest?.value === 'yes' && q.facts.principalOnly?.value !== 'yes') ||
+        (['nationalTax','localTax','publicCharge'].includes(q.kind) && !!q.facts.seizureDate?.value) ||
         (q.kind === 'provisional' && q.facts.paymentProof?.value === 'yes') ||
         (q.kind === 'wage' && Number(q.facts.subrogatedAmount?.value) > 0),
     )
@@ -86,6 +89,11 @@ export function claimGuide(c: AuctionClaimV2, d: AuctionCaseV2, catalog: Catalog
       if (def && (c.facts[key]?.status !== 'verified' || !v(key).trim())) labels.add(def.label);
     }
   };
+  const seizure=seizureContext(d,c);
+  if (seizure.split && ['nationalTax','localTax','publicCharge'].includes(c.kind)) {
+    requireFacts('seizedArrears','laterArrears','seizureProof');
+    if (seizure.timely && Number(v('laterArrears'))>0) requireFacts('requestedLater');
+  }
   const order = receiptOrder(v('registrationDate'), v('registrationReceipt'), d.firstRegistrationDate, v('openingReceipt'));
   if (d.editor === 'unified')
     switch (c.kind) {
@@ -96,7 +104,7 @@ export function claimGuide(c: AuctionClaimV2, d: AuctionCaseV2, catalog: Catalog
         if (c.facts.fixedDate?.status !== 'notApplicable') requireFacts('fixedDate');
         if (c.kind === 'housingTenant') requireFacts('moveInDate', 'priorLease', 'corporate');
         else {
-          requireFacts('businessApplicationDate');
+          requireFacts('businessApplicationDate', 'priorLease');
           if (v('fixedDate')) requireFacts('fixedDateIssuer');
         }
         break;
@@ -109,8 +117,7 @@ export function claimGuide(c: AuctionClaimV2, d: AuctionCaseV2, catalog: Catalog
           'securedTax',
           'statutoryDate',
           'taxPrincipal',
-          'collectionAmount',
-          'collectionRequestDate',
+          ...(!seizure.split || seizure.timely ? ['collectionAmount','collectionRequestDate'] : []),
           'seizureKind',
         );
         if (classifyTax(c.kind, v('taxItem'), d.rules?.date || '', catalog) === 'candidate') requireFacts('propertyTax');
@@ -118,11 +125,12 @@ export function claimGuide(c: AuctionClaimV2, d: AuctionCaseV2, catalog: Catalog
         if (['first', 'join'].includes(v('seizureKind'))) requireFacts('seizureDate');
         break;
       case 'publicCharge':
-        requireFacts('agency', 'legalBasis', 'hasPreference', 'dueDate', 'chargePrincipal', 'collectionRequestDate');
+        requireFacts('agency', 'legalBasis', 'hasPreference', 'dueDate', 'chargePrincipal');
+        if (!seizure.split) requireFacts('collectionRequestDate');
         break;
       case 'jeonse':
         need('배당요구일', c.demandDate);
-        requireFacts('residential', 'registrationDate', 'depositAmount', 'survivesSale', 'alsoTenant');
+        requireFacts('residential', 'registrationDate', 'depositAmount', 'survivesSale', 'alsoTenant', 'propertyScope');
         break;
       case 'mortgage':
         missingFields(c, d).forEach((label) => labels.add(label));
@@ -179,6 +187,9 @@ export function claimGuide(c: AuctionClaimV2, d: AuctionCaseV2, catalog: Catalog
     v('ownAuction') !== 'yes'
   )
     requireFacts('registrationReceipt', 'openingReceipt');
+  if (['jeonse','mortgage'].includes(c.kind) && v('registrationDate') && d.creditors.some(owner =>
+    owner.claims.some(other => other !== c && ['jeonse','mortgage'].includes(other.kind) &&
+      other.facts.registrationDate?.value===v('registrationDate')))) requireFacts('registrationReceipt');
   return [...labels];
 }
 
@@ -205,6 +216,7 @@ export function copyTaxFields(claims: AuctionClaimV2[], source: AuctionClaimV2) 
     if (q.id === source.id || !['nationalTax', 'localTax'].includes(q.kind)) return q;
     const facts = { ...q.facts };
     for (const key of ['taxpayer', 'collectionRequestDate']) {
+      if (key === 'collectionRequestDate' && facts.seizureDate?.value) continue;
       const from = source.facts[key];
       if (from?.status === 'verified' && from.value.trim() && !facts[key]?.value && facts[key]?.status !== 'notApplicable') {
         facts[key] = { ...from };

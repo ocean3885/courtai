@@ -1,3 +1,4 @@
+import { seizureFields } from './auction/seizure';
 import { exampleNames, zones, type Rules } from './auction/rules';
 import {taxFields} from './tax-review';
 import { mortgageFields } from './mortgage-fields';
@@ -128,10 +129,20 @@ export const usesClaimReview = (kind: ClaimKindV2) =>
 const taxChecks = claimFields.nationalTax.filter(f=>['taxScope','surchargeClaimed','securedTax'].includes(f.key));
 export const intakeFields: typeof guidedFields = {
   ...guidedFields,
+  publicCharge: [...guidedFields.publicCharge,...seizureFields],
+  jeonse: guidedFields.jeonse.map((f): FieldDefinition => f.key === 'propertyScope'
+    ? { ...f, type:'choice', options:[{value:'',label:'미확인'},{value:'건물 전체',label:'매각 건물 전체'},{value:'부분 재원 확정',label:'건물 일부 · 해당 재원과 참가 채권만 입력함'},{value:'건물 일부',label:'건물 일부 · 재원 미확정'}],
+        hint:'부분 전세권은 미리 배정한 해당 부분의 재원과 참가 채권만 이 사건에 입력하세요. 재원이 미확정이면 배당표를 보류합니다.' }
+    : f.key === 'registrationReceipt' ? { ...f, hint: '같은 날 설정된 권리는 등기 접수번호를 숫자로 입력하세요.' } : f),
+  commercialTenant: [
+    ...guidedFields.commercialTenant.map(f => f.key === 'monthlyRent'
+      ? { ...f, hint: '부가가치세가 있으면 포함한 월 차임을 입력하세요. 세액을 별도로 더하지 않습니다.' } : f),
+    choice('priorLease', '임차 전 동일 목적물에 선행 임차권등기 있음'),
+  ],
   general:claimFields.general, provisional:claimFields.provisional, mortgage:claimFields.mortgage, wage:claimFields.wage,
   housingTenant:claimFields.housingTenant.filter(f=>f.key!=='priorityIncluded'),
-  nationalTax:[...guidedFields.nationalTax,...taxChecks],
-  localTax:[...guidedFields.localTax,...taxChecks],
+  nationalTax:[...guidedFields.nationalTax,...taxChecks,...seizureFields],
+  localTax:[...guidedFields.localTax,...taxChecks,...seizureFields],
 };
 
 export const eventKinds = {

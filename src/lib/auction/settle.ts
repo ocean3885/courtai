@@ -20,6 +20,12 @@ function relation(a: Part, b: Part, all: Part[], transfer: string): Relation {
     return [-1,'최우선 임금 · 근로기준법 제38조 제2항'];
   }
   if (b.kind === 'firstWage') return reverse();
+  // 한 보증금의 분할 구간을 동순위로 연결하면 중간 담보권과 가짜 순환이 생긴다.
+  // splitTenants가 만든 구간은 뒤 구간일수록 대항할 수 있는 권리가 줄어든다.
+  if (a.kind === 'small' && b.kind === 'small' && a.claimKey && a.claimKey === b.claimKey) {
+    const coverage = (part: Part) => Object.values(part.against ?? {}).filter(Boolean).length;
+    return [Math.sign(coverage(b) - coverage(a)), '동일 보증금 중 상대 담보권에 우선하는 구간부터 배정'];
+  }
   if (a.kind === 'small' && secured(b) && a.against?.[b.date] === false)
     return [1,'담보권 취득 당시 보호 범위 밖 · 임대차보호법 시행령 부칙'];
   if (b.kind === 'small' && secured(a)) return reverse();
@@ -167,7 +173,8 @@ function adjustTaxes(parts: Part[], moves: Movement[], issues: string[], data: A
 
 export function settle(parts: Part[], available: bigint, issues: string[], comparisons: Comparison[], data: AuctionCaseV2): Draft | undefined {
   if (parts.length > 300) { issues.push('분할 후 300개 권리까지 계산할 수 있습니다.'); return; }
-  if (parts.some(p => p.kind === 'tax' && p.seizureKind === 'join') && !parts.some(p => p.kind === 'tax' && p.seizureKind === 'first')) {
+  if (parts.some(p => tax(p) && p.seizureKind === 'join' &&
+      !parts.some(q => q.kind === p.kind && q.seizureKind === 'first'))) {
     issues.push('참가압류에 대응하는 최초 압류 내역을 확인하세요.'); return;
   }
   const moves: Movement[] = [], edges = parts.map(() => parts.map(() => 0));

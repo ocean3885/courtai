@@ -163,6 +163,7 @@ test('확인된 주택 복합 사건은 선택 금액을 비워도 배당액 유
         'jeonse',
         {
           residential: 'yes',
+          propertyScope: '건물 전체',
           survivesSale: 'no',
           alsoTenant: 'no',
           depositAmount: '90000000',
@@ -228,6 +229,7 @@ test('상가 확정일자 부여기관과 가압류 신고 내역을 반영한�
         'commercialTenant',
         {
           depositAmount: '40000000',
+          priorLease: 'no',
           fixedDateIssuer: '세무서',
           possessionMaintained: 'yes',
           registrationMaintained: 'yes',

@@ -4,7 +4,7 @@ export type PartKind = 'firstWage' | 'wage' | 'small' | 'propertyTax' | 'tax' | 
 export type Part = {
   name: string; kind: PartKind; label: string; date: string; claim: bigint; receipt: string;
   seizure?: string; seizureKind?: string; national?: boolean; reviewSubstitution?: boolean; comprehensive?: boolean; previousLimit?: boolean;
-  eligibleDate?: string; against?: Record<string, boolean>; initial?: bigint; afterAbsorption?: bigint;
+  jeonse?: boolean; eligibleDate?: string; against?: Record<string, boolean>; initial?: bigint; afterAbsorption?: bigint;
   settlement?: "deposit"|"pay"; agency?:bigint; agencyName?:string;
   beneficiary?: string; beneficiaryKey?: string; substitute?: bigint; recipient?: string; claimKey?: string;
   priority: number; paid: bigint; unpaid: bigint;
@@ -24,11 +24,16 @@ export function compare(a: Part, b: Part): [number | null, string] {
   }
   if (secured(a) && secured(b)) {
     if (a.date !== b.date) return [before(a,b), '담보권 설정일과 우선변제권 발생일 비교'];
-    if (a.kind === 'fixed' && b.kind === 'fixed') return [0, '동일한 임차권 우선변제 기준일'];
-    if (a.kind === 'mortgage' && b.kind === 'mortgage' && /^\d+$/.test(a.receipt) && /^\d+$/.test(b.receipt)
-      && BigInt(a.receipt) !== BigInt(b.receipt)) {
-      return [BigInt(a.receipt) < BigInt(b.receipt) ? -1 : 1, '같은 날 설정된 담보권의 접수번호 비교'];
+    const registered = (part: Part) => part.kind === 'mortgage' || part.jeonse;
+    if (registered(a) && registered(b)) {
+      if (/^\d+$/.test(a.receipt) && /^\d+$/.test(b.receipt)) {
+        const left = BigInt(a.receipt), right = BigInt(b.receipt);
+        if (left > 0n && right > 0n && left !== right)
+          return [left < right ? -1 : 1, '같은 날 설정된 등기 권리의 접수번호 비교'];
+      }
+      return [null, '같은 날 설정된 권리의 등기 접수번호 확인 필요'];
     }
+    if (!registered(a) && !registered(b)) return [0, '동일한 임차권 우선변제 기준일'];
     return [null, '같은 날의 권리 발생 시각·접수번호 확인 필요'];
   }
   if (secured(b)) {

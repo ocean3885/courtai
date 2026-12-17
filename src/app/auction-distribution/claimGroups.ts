@@ -1,3 +1,4 @@
+import { seizureFields } from '@/lib/auction/seizure';
 import type { ClaimKindV2, FieldDefinition } from '@/lib/auction-distribution-v2';
 
 type SplitSpec = {
@@ -21,6 +22,7 @@ const taxFields: SplitSpec = {
     'collectionRequestDate',
     'seizureKind',
     'seizureDate',
+    ...seizureFields.map(f=>f.key),
   ],
   advanced: [],
 };
@@ -47,6 +49,7 @@ const splitSpecs: Partial<Record<ClaimKindV2, SplitSpec>> = {
       'rentArrears',
       'deliveryDate',
       'businessApplicationDate',
+      'priorLease',
       'fixedDate',
       'fixedDateIssuer',
       'possessionMaintained',
@@ -135,6 +138,7 @@ const splitSpecs: Partial<Record<ClaimKindV2, SplitSpec>> = {
       'surcharge',
       'collectionRequestDate',
       'seizureDate',
+    ...seizureFields.map(f=>f.key),
     ],
     advanced: [],
   },
