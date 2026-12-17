@@ -162,14 +162,16 @@ test('V3 POST and PATCH keep version scope, derive result, and validate facts',a
   const calls=[];
   const use=require('./load-ts.cjs')({
     '@/lib/auth':{getUserIdFromRequest:async()=>42},
-    './standards-db':{withCatalog:async work=>work(async (sql,args)=>{
-      calls.push({sql,args});return {rows:[{id:5}],rowCount:1};
-    },load('src/lib/auction/standards.ts').baseline)},
-    '@/lib/db':{query:async (sql,args)=>{calls.push({sql,args});return {rows:[{id:5}],rowCount:1};}},
+    '@/lib/db':{
+      transaction:work=>work(async(sql,args)=>{
+        if(sql.includes('FOR UPDATE'))return {rows:[{revision:String(load('src/lib/auction/standards.ts').baseline.revision)}]};
+        calls.push({sql,args});return {rows:[],rowCount:1};
+      }),
+      query:async (sql,args)=>{calls.push({sql,args});return {rows:[{id:5}],rowCount:1};}},
   });
   const create=use('src/app/api/auction-distributions/route.ts').POST;
   const update=use('src/app/api/auction-distributions/[id]/route.ts').PATCH;
-  const data={version:3,input:practice(7),snapshot:{draft:{distributed:'1'}}};
+  const data={version:3,catalogRevision:load('src/lib/auction/standards.ts').baseline.revision,input:practice(7),snapshot:{draft:{distributed:'1'}}};
   const req=method=>new NextRequest('http://localhost/api/auction-distributions',{method,body:JSON.stringify(data)});
   assert.equal((await create(req('POST'))).status,200);
   assert.equal(JSON.parse(calls[0].args[4]).snapshot.draft.distributed,'12000000');

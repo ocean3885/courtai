@@ -1,4 +1,3 @@
-import type { DbQuery } from '../db';
 import { blankEntry, type Catalog, type Entry, type TaxKind, StandardError, type Change } from './standards';
 
 type Housing = { since: string; key: string; threshold: string; limit: string; source: string; compatible: boolean };
@@ -57,38 +56,6 @@ export function compareLegacy(catalog: Catalog, housing: Housing[], taxes: Tax[]
     rows.push({ entry, source, state, current });
   }
   return rows;
-}
-
-export async function legacyComparison(run: DbQuery, catalog: Catalog, lock = false): Promise<ComparisonResult> {
-  const tables = (
-    await run<{
-      housing: boolean;
-      taxes: boolean;
-    }>(`SELECT to_regclass('housing_lease_priority_rules') IS NOT NULL AS housing,
- to_regclass('auction_tax_items') IS NOT NULL AS taxes`)
-  ).rows[0];
-  const unavailable: string[] = [];
-  if (!tables.housing) unavailable.push('주택');
-  if (!tables.taxes) unavailable.push('세목');
-  const suffix = lock ? ' FOR SHARE' : '';
-  const housing = tables.housing
-    ? (
-        await run<Housing>(
-          `SELECT effective_from::text AS since,region_no::text AS key,
- deposit_limit_krw::text AS threshold,priority_limit_krw::text AS "limit",source_file AS source,
- (housing_value_cap_ratio=0.5 AND combine_household_deposits AND prorate_if_over_cap) AS compatible
- FROM housing_lease_priority_rules ORDER BY effective_from,region_no` + suffix,
-        )
-      ).rows
-    : [];
-  const taxes = tables.taxes
-    ? (
-        await run<Tax>(
-          'SELECT kind,item AS key,property,revision FROM auction_tax_items WHERE active ORDER BY kind,item' + suffix,
-        )
-      ).rows
-    : [];
-  return { rows: compareLegacy(catalog, housing, taxes), unavailable };
 }
 
 export function confirmImport(change: Change, comparison: ComparisonResult) {

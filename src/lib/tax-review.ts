@@ -1,3 +1,4 @@
+import { taxGroups } from './auction/standards/tax';
 import type { AuctionCaseV2, AuctionClaimV2, ClaimKindV2, FieldDefinition } from './auction-distribution-v2';
 import { minimum, money, value, type ClaimSlice } from './unsecured-review';
 
@@ -5,26 +6,8 @@ export const isTax = (kind: ClaimKindV2) => kind === 'nationalTax' || kind === '
 export type TaxRule = { kind: 'nationalTax' | 'localTax'; item: string; property: boolean; revision: string };
 export const manualTaxRules: TaxRule[] = [];
 for (const kind of ['nationalTax', 'localTax'] as const) {
-  const national = kind === 'nationalTax';
-  const property = national
-    ? ['상속세', '증여세', '종합부동산세']
-    : ['재산세', '지역자원시설세(소방분)', '지방교육세(재산세분)'];
-  const ordinary = national
-    ? ['소득세', '종합소득세', '양도소득세', '법인세', '부가가치세', '근로소득세']
-    : [
-        '취득세',
-        '등록면허세',
-        '지방소득세',
-        '주민세',
-        '지방소비세',
-        '지역자원시설세(특정자원분)',
-        '지역자원시설세(특정시설분)',
-        '지방교육세(취득세분)',
-        '지방교육세(등록면허세분)',
-        '지방교육세(자동차세분)',
-        '지방교육세(기타분)',
-      ];
-  for (const item of [...property, ...ordinary])
+  const { candidates: property, ordinary, pending } = taxGroups[kind];
+  for (const item of [...property, ...ordinary, ...pending])
     manualTaxRules.push({ kind, item, property: property.includes(item), revision: item.includes('(') ? 'T2' : 'T1' });
 }
 

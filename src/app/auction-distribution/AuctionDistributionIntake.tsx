@@ -66,7 +66,7 @@ export default function AuctionDistributionIntake() {
   const { user: authUser } = useAuth();
   const [data, setData] = useState<AuctionCaseV2>(newIntake);
   const review = useCaseReview(data);
-  const { prepared, result, catalog, published, catalogError } = review;
+  const { prepared, result, catalog } = review;
   const [frozen, setFrozen] = useState<StoredReport | null>(null);
   const [savedRevision, setSavedRevision] = useState<number | null>(null);
   const [showReasons, setShowReasons] = useState(false);
@@ -84,14 +84,11 @@ export default function AuctionDistributionIntake() {
   const detailedKind = (kind: ClaimKindV2) => unified && usesClaimReview(kind);
 
   const eventsFor = (kind: ClaimKindV2) => (detailedKind(kind) ? claimEventKinds : guidedEventKinds)[kind];
-  const taxRules: TaxRule[] =
-    published && !catalogError
-      ? catalog.entries.flatMap((e) =>
-          (e.kind === 'nationalTax' || e.kind === 'localTax') && effective(e, prepared.rules?.date || '')
-            ? [{ kind: e.kind, item: e.key, property: e.classification === 'candidate', revision: 'v' + catalog.revision }]
-            : [],
-        )
-      : [];
+  const taxRules: TaxRule[] = catalog.entries.flatMap((e) =>
+    (e.kind === 'nationalTax' || e.kind === 'localTax') && effective(e, prepared.rules?.date || '')
+      ? [{ kind: e.kind, item: e.key, property: e.classification === 'candidate', revision: 'v' + catalog.revision }]
+      : [],
+  );
 
   const [recordId, setRecordId] = useState<number | null>(null);
   const [savedCases, setSavedCases] = useState<SavedCase[]>([]);
@@ -245,7 +242,6 @@ export default function AuctionDistributionIntake() {
 
   const newFormat = !!data.rules && !!recordId && savedRevision === null;
   const preserve = newFormat || (!!data.rules && !!recordId && savedRevision !== null && savedRevision !== catalog.revision);
-  const blocked = !!data.rules && (!published || !!catalogError);
 
   useEffect(() => {
     if (!authUser) {
@@ -404,7 +400,7 @@ export default function AuctionDistributionIntake() {
 
   async function saveCase() {
     if (moneyError) return;
-    const payload = intakeSave(data, published?.revision);
+    const payload = intakeSave(data, catalog.revision);
     if (!payload) {
       setFailed(true);
       const invalid = document.querySelector<HTMLElement>('input[aria-invalid="true"]');
@@ -414,7 +410,7 @@ export default function AuctionDistributionIntake() {
         invalid.focus({ preventScroll: true });
         invalid.scrollIntoView({ block: 'center' });
       }
-      setNotice(blocked ? '관리자 기준표를 먼저 확인하세요.' : '날짜와 금액 형식을 확인하세요.');
+      setNotice('날짜와 금액 형식을 확인하세요.');
       return;
     }
     lock.current = true;
@@ -428,7 +424,6 @@ export default function AuctionDistributionIntake() {
         body: JSON.stringify(payload),
       });
       const body = await response.json();
-      if (response.status === 409 && body.catalog) review.setPublished(body.catalog);
       if (!response.ok) throw new Error(body.error || '저장하지 못했습니다.');
       setSavedRevision(data.rules ? catalog.revision : null);
       setFrozen(null);
@@ -555,7 +550,7 @@ export default function AuctionDistributionIntake() {
               type="button"
               className={primaryButton}
               onClick={saveCase}
-              disabled={busy || moneyError || blocked || status === 'guest' || status === 'loading'}
+              disabled={busy || moneyError || status === 'guest' || status === 'loading'}
             >
               {busy ? '처리 중…' : preserve ? '사본 저장' : failed ? '다시 저장' : recordId ? '수정 저장' : '저장'}
             </button>
@@ -1872,11 +1867,7 @@ export default function AuctionDistributionIntake() {
               </button>
             </div>
             <div className="flex-1 overflow-y-auto p-4">
-              {published && !catalogError ? (
-                <CalculationGuide rules={taxRules} db embedded />
-              ) : (
-                <CalculationGuide rules={[]} db={false} embedded />
-              )}
+              <CalculationGuide rules={taxRules} embedded />
             </div>
           </div>
         </div>

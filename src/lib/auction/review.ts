@@ -1,4 +1,5 @@
-import { baseline, catalogLabel, taxEntry, type Catalog } from './standards';
+import { monthlyRentMultiplier } from './standards/commercial';
+import { firstDate, smallTenantCap, baseline, catalogLabel, taxEntry, type Catalog } from './standards';
 import { classifyTax, limits, region, previousTaxLimit } from './rules';
 import { settle } from './settle';
 import { allocateRanks, formatWon } from '../auction-distribution';
@@ -213,7 +214,7 @@ function examine(data: AuctionCaseV2, claim: AuctionClaimV2, review: Review, par
       const taxDate = advanced?.date || '9999-12-31';
       const classification = classifyTax(kind,item,taxDate,catalog);
       const taxRule = taxEntry(kind,item,taxDate,catalog);
-      if (advanced && taxRule) reasons.push(taxRule.law + ' · ' + (taxRule.since==='0001-01-01'?'초기 기준':taxRule.since+' 시행'));
+      if (advanced && taxRule) reasons.push(taxRule.law + ' · ' + (taxRule.since===firstDate?'초기 기준':taxRule.since+' 시행'));
       const property = advanced && classification === 'ordinary' ? false : fact('propertyTax') === 'yes';
       if (advanced && (classification === 'unknown' || classification === 'ordinary' && facts.propertyTax?.value === 'yes'))
         issues.push('세목과 해당 재산 부과 여부를 확인하세요. 목록에 없는 세목은 개별 검토합니다.');
@@ -273,7 +274,7 @@ function examine(data: AuctionCaseV2, claim: AuctionClaimV2, review: Review, par
     if (claim.events.some(e => !e.source.trim() || !e.date || e.date <= fixed || e.date > deadline || !money(e.amount) || !fixed))
       issues.push('증액은 최초 확정일자 이후 종기 내 새 확정일자와 증빙 출처를 입력하세요.');
     const deposit = money(fact('depositAmount')) + increases.reduce((sum,e) => sum + e.amount,0n);
-    const converted = house ? deposit : deposit + 100n * money(fact('monthlyRent'));
+    const converted = house ? deposit : deposit + monthlyRentMultiplier * money(fact('monthlyRent'));
     const arrears = money(fact('rentArrears'));
     if (increases.length && arrears) issues.push('보증금 증액과 연체차임이 함께 있습니다. 공제 순서를 확인하세요.');
     const net = deposit - arrears;
@@ -301,18 +302,19 @@ function examine(data: AuctionCaseV2, claim: AuctionClaimV2, review: Review, par
 }
 
 function splitTenants(tenants: Tenant[], parts: Part[], available: bigint, data: AuctionCaseV2, catalog: Catalog) {
+  const availableCap = smallTenantCap(available);
   if(data.rules && tenants.some(t=>t.house&&t.small)){
     const sum=tenants.reduce((n,t)=>n+t.small,0n);
     const housing=data.housingValue?money(data.housingValue):undefined;
-    if (!housing || min(sum,housing/2n)!==min(sum,available/2n)){
+    if (!housing || min(sum,smallTenantCap(housing))!==min(sum,availableCap)){
       for(const t of tenants.filter(t=>t.house&&t.small))t.review.issues.push(!housing?
-        '대지 포함 주택가액을 입력하세요.':'주택가액과 배당 가능액의 차이로 최우선변제액이 달라집니다. 주택가액의 절반은 '+formatWon(housing/2n)+
-        ', 배당 가능액의 절반은 '+formatWon(available/2n)+'입니다. 산정 근거를 확인할 때까지 배당표를 보류합니다.');
+        '대지 포함 주택가액을 입력하세요.':'주택가액과 배당 가능액의 차이로 최우선변제액이 달라집니다. 주택가액의 절반은 '+formatWon(smallTenantCap(housing))+
+        ', 배당 가능액의 절반은 '+formatWon(availableCap)+'입니다. 산정 근거를 확인할 때까지 배당표를 보류합니다.');
       return;
     }
   }
   const shares = tenants.map(t => ({ priority: 1, claim: t.small, paid: 0n, unpaid: t.small }));
-  allocateRanks(shares, available / 2n);
+  allocateRanks(shares, availableCap);
   const securities = parts.filter(p => p.kind === 'mortgage' || p.kind === 'fixed').map(p => p.date);
   tenants.forEach(({ review, small, net, fixed, effective, house, converted, increases }, i) => {
     const amount = shares[i].paid;

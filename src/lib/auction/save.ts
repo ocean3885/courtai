@@ -1,21 +1,20 @@
 import { NextResponse } from 'next/server';
-import { query, type DbQuery } from '@/lib/db';
+import { query, transaction, type DbQuery } from '@/lib/db';
 import { prepareSave } from './storage';
-import { withCatalog } from './standards-db';
-import type { Catalog } from './standards';
+import { baseline as catalog } from './standards';
 
 export async function saveDistribution(body:unknown,userId:number,id?:string) {
   const advanced = !!body && typeof body==='object' && 'version' in body && body.version===3 && 'input' in body;
-  async function store(run:DbQuery,catalog?:Catalog) {
+  async function store(run:DbQuery) {
     const data=prepareSave(body,catalog);
     if (!data) return NextResponse.json({error:'저장 자료의 형식이 올바르지 않습니다.'},{status:400});
-    if (advanced && catalog && ('catalogRevision' in body ? body.catalogRevision : 1)!==catalog.revision) {
-      return NextResponse.json({error:'기준표가 변경되어 저장하지 않았습니다. 변경된 배당액을 확인한 후 다시 저장하세요.',catalog},{status:409});
+    if (advanced && (!('catalogRevision' in body) || body.catalogRevision!==catalog.revision)) {
+      return NextResponse.json({error:'기준표 버전이 달라 저장하지 않았습니다. 입력 내용을 복사해 둔 뒤 새로고침하여 배당액을 다시 확인하세요.'},{status:409});
     }
     const title=data.caseNumber.trim() || data.propertyLabel.trim() || '경매배당 사건';
     const params=[title,data.court,data.caseNumber,JSON.stringify(data)];
     if (id) {
-      if (advanced && catalog && catalog.revision>1) {
+      if (advanced) {
         const original=await run<{revision:string|null}>(`SELECT data#>>'{snapshot,catalogRevision}' AS revision
           FROM auction_distribution_cases WHERE id=$1 AND user_id=$2 FOR UPDATE`,[id,userId]);
         if (original.rows.length && Number(original.rows[0].revision || 1)!==catalog.revision)
@@ -32,5 +31,5 @@ export async function saveDistribution(body:unknown,userId:number,id?:string) {
       VALUES ($1,$2,$3,$4,$5::jsonb) RETURNING id`,[userId,...params]);
     return NextResponse.json({id:result.rows[0].id,message:'저장되었습니다.'});
   }
-  return advanced ? withCatalog(store) : store(query);
+  return advanced && id ? transaction(store) : store(query);
 }

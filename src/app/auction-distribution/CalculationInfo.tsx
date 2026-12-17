@@ -16,7 +16,7 @@ const tax = {
 };
 const guides: Partial<Record<ClaimKindV2, Guide>> = {
   commercialTenant: {
-    version: '1.0', basis: '상가건물 임대차보호법 · 관리자 기준표',
+    version: '1.0', basis: '상가건물 임대차보호법 · 경매배당 기준표',
     entry: '인도일, 사업자등록 신청일, 배당요구와 대항요건 유지 여부를 확인합니다.',
     amount: '지역과 기준일에 따른 환산보증금 범위와 소액 한도를 확인합니다.',
     order: '최우선변제분과 확정일자에 따른 잔액을 구분합니다.',
@@ -163,7 +163,7 @@ export function CalculationInfo({ kind, row, id, items }: { kind: ClaimKindV2; r
     </details>
   );
 }
-export function CalculationGuide({ rules, db, embedded = false }: { rules: TaxRule[]; db: boolean; embedded?: boolean }) {
+export function CalculationGuide({ rules, embedded = false }: { rules: TaxRule[]; embedded?: boolean }) {
   const body = (
     <>
       <p className={embedded ? 'leading-6 text-[#17365d]' : 'mt-2.5 leading-6 text-[#17365d]'}>
@@ -172,8 +172,8 @@ export function CalculationGuide({ rules, db, embedded = false }: { rules: TaxRu
         목록 순으로 나눕니다.
       </p>
       <p className="my-2 text-xs text-[#4b6086]">
-        세목 기준 출처 · {db ? '기준관리 DB' : '내장 매뉴얼 기준'} ·{' '}
-        {[...new Set(rules.map((r) => r.revision))].join(', ') || '등록 없음'}
+        세목 기준 출처 · 경매배당 기준표 ·{' '}
+        {[...new Set(rules.map((r) => r.revision))].join(', ') || '적용 기준일을 확인하세요'}
       </p>
       {(Object.keys(claimKinds) as ClaimKindV2[]).map((k) => (
         <CalculationInfo key={k} kind={k} items={rules.filter((r) => r.kind === k)} />

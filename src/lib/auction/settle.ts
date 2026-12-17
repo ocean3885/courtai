@@ -1,3 +1,4 @@
+import { substitutionFrom } from './standards/tax';
 import { allocateRanks } from '../auction-distribution';
 import { compare, type Comparison, type Draft, type Movement, type Part } from './priority';
 import type { AuctionCaseV2 } from '../auction-distribution-v2';
@@ -155,7 +156,7 @@ function adjustTaxes(parts: Part[], moves: Movement[], issues: string[], data: A
     issues.push('여러 건의 대신 변제가 경합합니다. 수령 순서와 한도를 검토하세요.'); return;
   }
   const source = taxes[0], target = candidates.find(c => c.eligibleDate! < source.date)!;
-  if (!data.rules?.approval || data.rules.approval < (source.national ? '2023-04-01' : '2023-05-04')) {
+  if (!data.rules?.approval || data.rules.approval < (source.national ? substitutionFrom.nationalTax : substitutionFrom.localTax)) {
     issues.push('당해세 대신 변제의 매각허가결정일과 경과규정을 확인하세요.'); return;
   }
   const amount = min(source.paid,balance(target));

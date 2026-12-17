@@ -9,7 +9,7 @@ import {
   type Rules,
 } from '@/lib/auction/rules';
 import { baseline, taxList, type Catalog, type TaxKind } from '@/lib/auction/standards';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import {
   type AuctionCaseV2,
   type AuctionClaimV2,
@@ -24,48 +24,10 @@ import { Field, FactField, MoneyInput, secondaryButton } from './IntakeFields';
 import { splitEssentialAndAdvanced } from './claimGroups';
 import { prepareCaseForReview } from './intakeDefaults';
 import type { StoredReport } from '@/lib/auction/intake';
-const unavailableCatalog: Catalog = {revision:0, entries:[]};
-
 export function useCaseReview(data: AuctionCaseV2) {
-  const enabled = !!data.rules;
-
-  const [published, setPublished] = useState<Catalog | null>(null);
-  const [catalogError, setCatalogError] = useState('');
-  const [reload, setReload] = useState(0);
-  const catalog = !enabled ? baseline : published && !catalogError ? published : unavailableCatalog;
-  useEffect(() => {
-    if (!enabled) return;
-    let active = true;
-    async function refresh() {
-      try {
-        const response = await fetch('/api/auction-standards', { cache: 'no-store' });
-        if (!response.ok) throw new Error();
-        const next: Catalog = await response.json();
-        if (!active) return;
-        setPublished((old) => (old && old.revision >= next.revision ? old : next));
-        setCatalogError('');
-      } catch {
-        if (active) setCatalogError('최신 경매배당 기준표를 확인하지 못했습니다. 연결을 확인한 뒤 다시 조회하세요.');
-      }
-    }
-    void refresh();
-    window.addEventListener('focus', refresh);
-    return () => {
-      active = false;
-      window.removeEventListener('focus', refresh);
-    };
-  }, [reload, enabled]);
   const prepared = useMemo(() => prepareCaseForReview(data), [data]);
-  const result = useMemo(() => {
-    const review = reviewDistribution(prepared, catalog);
-    if (prepared.rules && (!published || catalogError)) {
-      review.issues.unshift(catalogError || '기준표를 확인하고 있습니다.');
-      review.draft = undefined;
-    }
-    return review;
-  }, [prepared, catalog, published, catalogError]);
-
-  return { prepared, result, catalog, published, catalogError, setPublished, retry: () => setReload((n) => n + 1) };
+  const result = useMemo(() => reviewDistribution(prepared, baseline), [prepared]);
+  return { prepared, result, catalog: baseline };
 }
 type Review = ReturnType<typeof useCaseReview>;
 export function CaseBasis({
@@ -81,7 +43,7 @@ export function CaseBasis({
   frozen: StoredReport | null;
   section?: 'notices' | 'rules' | 'arrears' | 'all';
 }) {
-  const { published, catalog, catalogError, retry } = review;
+  const { catalog } = review;
   const rules = data.rules;
   const example = rules?.sample || data.exampleNumber;
   const arrears = rules?.arrears || [];
@@ -93,7 +55,7 @@ export function CaseBasis({
   }
   const effectiveDate = rules?.date || '';
   const zone = rules?.zone || region(data.location, effectiveDate, catalog);
-  const basis = published && !catalogError && rules && limits(zone, effectiveDate, data.buildingType === 'housing', catalog);
+  const basis = rules && limits(zone, effectiveDate, data.buildingType === 'housing', catalog);
 
   const showNotices = section === 'all' || section === 'notices';
   const showRules = section === 'all' || section === 'rules';
@@ -101,14 +63,6 @@ export function CaseBasis({
 
   return (
     <>
-      {showNotices && rules && catalogError && (
-        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-amber-300 bg-amber-50 px-3 py-2 text-[13px] text-amber-900">
-          <span>{catalogError}</span>
-          <button type="button" className={secondaryButton} onClick={retry}>
-            다시 조회
-          </button>
-        </div>
-      )}
       {showNotices && example && (
         <p className="rounded-[4px] border border-[#b9d9d7] border-l-4 border-l-[#137975] bg-[#e2f2f1]/60 px-3 py-2 text-[13px] leading-5 text-[#17365d]">
           <strong className="text-[#0d5c59]">연습용 사례 {example} · </strong>
@@ -144,10 +98,9 @@ export function CaseBasis({
         (() => {
           const hasHousingTenant = data.buildingType === 'housing' || !!data.housingValue || data.creditors.some((c) => c.claims.some((q) => q.kind === 'housingTenant'));
           const showBasisBanner = Boolean(data.buildingType && data.buildingType !== 'other');
-          if (published && !hasHousingTenant && !showBasisBanner) return null;
+          if (!hasHousingTenant && !showBasisBanner) return null;
           return (
             <div className="space-y-2.5 border-t border-[#dce2e8] pt-2.5 text-[13px]">
-              {!published && <p className="text-xs text-[#4b6086]">기준표 조회 중...</p>}
               {hasHousingTenant && (
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
                   <div className="min-w-0">
