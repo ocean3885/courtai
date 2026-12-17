@@ -6,7 +6,7 @@ export type Part = {
   seizure?: string; seizureKind?: string; national?: boolean; reviewSubstitution?: boolean; comprehensive?: boolean; previousLimit?: boolean;
   eligibleDate?: string; against?: Record<string, boolean>; initial?: bigint; afterAbsorption?: bigint;
   settlement?: "deposit"|"pay"; agency?:bigint; agencyName?:string;
-  beneficiary?: string; substitute?: bigint; recipient?: string; claimKey?: string;
+  beneficiary?: string; beneficiaryKey?: string; substitute?: bigint; recipient?: string; claimKey?: string;
   priority: number; paid: bigint; unpaid: bigint;
 };
 export type Comparison = { left: string; right: string; order: number; reason: string };

@@ -1,3 +1,7 @@
+import { CalculationInfo } from '../../auction-distribution/CalculationInfo';
+import { supportedClaimKinds } from '@/lib/auction/guides';
+import { ruleVersion } from '@/lib/auction/rules';
+import { Revisions, Verification } from './Reference';
 import { baseline, categories, catalogLabel, entryId, firstDate, keyLabel, type Entry } from '@/lib/auction/standards';
 import { monthlyRentMultiplier } from '@/lib/auction/standards/commercial';
 import { substitutionFrom, taxGroups } from '@/lib/auction/standards/tax';
@@ -26,7 +30,18 @@ export default function Standards() {
         <p>
           계산과 사건 저장에 사용하는 기준입니다. 이 화면은 조회 전용이며, 개정 사항은 코드 검증과 배포를 거쳐 반영됩니다.
         </p>
+        <p className="text-xs text-slate-600">{ruleVersion} · 프로그램 버전과 법령 시행일은 구분됩니다.</p>
       </header>
+      <section className="space-y-2">
+        <h2 className="text-base font-semibold text-[#17365d]">채권별 계산 근거</h2>
+        <div className="grid items-start gap-x-3 lg:grid-cols-2">
+          {supportedClaimKinds.map((kind) => (
+            <CalculationInfo key={kind} kind={kind} />
+          ))}
+        </div>
+      </section>
+      <Revisions />
+      <Verification />
       {Object.entries(categories).map(([kind, title]) => {
         const rows = baseline.entries.filter((row) => row.kind === kind);
         return (

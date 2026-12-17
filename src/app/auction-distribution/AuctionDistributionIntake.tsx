@@ -11,6 +11,7 @@ import { CaseBasis, CaseFacts, TaxRows, useCaseReview } from './CaseBasis';
 
 import { supportedClaimKinds } from './intakeDefaults';
 import { useEffect, useState, useRef } from 'react';
+import { ClaimBasis } from './ClaimBasis';
 import { CalculationGuide, CalculationInfo } from './CalculationInfo';
 import { active as effective } from '@/lib/auction/standards';
 import type { TaxRule } from '@/lib/tax-review';
@@ -79,7 +80,7 @@ export default function AuctionDistributionIntake() {
   const [loadSearch, setLoadSearch] = useState('');
 
   const example = data.rules?.sample || data.exampleNumber;
-  const analysis = result.detailed;
+
   const unified = data.editor === 'unified';
   const detailedKind = (kind: ClaimKindV2) => unified && usesClaimReview(kind);
 
@@ -118,6 +119,7 @@ export default function AuctionDistributionIntake() {
   const activeClaim = active?.claims[currentClaimIdx];
   const preparedCreditor = activeCreditorIndex >= 0 ? prepared.creditors[activeCreditorIndex] : undefined;
   const preparedClaim = preparedCreditor?.claims[currentClaimIdx];
+  const activeRow = result.detailed?.find(row => row.claim === preparedClaim);
   const count = data.creditors.reduce((n, c) => n + c.claims.length, 0);
   const effectiveDate = data.rules?.date || '';
   const selectedZone = data.rules?.zone || region(data.location, effectiveDate, review.catalog) || '';
@@ -837,9 +839,10 @@ export default function AuctionDistributionIntake() {
           (() => {
             const filterActive =
               showListFilter || data.creditors.length >= 6 || Boolean(search || filter || incomplete || sortDate);
-            const activeIssues = active && activeClaim
-              ? reviewsByKey.get(JSON.stringify([active.id,activeClaim.id]))?.issues
+            const activeReview = active && activeClaim
+              ? reviewsByKey.get(JSON.stringify([active.id,activeClaim.id]))
               : undefined;
+            const activeIssues = activeReview?.issues;
             const missingLabels = checks[activeCreditorIndex]?.[currentClaimIdx]?.missing ?? [];
             const showDebtKey=activeClaim?.debtKey || (active?.claims.length ?? 0)>1 ||
               activeIssues?.some(issue=>issue.includes('식별번호')) ||
@@ -1227,7 +1230,7 @@ export default function AuctionDistributionIntake() {
                                 onClick={() => setShowCalcInfo((v) => !v)}
                                 className={`${secondaryButton} ${showCalcInfo ? 'border-[#137975]! bg-[#e2f2f1]! text-[#0d5c59]!' : ''}`}
                               >
-                                ? 기준
+                                계산 근거
                               </button>
                             )}
                             <select
@@ -1265,12 +1268,12 @@ export default function AuctionDistributionIntake() {
                           </div>
                         </div>
 
-                        {showCalcInfo && canShowCalcInfo && activeClaim && (
-                          <CalculationInfo
-                            kind={activeClaim.kind}
-                            row={detailedKind(activeClaim.kind) ? analysis?.rows.find((r) => r.claim === preparedClaim) : undefined}
-                            items={!detailedKind(activeClaim.kind) ? taxRules.filter((t) => t.kind === activeClaim.kind) : undefined}
-                          />
+                        {canShowCalcInfo && activeClaim && (
+                          <ClaimBasis result={result} review={activeReview} date={prepared.rules?.date}
+                            expanded={showCalcInfo} invalid={moneyError}>
+                            <CalculationInfo expanded kind={activeClaim.kind}
+                              items={taxRules.filter(t => t.kind === activeClaim.kind)} />
+                          </ClaimBasis>
                         )}
 
                         {result && (
@@ -1390,6 +1393,7 @@ export default function AuctionDistributionIntake() {
                                 <MortgageReview
                                   data={prepared}
                                   claim={activeClaim}
+                                  assessment={activeRow?.mortgage}
                                   preparedClaim={preparedClaim}
                                   update={(key, patch) => updateFact(active.id, activeClaim, key, patch)}
                                   updateClaim={(patch) => updateClaim(active.id, activeClaim.id, patch)}
@@ -1459,11 +1463,11 @@ export default function AuctionDistributionIntake() {
                                 </div>
                               )}
 
-                              {detailedKind(activeClaim.kind) && activeClaim.kind === 'wage' && analysis && (
-                                <WageCard row={analysis.rows.find((r) => r.claim === preparedClaim)!} />
+                              {detailedKind(activeClaim.kind) && activeClaim.kind === 'wage' && activeRow && (
+                                <WageCard row={activeRow} />
                               )}
-                              {detailedKind(activeClaim.kind) && (activeClaim.kind === 'general' || activeClaim.kind === 'provisional') && analysis && (
-                                <UnsecuredCard row={analysis.rows.find((row) => row.claim === preparedClaim)!} />
+                              {detailedKind(activeClaim.kind) && (activeClaim.kind === 'general' || activeClaim.kind === 'provisional') && activeRow && (
+                                <UnsecuredCard row={activeRow} />
                               )}
 
                               </MissingLabels.Provider>

@@ -1,3 +1,4 @@
+import { guides } from '@/lib/auction/guides';
 import { CalculationInfo } from './CalculationInfo';
 import { buildDistributionStatement } from '@/lib/distribution-statement';
 import type { analyzeDistribution } from '@/lib/distribution-analysis';
@@ -38,10 +39,7 @@ export function WageCard({ row }: { row: Row }) {
           {status[p.status]} · {p.reason}
         </p>
       ))}
-      <p className="text-xs leading-5 text-[#4b6086]">
-        근로기준법 제38조, 근로자퇴직급여 보장법 제12조, 대법원 99마5143·2008다13623·2014다208378. 증빙의 구분 금액을
-        사용하며 월별 내역은 합산하지 않습니다. 공단 대지급금은 근로자별 최우선 몫에서 잔여 채권을 먼저 충당한 뒤 배분합니다.
-      </p>
+      <p className="text-xs leading-5 text-[#4b6086]">{guides.wage?.basis} · {guides.wage?.check}</p>
     </section>
   );
 }
@@ -82,13 +80,7 @@ export function UnsecuredCard({ row }: { row: Row }) {
       <details>
         <summary className="cursor-pointer text-xs font-medium text-[#4b6086]">계산 기준과 입력 방법</summary>
         <p className="mt-1.5 text-xs leading-5 text-[#4b6086]">
-          민사집행법 제88조·제148조, 배당 길라잡이 Ⅰ·Ⅱ. 이자·비용·신청일은 아래 상세 내역에 입력하세요. 별도 비용은
-          집행비용과 중복되지 않게 입력합니다. 미확인 사실을 포함한 예상치입니다.
-        </p>
-        <p className="text-xs leading-5 text-[#4b6086]">
-          {row.claim.kind === 'general'
-            ? '일부 청구 시 최초 신청액은 청구 총액 한도입니다. 후속 총액 중 종기 내 적법하게 요구한 증가분만 분리합니다. 이자 계산은 단일 연이율 기준입니다. 변제나 이율 변경이 있으면 직접 계산한 금액을 입력하세요.'
-            : '가압류 한도와 동일 채권의 집행권원 초과분을 분리합니다. 종기 후 제출은 한도를 늘리지 않습니다. 지급 증빙이 확인되지 않은 채권은 공탁 후보입니다. 민사집행법 제160조, 대법원 2003다27696·86다카2570 참고.'}
+          배당 길라잡이 {guides[row.claim.kind]?.basis} · {guides[row.claim.kind]?.amount} {guides[row.claim.kind]?.check}
         </p>
       </details>
     </section>

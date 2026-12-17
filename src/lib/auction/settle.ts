@@ -160,7 +160,7 @@ function adjustTaxes(parts: Part[], moves: Movement[], issues: string[], data: A
     issues.push('당해세 대신 변제의 매각허가결정일과 경과규정을 확인하세요.'); return;
   }
   const amount = min(source.paid,balance(target));
-  source.substitute = amount; source.beneficiary = target.name;
+  source.substitute = amount; source.beneficiary = target.name; source.beneficiaryKey = target.claimKey;
   moves.push({kind:'대신 변제',from:title(source),to:target.name,amount,
     reason:(source.national ? '국세기본법 제35조 제7항' : '지방세기본법 제71조 제6항') + ' · 순위 유지, 미변제 보증금 한도'});
 }

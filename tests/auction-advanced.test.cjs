@@ -19,16 +19,7 @@ function run(data) {
   assert.ok(rows.every(p=> p.paid >= 0n && p.unpaid >= 0n && p.claim === p.unpaid + p.paid));
   return result.draft;
 }
-const cases = [
-  [1,[3000000,70000000,5000000,2000000,20000000]],
-  [2,[2000000,13000000,5000000,0]],
-  [3,[25000000,5000000,13333333,6666667]],
-  [4,[4000000,388000000,8000000,0]],
-  [5,[500000,11500000,3000000]],
-  [6,[3000000,11250000,750000]],
-  ['6b',[2812500,6000000,6000000,187500]],
-  [7,[9600000,1400000,1000000]],
-];
+const { expectedPayments: cases } = load('src/lib/auction/verification.ts');
 for (const [n,expected] of cases) test('V3 practice '+n+' actual inputs, no sample flag or dependency on creditor order',()=>{
   const data = practice(n);
   delete data.rules.sample;

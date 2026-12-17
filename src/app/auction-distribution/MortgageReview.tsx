@@ -1,6 +1,6 @@
 import type { AuctionCaseV2, AuctionClaimV2, Fact } from '@/lib/auction-distribution-v2';
 import { visibleMortgageFields, mortgageValue } from '@/lib/mortgage-fields';
-import { reviewMortgage } from '@/lib/mortgage-review';
+import type { ClaimRow } from '@/lib/auction/claims';
 import { FactField, Field, won } from './IntakeFields';
 
 function money(value?: bigint) {
@@ -24,19 +24,20 @@ export default function MortgageReview({
   data,
   claim,
   preparedClaim,
+  assessment: r,
   update,
   updateClaim,
 }: {
   data: AuctionCaseV2;
   claim: AuctionClaimV2;
   preparedClaim?: AuctionClaimV2;
+  assessment?: ClaimRow['mortgage'];
   update: (key: string, patch: Partial<Fact>) => void;
   updateClaim?: (patch: Partial<AuctionClaimV2>) => void;
 }) {
   const reviewClaim = preparedClaim ?? claim;
-  const r = reviewMortgage(data, reviewClaim);
   const maximum = mortgageValue(reviewClaim, 'mortgageType') === 'maximum';
-  const fields = visibleMortgageFields(reviewClaim, data.firstRegistrationDate, r.excess);
+  const fields = visibleMortgageFields(reviewClaim, data.firstRegistrationDate, r?.excess);
 
   const essentialFields = essentialKeys
     .map((key) => fields.find((f) => f.key === key))
@@ -54,7 +55,7 @@ export default function MortgageReview({
     claim.demandDate ||
     Number(claim.facts.penalty?.value || 0) > 0 ||
     claim.facts.claimFixedDate?.value ||
-    (r.excess && r.excess > 0n)
+    (r?.excess && r.excess > 0n)
   );
 
   return (
@@ -120,7 +121,7 @@ export default function MortgageReview({
           </div>
         </details>
       )}
-      <section className="space-y-2.5 rounded-[4px] border border-[#dce2e8] bg-[#f8fafb] p-3 text-[13px]">
+      {r && <section className="space-y-2.5 rounded-[4px] border border-[#dce2e8] bg-[#f8fafb] p-3 text-[13px]">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h5 className="flex items-center gap-1.5 text-[13px] font-bold text-[#17365d]">
             <span aria-hidden="true" className="text-[#137975]">▪</span>
@@ -157,10 +158,6 @@ export default function MortgageReview({
             </div>
           ))}
         </dl>
-        <div className="rounded-[3px] border border-[#b9d9d7] bg-[#e2f2f1]/70 px-3 py-2 text-[#0d5c59]" aria-live="polite">
-          우선변제 후보액 <strong className="text-sm font-bold">{r.entry.status === 'candidate' ? money(r.candidate) : '보류'}</strong>
-          <p className="mt-0.5 text-xs text-[#17365d]">입력값 기준 추정치입니다. 타 권리와의 순위 및 실제 배당재원은 반영 전입니다.</p>
-        </div>
         {r.issues.length > 0 && (
           <ul className="list-disc space-y-1 rounded-[3px] border border-amber-200 bg-amber-50 py-2 pl-6 pr-3 text-xs text-amber-950">
             {r.issues.map((issue) => (
@@ -168,37 +165,7 @@ export default function MortgageReview({
             ))}
           </ul>
         )}
-        <details>
-          <summary className="cursor-pointer text-xs font-semibold text-[#4b6086]">산정 방법과 근거</summary>
-          <div className="mt-2 space-y-1.5 text-xs leading-5 text-[#4b6086]">
-            <p>
-              민사집행법 제88조·제148조·제268조에 따라 등기와 신청·요구 시점을 비교합니다. 종기 내 제출 자료의 적법성은 별도
-              확인하세요.
-            </p>
-            {maximum ? (
-              <>
-                <p>
-                  원금에서 확정 후 추가 대출 잔액을 빼고 약정이자·지연손해금·위약금을 더합니다. 직접 신청 시 신청일, 타인
-                  신청 시 매각대금 완납일을 기준으로 별도 확정사유를 검토합니다. 대법원 87다카545, 99다26085.
-                </p>
-                <p>
-                  신청 범위 반영액과 채권최고액 중 적은 금액을 적용합니다. 최고액 초과분은 신청 제한 전 담보채권액에서
-                  산출하며 자동 합산하지 않습니다. 대법원 2001다47986, 92다1896, 97다28216.
-                </p>
-              </>
-            ) : (
-              <p>
-                민법 제360조에 따라 등기 원금 범위와 지연배상 1년분 제한을 반영합니다. 위약금과 이자의 담보 범위는 입력한
-                인정액을 사용합니다.
-              </p>
-            )}
-            <p>
-              일부 청구 시 신청 원금과 명시된 부대채권에 한정합니다. 특정 총액은 최초 신청액으로 제한합니다. 대법원
-              92다50270, 2007다14933. 교재 Ⅱ-1, Ⅱ-4 참고.
-            </p>
-          </div>
-        </details>
-      </section>
+      </section>}
     </div>
   );
 }

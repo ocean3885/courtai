@@ -3,7 +3,8 @@ import { firstDate, smallTenantCap, baseline, catalogLabel, taxEntry, type Catal
 import { classifyTax, limits, region, previousTaxLimit } from './rules';
 import { settle } from './settle';
 import { allocateRanks, formatWon } from '../auction-distribution';
-import { analyzeDistribution,distributionFund } from '../distribution-analysis';
+import { reviewClaimRows, distributionFund, type ClaimRow } from './claims';
+import { minimum as min } from '../unsecured-review';
 import { intakeFields, usesClaimReview, guidedFields as claimFields, claimKinds, validateGuidedCase as validateAuctionCaseV2, type AuctionCaseV2, type AuctionClaimV2 } from '../auction-distribution-v2';
 import { rankAndAllocate, type Comparison, type Part, type PartKind } from './priority';
 
@@ -13,7 +14,7 @@ type Review = {
 };
 type Tenant = { review: Review; small: bigint; net: bigint; fixed: string; effective: string; house: boolean; converted: bigint; increases: {date:string; amount:bigint}[] };
 const money = (s: string) => BigInt(s || 0);
-const min = (a: bigint, b: bigint) => a < b ? a : b;
+
 function nextDay(date: string) {
   if (!date) return '';
   const d = new Date(date + 'T00:00:00Z');
@@ -27,9 +28,9 @@ function add(parts: Part[], review: Review, kind: PartKind, label: string, date:
   parts.push({ name: review.name, kind, label, date, receipt, claim, priority: 0, paid: 0n, unpaid: claim, claimKey: review.key, ...extra });
 }
 
-type Row = ReturnType<typeof analyzeDistribution>['rows'][number];
 
-function addReviewedClaim(data:AuctionCaseV2,row:Row,review:Review,parts:Part[]){
+
+function addReviewedClaim(data:AuctionCaseV2,row:ClaimRow,review:Review,parts:Part[]){
   const {claim}=row;
   review.reported=money(claim.claimedPrincipal)+money(claim.claimedInterest)+money(claim.claimedCosts);
   if (data.distributionDate && [claim.laterStatementDate,claim.amountAsOf,claim.evidenceSubmittedDate].some(d=>d>data.distributionDate))
@@ -148,6 +149,7 @@ function examine(data: AuctionCaseV2, claim: AuctionClaimV2, review: Review, par
       fact('residential') !== 'yes' || data.buildingType !== 'housing' || !request || request > deadline)
       issues.push('주거용 선행 전세권의 소멸, 중복 임차권 및 종기 내 요구를 확인하세요.');
     const deposit = money(fact('depositAmount'));
+    reasons.push('설정등기일 '+registration+' · 전세금 '+formatWon(deposit)+' · 신고액 '+(reported ? formatWon(reported) : '미입력'));
     add(parts,review,'fixed','주거용 전세권',registration,reported ? min(deposit,reported) : deposit,'',{ eligibleDate: registration });
     review.reported = reported || deposit;
   } else if (kind === 'general' || registered) {
@@ -212,8 +214,8 @@ function examine(data: AuctionCaseV2, claim: AuctionClaimV2, review: Review, par
     if (tax) {
       const item = fact('taxItem');
       const taxDate = advanced?.date || '9999-12-31';
-      const classification = classifyTax(kind,item,taxDate,catalog);
       const taxRule = taxEntry(kind,item,taxDate,catalog);
+      const classification = taxRule?.classification ?? 'unknown';
       if (advanced && taxRule) reasons.push(taxRule.law + ' · ' + (taxRule.since===firstDate?'초기 기준':taxRule.since+' 시행'));
       const property = advanced && classification === 'ordinary' ? false : fact('propertyTax') === 'yes';
       if (advanced && (classification === 'unknown' || classification === 'ordinary' && facts.propertyTax?.value === 'yes'))
@@ -249,7 +251,7 @@ function examine(data: AuctionCaseV2, claim: AuctionClaimV2, review: Review, par
       if (fact('hasPreference') !== 'yes') issues.push('근거법상 공과금 우선권 확인이 필요합니다.');
       const due = fact('dueDate');
       if (due > deadline && deadline) issues.push('종기 이후 납부기한의 공과금을 검토하세요.');
-      reasons.push('공과금 납부기한 ' + due);
+      reasons.push([facts.legalBasis?.value, '공과금 납부기한 ' + due].filter(Boolean).join(' · '));
       add(parts, review, 'charge', '공과금', due, total,'',{seizure:registration});
     }
   } else {
@@ -283,7 +285,7 @@ function examine(data: AuctionCaseV2, claim: AuctionClaimV2, review: Review, par
     const automatic = advanced && limits(advanced.zone || region(data.location,advanced.date,catalog),advanced.date,house,catalog);
     if (advanced && !automatic) issues.push('지원 지역 구분과 적용 기준일을 확인하세요.');
     if (!house) {
-      reasons.push('환산보증금 ' + formatWon(converted));
+      reasons.push('환산보증금 ' + formatWon(converted) + (automatic ? ' · 적용 상한 '+formatWon(automatic.scope) : ''));
       if (converted > (automatic?.scope ?? money(fact('commercialLimit')))) issues.push('상가 환산보증금 적용 범위를 초과합니다.');
     }
     if (!advanced && fact('uniformLimits') !== 'yes') issues.push('시기별·상대 권리별 보호 범위를 개별 검토하세요.');
@@ -361,7 +363,7 @@ export function reviewDistribution(data: AuctionCaseV2, catalog:Catalog=baseline
   const valid = validateAuctionCaseV2(data);
   const fund=valid?distributionFund(data):undefined;
   const proceeds=fund?.gross??0n, cost=fund?.cost??0n, available=fund?.available??0n;
-  const detailed=valid&&data.editor==='unified'?analyzeDistribution(data,[],[],true):null;
+  const detailed=valid&&data.editor==='unified'?reviewClaimRows(data):null;
   const result = { detailed, standard:catalogLabel(catalog), issues, reviews, comparisons, proceeds, cost, available, draft: undefined as ReturnType<typeof rankAndAllocate> };
   if (!valid) { issues.push('날짜·금액·입력 형식 또는 저장 한도를 확인하세요.'); return result; }
   if (!money(data.salePrice) || !data.otherProceeds || !data.enforcementCost || fund?.available === undefined)
@@ -386,6 +388,7 @@ export function reviewDistribution(data: AuctionCaseV2, catalog:Catalog=baseline
     }
   } else if (data.previousOwnerName.trim() || data.ownershipTransferDate) issues.push('소유권 이전 전후의 권리관계는 별도 검토가 필요합니다.');
   if (!data.creditors.length) issues.push('채권자와 권리를 추가하세요.');
+  const claimRows = new Map(detailed?.map(row => [row.claim, row]));
   data.creditors.forEach((creditor, creditorIndex) => {
     const label = creditor.name.trim();
     const repeated = detailed && data.creditors.some(c => c !== creditor && c.name.trim() === label);
@@ -395,7 +398,7 @@ export function reviewDistribution(data: AuctionCaseV2, catalog:Catalog=baseline
       const review: Review = { key: JSON.stringify([creditor.id,claim.id]), creditorIndex, name, title: (i+1) + '. ' + claimKinds[claim.kind],
         issues: [], reasons: [], excluded: false, reported: 0n, admitted: 0n };
       reviews.push(review);
-      const row=detailed?.rows.find(r=>r.claim===claim);
+      const row=claimRows.get(claim);
       if (detailed && Object.values(claim.facts).some(f => f.status === 'unknown' && f.value.trim()))
         review.issues.push('미확인 자료가 있습니다. 해당 값을 확인하거나 지우세요.');
       if(row?.duplicate)review.issues.push('중복 채권 가능성 · 같은 채무인지 확인하고 채권 식별번호를 입력하세요.');
