@@ -6,7 +6,7 @@ import type { AuctionReview } from '@/lib/auction/review';
 const tableStyle = 'ad-table whitespace-nowrap text-right tabular-nums';
 
 export function DistributionReport({ data, result, showDraft, edit, navigate }: {
-  data: AuctionCaseV2; result: AuctionReview; showDraft: boolean; edit: (index: number) => void; navigate: (step: number) => void;
+  data: AuctionCaseV2; result: AuctionReview; showDraft: boolean; edit: (index: number, claimKey: string) => void; navigate: (step: number) => void;
 }) {
   const { issues, reviews, comparisons, draft, available } = result;
   const pending = reviews.filter(r => r.issues.length).length;
@@ -79,7 +79,7 @@ export function DistributionReport({ data, result, showDraft, edit, navigate }: 
     </Analysis> : <>
       <div className="divide-y divide-[#dce2e8] rounded-[4px] border border-[#dce2e8] bg-white">
         {reviews.map((r,i) => <article key={i} className="grid gap-3 px-3.5 py-3 lg:grid-cols-[1.1fr_2fr_1fr]">
-          <div><button type="button" className="text-left font-bold text-[#137975] underline underline-offset-4" onClick={() => edit(r.creditorIndex)}>{r.name} 수정</button>
+          <div><button type="button" className="text-left font-bold text-[#137975] underline underline-offset-4" onClick={() => edit(r.creditorIndex, r.key)}>{r.name} 수정</button>
           <p className="mt-0.5 text-xs text-[#4b6086]">{r.title}</p></div>
           <div className="space-y-1">
             <strong className={r.issues.length ? 'text-amber-800' : r.excluded ? 'text-[#4b6086]' : 'text-[#0d5c59]'}>

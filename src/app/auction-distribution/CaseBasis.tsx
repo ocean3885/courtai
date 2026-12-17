@@ -19,16 +19,11 @@ import {
   guidedFields as claimFields,
   intakeFields,
 } from '@/lib/auction-distribution-v2';
-import { Field, FactField, secondaryButton } from './IntakeFields';
+import { invalidAmount } from './inputGuide';
+import { Field, FactField, MoneyInput, secondaryButton } from './IntakeFields';
 import { splitEssentialAndAdvanced } from './claimGroups';
 import { prepareCaseForReview } from './intakeDefaults';
 import type { StoredReport } from '@/lib/auction/intake';
-const moneyInput = (value: string) =>
-  value
-    .replace(/\D/g, '')
-    .replace(/^0+(?=\d)/, '')
-    .slice(0, 15);
-
 const unavailableCatalog: Catalog = {revision:0, entries:[]};
 
 export function useCaseReview(data: AuctionCaseV2) {
@@ -90,12 +85,13 @@ export function CaseBasis({
   const rules = data.rules;
   const example = rules?.sample || data.exampleNumber;
   const arrears = rules?.arrears || [];
-  const taxLimit = previousTaxLimit(data);
+  const taxLimit = invalidAmount(rules?.previousLimit) || arrears.some(r => invalidAmount(r.amount))
+    ? undefined : previousTaxLimit(data);
   const updateRules = (patch: Partial<Rules>) => updateCase('rules', { ...newRules(), ...rules, ...patch });
   function editArrears(i: number, update: Partial<(typeof arrears)[number]>) {
     updateRules({ arrears: arrears.map((r, k) => (k === i ? { ...r, ...update } : r)) });
   }
-  const effectiveDate = rules?.date || data.distributionDate || data.demandDeadline || data.firstRegistrationDate || '';
+  const effectiveDate = rules?.date || '';
   const zone = rules?.zone || region(data.location, effectiveDate, catalog);
   const basis = published && !catalogError && rules && limits(zone, effectiveDate, data.buildingType === 'housing', catalog);
 
@@ -146,7 +142,7 @@ export function CaseBasis({
       {showRules &&
         rules &&
         (() => {
-          const hasHousingTenant = data.creditors.some((c) => c.claims.some((q) => q.kind === 'housingTenant'));
+          const hasHousingTenant = data.buildingType === 'housing' || !!data.housingValue || data.creditors.some((c) => c.claims.some((q) => q.kind === 'housingTenant'));
           const showBasisBanner = Boolean(data.buildingType && data.buildingType !== 'other');
           if (published && !hasHousingTenant && !showBasisBanner) return null;
           return (
@@ -161,7 +157,8 @@ export function CaseBasis({
                       value={data.housingValue || ''}
                       onChange={(v) => updateCase('housingValue', v)}
                     />
-                    {data.salePrice && data.housingValue !== data.salePrice && (
+                    <p className="mt-1 text-xs text-[#4b6086]">소액임차인 최우선변제 한도 검토 시 필요합니다.</p>
+                    {data.salePrice && !invalidAmount(data.salePrice) && data.housingValue !== data.salePrice && (
                       <button
                         type="button"
                         className="mt-1 min-h-0! text-xs font-medium text-[#137975] underline"
@@ -186,7 +183,7 @@ export function CaseBasis({
                       ]
                         .filter(Boolean)
                         .join(' · ')
-                    : '소재지(보호 지역)와 경매 일정(배당기일 등)을 입력하면 소액임차인 보호 기준이 표시됩니다.'}
+                    : '소재지와 법령 적용 기준일을 확인하세요. 해당 지역과 날짜의 소액임차인 보호 기준이 필요합니다.'}
                 </p>
               )}
             </div>
@@ -276,6 +273,7 @@ export function TaxRows({
   updateFact,
   addClaim,
   onSelectClaim,
+  copyCommon,
   onDeleteClaim,
 }: {
   data: AuctionCaseV2;
@@ -283,6 +281,7 @@ export function TaxRows({
   creditor: AuctionCreditorV2;
   updateFact: UpdateFact;
   addClaim: (c: AuctionCreditorV2, k: TaxKind) => void;
+  copyCommon?: (source: AuctionClaimV2) => void;
   onSelectClaim?: (index: number) => void;
   onDeleteClaim?: (claimId: string) => void;
 }) {
@@ -307,6 +306,7 @@ export function TaxRows({
               </button>
             </div>
           </div>
+          <p className="text-xs text-[#4b6086]">빈칸에 복사하면 같은 기관의 다른 세목에 납세자와 교부청구일만 채웁니다. 세목별로 내용이 같은지 확인하세요.</p>
           <div className="overflow-auto">
             <table className="ad-table whitespace-nowrap text-left">
               <thead>
@@ -335,11 +335,15 @@ export function TaxRows({
                               })
                             }
                           >
-                            <option value="">세목 선택</option>
+                            <option value="">{rules.date ? '세목 선택' : '적용 기준일 입력 필요'}</option>
                             {itemsFor(c.kind, c.facts.taxItem?.value).map((item) => (
                               <option key={item}>{item}</option>
                             ))}
                           </select>
+                          {copyCommon && (c.facts.taxpayer?.value || c.facts.collectionRequestDate?.value) &&
+                            <button type="button" className="ml-2 text-xs text-[#137975] underline"
+                              title="이 기관의 다른 세목에서 비어 있는 납세자와 교부청구일만 채웁니다."
+                              onClick={()=>copyCommon(c)}>빈칸에 복사</button>}
                           {onSelectClaim ? (
                             <button
                               type="button"
@@ -364,19 +368,18 @@ export function TaxRows({
                           const money = k === 'taxPrincipal' || k === 'surcharge';
                           return (
                             <td key={k}>
-                              <input
-                                aria-label={i + 1 + '번 ' + claimFields[c.kind].find((f) => f.key === k)?.label}
-                                className={`w-28 rounded-[3px] border border-[#bdc6d0] bg-white px-1.5 text-[13px] ${money ? 'text-right tabular-nums' : ''}`}
-                                type={money ? 'text' : 'date'}
-                                value={c.facts[k]?.value || ''}
-                                onChange={(e) => {
-                                  const nextVal = money ? moneyInput(e.target.value) : e.target.value;
-                                  updateFact(creditor.id, c, k, {
-                                    value: nextVal,
-                                    status: nextVal.trim() ? 'verified' : 'unknown',
-                                  });
-                                }}
-                              />
+                              {money ? (
+                                <div className="w-36 whitespace-normal">
+                                  <MoneyInput ariaLabel={i + 1 + '번 ' + claimFields[c.kind].find(f=>f.key===k)?.label}
+                                    value={c.facts[k]?.value || ''}
+                                    onChange={(value)=>updateFact(creditor.id,c,k,{value})} />
+                                </div>
+                              ) : (
+                                <input aria-label={i + 1 + '번 ' + claimFields[c.kind].find(f=>f.key===k)?.label}
+                                  className="w-32 rounded-[3px] border border-[#bdc6d0] bg-white px-1.5 text-[13px]"
+                                  type="date" value={c.facts[k]?.value || ''}
+                                  onChange={e=>updateFact(creditor.id,c,k,{value:e.target.value})} />
+                              )}
                             </td>
                           );
                         })}
@@ -395,7 +398,7 @@ export function TaxRows({
                               classifyTax(
                                 c.kind,
                                 c.facts.taxItem?.value || '',
-                                rules.date || data.distributionDate || data.demandDeadline || data.firstRegistrationDate || '',
+                                rules.date,
                                 catalog,
                               )
                             ]
@@ -441,7 +444,7 @@ export function CaseFacts({
   leadingEssential?: ReactNode;
 }) {
   const rules = data.rules;
-  const effectiveDate = rules?.date || data.distributionDate || data.demandDeadline || data.firstRegistrationDate || '';
+  const effectiveDate = rules?.date || '';
   const itemsFor = taxOptions(catalog, rules ? { ...rules, date: effectiveDate } : undefined);
   const rawFields =
     fieldsOverride ??
@@ -473,7 +476,7 @@ export function CaseFacts({
             ...definition,
             type: 'choice' as const,
             options: [
-              { value: '', label: '세목 선택' },
+              { value: '', label: effectiveDate ? '세목 선택' : '적용 기준일 입력 필요' },
               ...itemsFor(claim.kind, claim.facts.taxItem?.value).map((value) => ({ value, label: value })),
             ],
           }

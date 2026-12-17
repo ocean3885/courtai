@@ -1,4 +1,5 @@
-import { useId, useState } from 'react';
+import { invalidAmount } from './inputGuide';
+import { createContext, useContext, useId, useState } from 'react';
 import { parseWon, readWon } from '@/lib/auction-intake';
 import type { FieldDefinition, Fact } from '@/lib/auction-distribution-v2';
 
@@ -13,7 +14,13 @@ export const dangerButton =
 
 const labelClass = 'mb-0.5 block text-[13px] font-medium text-[#4b6086]';
 
-function MoneyInput({
+export const MissingLabels = createContext<string[]>([]);
+function Marker({label}:{label:string}) {
+  const labels = useContext(MissingLabels);
+  return labels.includes(label) ? <span className="ml-1 text-xs font-semibold text-red-700">* 입력 필요</span> : null;
+}
+
+export function MoneyInput({
   id,
   ariaLabel,
   value,
@@ -24,9 +31,9 @@ function MoneyInput({
   value: string;
   onChange: (v: string) => void;
 }) {
-  const [error, setError] = useState(false);
+  const error = invalidAmount(value);
   const [editing, setEditing] = useState(false);
-  const formatted = value && Number(value).toLocaleString('ko-KR');
+  const formatted = !error && value && Number(value).toLocaleString('ko-KR');
 
   return (
     <>
@@ -36,21 +43,22 @@ function MoneyInput({
         aria-label={ariaLabel}
         className={`${inputClass} text-right tabular-nums`}
         inputMode="numeric"
-        value={editing ? value : formatted}
+        aria-invalid={error}
+        value={error || editing ? value : formatted || ''}
         onFocus={() => setEditing(true)}
         onBlur={() => setEditing(false)}
         onChange={(e) => {
           const amount = parseWon(e.target.value);
-          setError(amount === null);
-          if (amount !== null) onChange(amount);
+          // Retain the invalid draft so it cannot silently revert to a valid amount on navigation.
+          onChange(amount ?? e.target.value);
         }}
       />
       {error && (
         <span role="alert" className="mt-0.5 block text-xs text-red-700">
-          입력을 반영하지 않았습니다. 원 단위 숫자 15자리 이내로 입력하세요.
+          금액 오류 · 원 단위 숫자 15자리 이내로 입력하세요.
         </span>
       )}
-      {value && (
+      {!error && value && (
         <span className="mt-0.5 block text-right text-[11px] font-normal text-[#137975]">
           {editing && formatted + '원 · '}
           {readWon(value)}
@@ -65,7 +73,7 @@ function MoneyField({ label, value, onChange }: { label: string; value: string; 
   return (
     <div className="min-w-0" data-field-label={label}>
       <label htmlFor={id} className={labelClass}>
-        {label} (원)
+        {label} (원)<Marker label={label} />
       </label>
       <MoneyInput id={id} ariaLabel={label} value={value} onChange={onChange} />
     </div>
@@ -101,7 +109,7 @@ export function Field({
   return (
     <div className="min-w-0" data-field-label={label}>
       <label htmlFor={id} className={labelClass}>
-        {label}
+        {label}<Marker label={label} />
       </label>
       {type === 'memo' ? (
         <textarea {...inputProps} data-fact-control="true" rows={1} />
@@ -132,7 +140,7 @@ export function SelectField({
   return (
     <div className="min-w-0" data-field-label={label}>
       <label htmlFor={id} className={labelClass}>
-        {label}
+        {label}<Marker label={label} />
       </label>
       <select
         id={id}
@@ -181,7 +189,7 @@ export function FactField({
   return (
     <div className="min-w-0" data-field-label={definition.label}>
       <label htmlFor={inputId} className={labelClass} title={definition.label}>
-        {definition.label}
+        {definition.label}<Marker label={definition.label} />
         {definition.type === 'money' ? ' (원)' : ''}
       </label>
 
