@@ -1,3 +1,4 @@
+import { verifyDistribution } from './integrity';
 import { seizureContext, reviewSeizure } from './seizure';
 import { monthlyRentMultiplier } from './standards/commercial';
 import { firstDate, smallTenantCap, baseline, catalogLabel, taxEntry, type Catalog } from './standards';
@@ -430,8 +431,13 @@ export function reviewDistribution(data: AuctionCaseV2, catalog:Catalog=baseline
   });
   if(detailed){
     const order=(a:string,b:string)=>a<b?-1:a>b?1:0;
-    tenants.sort((a,b)=>order(a.review.name,b.review.name)||order(a.review.key,b.review.key));
-    parts.sort((a,b)=>order(a.date,b.date)||order(a.name,b.name)||order(a.claimKey!,b.claimKey!));
+    // Display suffixes for creditors with the same name depend on screen order.
+    const labels = new Map(reviews.map(r => [r.key, data.creditors[r.creditorIndex].name.trim()]));
+    const debts = new Map(detailed.map(row => [JSON.stringify([row.creditorId,row.claimId]),row.debt]));
+    const byClaim = (a:string,b:string) => order(labels.get(a)!,labels.get(b)!) ||
+      order(debts.get(a) ?? '',debts.get(b) ?? '') || order(a,b);
+    tenants.sort((a,b)=>byClaim(a.review.key,b.review.key));
+    parts.sort((a,b)=>order(a.date,b.date)||byClaim(a.claimKey!,b.claimKey!));
   }
   splitTenants(tenants, parts, available, data, catalog);
   if (reviews.some(r => r.issues.length) || issues.length) return result;
@@ -453,7 +459,15 @@ export function reviewDistribution(data: AuctionCaseV2, catalog:Catalog=baseline
       if (wageKeys.has(key)) issues.push('동일한 임금채권이 중복된 것으로 보입니다. 대위액과 원채권을 확인하세요.');
       wageKeys.add(key);
     }
-    if (!issues.length) result.draft = settle(parts,available,issues,comparisons,data);
+    if (!issues.length) {
+      const original = parts.map(p => ({ ...p }));
+      const draft = settle(parts,available,issues,comparisons,data);
+      if (draft && !issues.length) {
+        const error = verifyDistribution(draft, available, original, reviews);
+        if (error) issues.push('배당표 검산 실패 · ' + error);
+        else result.draft = draft;
+      }
+    }
     return result;
   }
   for (const kind of ['propertyTax','tax','charge']) {

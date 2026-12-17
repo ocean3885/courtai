@@ -37,7 +37,9 @@ export function DistributionReport({ data, result, showDraft, edit, navigate }: 
       </div>
     )}
     {!draft && <div role="alert" className="rounded-[4px] border border-amber-200 bg-amber-50 p-3.5 leading-6 text-amber-950">
-      <strong>검토를 마치면 배당표를 작성할 수 있습니다.</strong>
+      <strong>{issues.some(message => message.includes('검산 실패'))
+        ? '계산 결과가 일치하지 않아 배당표 작성을 보류했습니다.'
+        : '검토를 마치면 배당표를 작성할 수 있습니다.'}</strong>
       <ul className="mt-1 list-inside list-disc text-[13px]">
         {issues.map((message,i) => <li key={i}>{message}</li>)}
         {!!pending && <li>권리 {pending}건의 입력과 확인 상태를 검토하세요.</li>}

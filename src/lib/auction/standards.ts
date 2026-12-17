@@ -57,7 +57,7 @@ function checkEntry(raw:unknown):Entry {
 
 // 계산 결과가 달라지는 개정 시 버전을 올리고 기존 적용 기간을 보존한다.
 export const baseline:Catalog = {
-  revision:3,
+  revision:4,
   entries:[...housingBands,...commercialBands,...regionEntries(),...taxEntries('nationalTax'),...taxEntries('localTax')].map(checkEntry),
 };
 export const catalogLabel = (catalog:Catalog) => '경매배당 기준표 v'+catalog.revision;

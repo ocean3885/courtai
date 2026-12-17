@@ -110,14 +110,14 @@ function absorb(group: number[], parts: Part[], edges: number[][], moves: Moveme
         parts[j].paid -= amount;
         receiver.paid += amount;
         need -= amount;
-        if (amount) moves.push({kind:'흡수',from:title(parts[j]),to:title(receiver),amount,reason:'최초 미배당 한도 내 후순위 안분액 흡수'});
+        if (amount) moves.push({fromRow:j,toRow:i,kind:'흡수',from:title(parts[j]),to:title(receiver),amount,reason:'최초 미배당 한도 내 후순위 안분액 흡수'});
         donors.splice(donors.indexOf(j),1);
       }
       if (left) {
         const j = last.find(j => capacity[j] >= left);
         if (j === undefined) return false;
         parts[j].paid -= left; capacity[j] -= left; receiver.paid += left; need -= left;
-        moves.push({kind:'흡수',from:title(parts[j]),to:title(receiver),amount:left,reason:'동순위 재원 부족분 조정'});
+        moves.push({fromRow:j,toRow:i,kind:'흡수',from:title(parts[j]),to:title(receiver),amount:left,reason:'동순위 재원 부족분 조정'});
       }
     }
   }
@@ -144,7 +144,7 @@ function adjustTaxes(parts: Part[], moves: Movement[], issues: string[], data: A
       const amount = min(winner.claim-winner.paid,donor.paid);
       if (amount <= 0n) continue;
       winner.paid += amount; donor.paid -= amount;
-      moves.push({kind:'압류선착',from:title(donor),to:title(winner),amount,reason:'최초 압류 '+winner.seizure+' · 국세기본법 제36조 / 지방세기본법 제73조'});
+      moves.push({fromRow:parts.indexOf(donor),toRow:parts.indexOf(winner),kind:'압류선착',from:title(donor),to:title(winner),amount,reason:'최초 압류 '+winner.seizure+' · 국세기본법 제36조 / 지방세기본법 제73조'});
     }
   }
   // An unpaid slice of a small deposit remains part of the same housing
@@ -167,7 +167,7 @@ function adjustTaxes(parts: Part[], moves: Movement[], issues: string[], data: A
   }
   const amount = min(source.paid,balance(target));
   source.substitute = amount; source.beneficiary = target.name; source.beneficiaryKey = target.claimKey;
-  moves.push({kind:'대신 변제',from:title(source),to:target.name,amount,
+  moves.push({fromRow:parts.indexOf(source),toRow:parts.indexOf(target),kind:'대신 변제',from:title(source),to:target.name,amount,
     reason:(source.national ? '국세기본법 제35조 제7항' : '지방세기본법 제71조 제6항') + ' · 순위 유지, 미변제 보증금 한도'});
 }
 
@@ -216,5 +216,12 @@ export function settle(parts: Part[], available: bigint, issues: string[], compa
     remainder < 0n || distributed + remainder !== available) {
     issues.push('배당·흡수·수령액 합계 또는 채권 한도 검산 실패'); return;
   }
-  return { rows:parts.sort((a,b) => a.priority-b.priority), remainder, distributed, deposit,payout:distributed-deposit, movements:moves, payouts };
+  // Keep movement endpoints unambiguous even for identically labelled slices.
+  const rows = [...parts].sort((a,b) => a.priority-b.priority);
+  const positions = new Map(rows.map((row,index) => [row,index]));
+  for (const move of moves) {
+    move.fromRow = positions.get(parts[move.fromRow])!;
+    move.toRow = positions.get(parts[move.toRow])!;
+  }
+  return { rows, remainder, distributed, deposit,payout:distributed-deposit, movements:moves, payouts };
 }

@@ -54,7 +54,7 @@ export function compare(a: Part, b: Part): [number | null, string] {
   return [0, '일반채권 간 안분'];
 }
 
-export type Movement = { kind: '흡수'|'압류선착'|'대신 변제'; from: string; to: string; amount: bigint; reason: string };
+export type Movement = { fromRow: number; toRow: number; kind: '흡수'|'압류선착'|'대신 변제'; from: string; to: string; amount: bigint; reason: string };
 export type Draft = {
   rows: Part[]; distributed: bigint; remainder: bigint;
   deposit?:bigint; payout?:bigint;
