@@ -51,6 +51,11 @@ function assertValidHwpxArchive(bytes) {
     assert(names.has(required), `Missing required entry: ${required}`);
   }
   const files = Object.fromEntries(entries.map(e => [e.name, decoder.decode(e.data)]));
+  assert.match(files['version.xml'], / tagetApplication="WORDPROCESSOR"/);
+  assert.doesNotMatch(files['version.xml'], / targetApplication=/);
+  const numbering = files['Contents/header.xml'].match(/<hh:numbering id="1"[^>]*>(.*?)<\/hh:numbering>/s);
+  assert.ok(numbering);
+  assert.equal(numbering[1].match(/<hh:paraHead /g)?.length, 10);
   for (const [name, content] of Object.entries(files)) {
     if (name.endsWith('.xml') || name.endsWith('.hpf')) {
       assertXmlWellFormed(content, name);

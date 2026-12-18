@@ -349,7 +349,10 @@ function buildHeaderXml(): string {
       <hh:tabPr id="0" autoTabLeft="0" autoTabRight="0"/>
     </hh:tabProperties>
     <hh:numberings itemCnt="1">
-      <hh:numbering id="1" start="0"/>
+      <hh:numbering id="1" start="0">${Array.from({ length: 10 }, (_, index) => {
+        const level = index + 1;
+        return `<hh:paraHead start="1" level="${level}" align="LEFT" useInstWidth="1" autoIndent="1" widthAdjust="0" textOffsetType="PERCENT" textOffset="50" numFormat="DIGIT" charPrIDRef="4294967295" checkable="0">^${level}.</hh:paraHead>`;
+      }).join('')}</hh:numbering>
     </hh:numberings>
     <hh:bullets itemCnt="0"/>
     ${paraPropsXml}
@@ -459,8 +462,9 @@ function extractPreviewText(blocks: HwpxBlock[]): string {
 
 export function buildHwpxPackage(blocks: HwpxBlock[], options?: { title?: string }): Uint8Array {
   const title = escapeXml(options?.title ?? '문서');
+  // Hancom requires the literal spelling "tagetApplication" in version.xml.
   const versionXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>
-<hv:HCFVersion xmlns:hv="http://www.hancom.co.kr/hwpml/2011/version" targetApplication="WORDPROCESSOR" major="5" minor="1" micro="0" buildNumber="0" os="1" xmlVersion="1.5" application="Hancom Office Hangul" appVersion="12, 0, 0, 0"/>`;
+<hv:HCFVersion xmlns:hv="http://www.hancom.co.kr/hwpml/2011/version" tagetApplication="WORDPROCESSOR" major="5" minor="1" micro="0" buildNumber="0" os="1" xmlVersion="1.5" application="Hancom Office Hangul" appVersion="12, 0, 0, 0"/>`;
 
   const containerXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>
 <ocf:container xmlns:ocf="urn:oasis:names:tc:opendocument:xmlns:container" xmlns:hpf="http://www.hancom.co.kr/schema/2011/hpf">
