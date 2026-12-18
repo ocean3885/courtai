@@ -64,8 +64,8 @@ test('연습 목록과 원본 비교에서 잉여금, 공탁, 보류 해소를 �
   const render = (component, props) => require('react-dom/server').renderToStaticMarkup(
     require('react').createElement(component, props));
   const list = render(LessonList, {});
-  assert.equal(new Set(lessonOrder).size, 20);
-  assert.equal((list.match(/<button/g) || []).length, 20);
+  assert.equal(new Set(lessonOrder).size, 23);
+  assert.equal((list.match(/<button/g) || []).length, 23);
   for (const id of lessonOrder) {
     const result = reviewDistribution(practice(id));
     const view = render(LessonReview, { id, result });

@@ -7,6 +7,7 @@ import { practice } from '@/lib/auction/examples';
 import { DistributionReport } from './DistributionReport';
 import { LessonList, LessonReview } from './Practice';
 import { lessonNumber, newRules, region, zones, type Example } from '@/lib/auction/rules';
+import { findParentMortgage } from '@/lib/auction/derivative';
 import { intakeSave, readIntakeRecord, newIntake, type StoredReport } from '@/lib/auction/intake';
 import { CaseBasis, CaseFacts, TaxRows, useCaseReview } from './CaseBasis';
 
@@ -62,7 +63,13 @@ const quickAddKinds: readonly { kind: ClaimKindV2; label: string }[] = [
   { kind: 'general', label: '일반채권' },
   { kind: 'wage', label: '임금' },
 ];
-const extraAddKinds: readonly ClaimKindV2[] = ['commercialTenant', 'jeonse', 'publicCharge'];
+const extraAddKinds: readonly ClaimKindV2[] = [
+  'securityRegistration',
+  'pledgeSubrogation',
+  'commercialTenant',
+  'jeonse',
+  'publicCharge',
+];
 
 export default function AuctionDistributionIntake() {
   const { user: authUser } = useAuth();
@@ -311,6 +318,41 @@ export default function AuctionDistributionIntake() {
       for (const k of ['calculateInterest','interestAllowed','costAllowed']) delete facts[k];
     }
     if (key === 'taxItem' && existing.value !== patch.value) delete facts.propertyTax;
+    if (claim.kind === 'pledgeSubrogation' && key === 'parentClaimId' && patch.value) {
+      const parent = findParentMortgage(data, patch.value);
+      const shouldSyncParent = parent && parent.claim.facts.partialTransfer?.value !== 'yes';
+      change((current) => ({
+        ...current,
+        creditors: current.creditors.map((creditor) => ({
+          ...creditor,
+          claims: creditor.claims.map((item) => {
+            if (creditor.id === creditorId && item.id === claim.id) {
+              return { ...item, facts };
+            }
+            if (
+              shouldSyncParent &&
+              creditor.id === parent.creditor.id &&
+              item.id === parent.claim.id &&
+              item.facts.partialTransfer?.value !== 'yes'
+            ) {
+              const prevTransfer = item.facts.partialTransfer || { value: '', status: 'unknown' as const, source: '' };
+              return {
+                ...item,
+                facts: {
+                  ...item.facts,
+                  partialTransfer: { ...prevTransfer, value: 'yes', status: 'verified' },
+                },
+              };
+            }
+            return item;
+          }),
+        })),
+      }));
+      if (shouldSyncParent) {
+        setNotice('연결된 원 담보권의 일부 이전·질권 부기등기 여부를 "예"로 자동 반영했습니다.');
+      }
+      return;
+    }
     updateClaim(creditorId, claim.id, { facts });
   }
   function changeKind(creditorId: string, claim: AuctionClaimV2, nextKind: ClaimKindV2) {

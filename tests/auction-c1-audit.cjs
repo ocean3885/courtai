@@ -94,6 +94,24 @@ const templates = {
     },
     demand,
   ],
+  securityRegistration: [
+    {
+      registrationDate,
+      isSecurity: 'yes',
+      reportDate: filed,
+      securedAmount: amount,
+    },
+    {},
+  ],
+  pledgeSubrogation: [
+    {
+      parentClaimId: 'c0:q',
+      subType: 'fullSubrogation',
+      registrationDate: '2022-01-01',
+      derivativeSeizure: 'no',
+    },
+    {},
+  ],
   publicCharge: [
     {
       agency: '건강보험공단',
@@ -167,7 +185,11 @@ function inspect(label, claims, changes = {}) {
 if (require.main === module) {
   assert.deepEqual(Object.keys(templates), [...supportedClaimKinds]);
   for (const kind of supportedClaimKinds) {
-    const { draft } = inspect(kind, [right(kind)]);
+    const claims =
+      kind === 'pledgeSubrogation'
+        ? [right('mortgage', { partialTransfer: 'yes' }), right('pledgeSubrogation')]
+        : [right(kind)];
+    const { draft } = inspect(kind, claims);
     assert.equal(draft?.distributed, BigInt(amount), kind);
     assert.equal(draft.deposit, kind === 'provisional' ? BigInt(amount) : 0n);
   }

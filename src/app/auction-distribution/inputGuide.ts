@@ -18,6 +18,8 @@ export function amountLabel(c: AuctionClaimV2) {
     (f('seizedArrears') && f('taxPrincipal')) ||
     f('collectionAmount') ||
     f('securedPrincipal') ||
+    f('securedAmount') ||
+    f('subrogatedAmount') ||
     f('chargePrincipal') ||
     f('taxPrincipal') ||
     c.claimedPrincipal ||
@@ -98,16 +100,32 @@ export function claimGuide(c: AuctionClaimV2, d: AuctionCaseV2, catalog: Catalog
   if (d.editor === 'unified')
     switch (c.kind) {
       case 'housingTenant':
-      case 'commercialTenant':
-        need('배당요구일', c.demandDate);
-        requireFacts('depositAmount', 'deliveryDate', 'possessionMaintained', 'registrationMaintained');
-        if (c.facts.fixedDate?.status !== 'notApplicable') requireFacts('fixedDate');
-        if (c.kind === 'housingTenant') requireFacts('moveInDate', 'priorLease', 'corporate');
+      case 'commercialTenant': {
+        const hasLeaseReg = Boolean(v('leaseRegistrationDate'));
+        const earlyLeaseReg = hasLeaseReg && Boolean(d.firstRegistrationDate) && v('leaseRegistrationDate') < d.firstRegistrationDate;
+        if (!earlyLeaseReg) need('배당요구일', c.demandDate);
+        requireFacts('depositAmount');
+        if (hasLeaseReg) {
+          requireFacts('leaseExtinguished');
+          const deliveryVal = v('deliveryDate');
+          const filedVal = v(c.kind === 'housingTenant' ? 'moveInDate' : 'businessApplicationDate');
+          if (deliveryVal && filedVal) requireFacts('preservedUntilRegistration');
+          else if (deliveryVal || filedVal) {
+            requireFacts(c.kind === 'housingTenant' ? 'moveInDate' : 'businessApplicationDate', 'deliveryDate');
+          }
+        } else {
+          requireFacts('deliveryDate', 'possessionMaintained', 'registrationMaintained');
+          if (c.kind === 'housingTenant') requireFacts('moveInDate');
+          else requireFacts('businessApplicationDate');
+        }
+        if (c.facts.fixedDate?.status !== 'notApplicable' && !hasLeaseReg) requireFacts('fixedDate');
+        if (c.kind === 'housingTenant') requireFacts('priorLease', 'corporate');
         else {
-          requireFacts('businessApplicationDate', 'priorLease');
+          requireFacts('priorLease');
           if (v('fixedDate')) requireFacts('fixedDateIssuer');
         }
         break;
+      }
       case 'nationalTax':
       case 'localTax':
         requireFacts(
@@ -131,6 +149,14 @@ export function claimGuide(c: AuctionClaimV2, d: AuctionCaseV2, catalog: Catalog
       case 'jeonse':
         need('배당요구일', c.demandDate);
         requireFacts('residential', 'registrationDate', 'depositAmount', 'survivesSale', 'alsoTenant', 'propertyScope');
+        break;
+      case 'securityRegistration':
+        requireFacts('registrationDate', 'isSecurity', 'reportDate', 'securedAmount');
+        break;
+      case 'pledgeSubrogation':
+        requireFacts('parentClaimId', 'subType', 'registrationDate', 'derivativeSeizure');
+        if (v('subType') === 'pledge') requireFacts('securedAmount');
+        if (v('subType') === 'partialSubrogation') requireFacts('subrogatedAmount', 'priorityAgreement');
         break;
       case 'mortgage':
         missingFields(c, d).forEach((label) => labels.add(label));
@@ -187,9 +213,9 @@ export function claimGuide(c: AuctionClaimV2, d: AuctionCaseV2, catalog: Catalog
     v('ownAuction') !== 'yes'
   )
     requireFacts('registrationReceipt', 'openingReceipt');
-  if (['jeonse','mortgage'].includes(c.kind) && v('registrationDate') && d.creditors.some(owner =>
-    owner.claims.some(other => other !== c && ['jeonse','mortgage'].includes(other.kind) &&
-      other.facts.registrationDate?.value===v('registrationDate')))) requireFacts('registrationReceipt');
+  if (['jeonse', 'mortgage', 'securityRegistration'].includes(c.kind) && v('registrationDate') && d.creditors.some(owner =>
+    owner.claims.some(other => other !== c && ['jeonse', 'mortgage', 'securityRegistration'].includes(other.kind) &&
+      other.facts.registrationDate?.value === v('registrationDate')))) requireFacts('registrationReceipt');
   return [...labels];
 }
 

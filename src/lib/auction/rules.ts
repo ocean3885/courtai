@@ -7,12 +7,13 @@ export const exampleNames = {
   108: '복수 임차인과 주택가액의 절반', 109: '상가 환산보증금', 110: '전세권과 근저당권',
   111: '임금·퇴직급여의 우선순위', 112: '가압류채권의 공탁',
   119: '증액 보증금의 순위', 120: '동일자 등기와 산정 보류',
+  121: '담보가등기와 근저당권', 122: '임차권등기명령의 당연배당', 123: '근저당권부 질권·일부대위',
   1: '복합 채권의 배당순위', 2: '압류선착', 3: '소액임차인', 4: '당해세 대신 변제',
   5: '공과금과 순환배당', 6: '선행 가압류', '6b': '복수 가압류', 7: '소유권 이전과 임금 대위',
 };
 export type Example = keyof typeof exampleNames;
 // Display order is independent of the IDs in saved cases.
-export const lessonOrder: Example[] = [101,102,103,104,105,1,3,108,109,110,111,112,2,6,'6b',4,5,7,119,120];
+export const lessonOrder: Example[] = [101,102,103,104,105,1,3,108,109,110,111,112,2,6,'6b',4,5,7,119,120,121,122,123];
 export function lessonNumber(id: Example) {
   return String(lessonOrder.indexOf(id) + 1).padStart(2, '0');
 }
@@ -37,7 +38,7 @@ export function timeline(data: AuctionCaseV2) {
   for (const entry of data.rules?.arrears || []) entries.push([entry.date,'직전 보유자 체납국세 법정기일']);
   for (const c of data.creditors) for (const claim of c.claims) {
     for (const [key,label] of Object.entries({registrationDate:'등기',seizureDate:'압류·참가압류',statutoryDate:'법정기일',
-      dueDate:'납부기한',collectionRequestDate:'교부청구',moveInDate:'전입신고',fixedDate:'확정일자',deliveryDate:'인도',businessApplicationDate:'사업자등록 신청'})) {
+      dueDate:'납부기한',collectionRequestDate:'교부청구',reportDate:'채권신고',subrogatedDate:'대위변제',moveInDate:'전입신고',fixedDate:'확정일자',deliveryDate:'인도',businessApplicationDate:'사업자등록 신청',leaseRegistrationDate:'임차권등기'})) {
       const f = claim.facts[key];
       if (f?.value) entries.push([f.value,c.name + ' · ' + label + (f.status === 'verified' ? '' : ' (미확인)')]);
     }
@@ -52,7 +53,7 @@ export function previousTaxLimit(data: AuctionCaseV2) {
   const rules = data.rules;
   if (!rules?.previousAcquired || !data.ownershipTransferDate) return;
   const dates = data.creditors.flatMap(c => c.claims.flatMap(k =>
-    ['mortgage','jeonse'].includes(k.kind) ? [valueOf(k,'registrationDate')] : []))
+    ['mortgage','jeonse','securityRegistration'].includes(k.kind) ? [valueOf(k,'registrationDate')] : []))
     .filter(d => d && d < data.ownershipTransferDate).sort();
   const earliest = dates[0];
   if (!earliest || earliest < rules.previousAcquired) return {earliest,amount:0n};

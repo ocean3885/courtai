@@ -138,6 +138,29 @@ export const intakeFields: typeof guidedFields = {
     ...guidedFields.commercialTenant.map(f => f.key === 'monthlyRent'
       ? { ...f, hint: '부가가치세가 있으면 포함한 월 차임을 입력하세요. 세액을 별도로 더하지 않습니다.' } : f),
     choice('priorLease', '임차 전 동일 목적물에 선행 임차권등기 있음'),
+    choice('leaseExtinguished', '본인 임차권등기의 매각 소멸'),
+    choice('preservedUntilRegistration', '본인 등기까지 기존 대항요건 유지'),
+  ],
+  securityRegistration: [
+    ...guidedFields.securityRegistration.slice(0, 1),
+    field('registrationReceipt', '등기 접수번호', 'text', '같은 날 설정된 권리는 등기 접수번호를 숫자로 입력하세요.'),
+    ...guidedFields.securityRegistration.slice(1),
+  ],
+  pledgeSubrogation: [
+    ...guidedFields.pledgeSubrogation,
+    {
+      key: 'subType',
+      label: '질권·대위 유형',
+      type: 'choice',
+      options: [
+        { value: '', label: '선택하세요' },
+        { value: 'pledge', label: '근저당권부 질권' },
+        { value: 'fullSubrogation', label: '전부대위 (전액 대위변제)' },
+        { value: 'partialSubrogation', label: '일부대위 (채권자 우선 원칙)' },
+      ],
+    },
+    choice('priorityAgreement', '일부대위 우선변제 특약 있음'),
+    choice('derivativeSeizure', '질권·대위권에 압류·가압류 경합'),
   ],
   general:claimFields.general, provisional:claimFields.provisional, mortgage:claimFields.mortgage, wage:claimFields.wage,
   housingTenant:claimFields.housingTenant.filter(f=>f.key!=='priorityIncluded'),

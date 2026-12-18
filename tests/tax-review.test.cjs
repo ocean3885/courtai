@@ -225,7 +225,7 @@ test('계산 기준은 모든 채권을 포함하고 실제 적용 판단·조�
   for (const label of Object.values(claimKinds)) assert.ok(guide.includes(label));
   assert.match(guide, /자동 계산 미지원/);
   assert.doesNotMatch(guide, /<details|<summary|길라잡이|출처|교재|대법원/);
-  assert.equal((guide.match(/<article/g) || []).length, 10);
+  assert.equal((guide.match(/<article/g) || []).length, 12);
   assert.match(guide, /배당재원 = 매각대금/);
   assert.match(guide, /당해세 가능 세목/);
   const html = render(load('src/app/auction-distribution/DistributionAnalysis.tsx').default, {

@@ -7,6 +7,7 @@ export type Part = {
   jeonse?: boolean; eligibleDate?: string; against?: Record<string, boolean>; initial?: bigint; afterAbsorption?: bigint;
   settlement?: "deposit"|"pay"; agency?:bigint; agencyName?:string;
   beneficiary?: string; beneficiaryKey?: string; substitute?: bigint; recipient?: string; claimKey?: string;
+  derivativeKind?: 'pledge' | 'fullSubrogation' | 'partialSubrogation'; derivativeCap?: bigint; derivativeName?: string; derivativeClaimKey?: string;
   priority: number; paid: bigint; unpaid: bigint;
 };
 export type Comparison = { left: string; right: string; order: number; reason: string };

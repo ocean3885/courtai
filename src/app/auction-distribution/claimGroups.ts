@@ -40,7 +40,7 @@ const splitSpecs: Partial<Record<ClaimKindV2, SplitSpec>> = {
       'priorLease',
       'corporate',
     ],
-    advanced: ['contractDate', 'household', 'leaseRegistrationDate'],
+    advanced: ['contractDate', 'household', 'leaseRegistrationDate', 'leaseExtinguished', 'preservedUntilRegistration'],
   },
   commercialTenant: {
     essential: [
@@ -55,7 +55,11 @@ const splitSpecs: Partial<Record<ClaimKindV2, SplitSpec>> = {
       'possessionMaintained',
       'registrationMaintained',
     ],
-    advanced: ['contractDate', 'leaseRegistrationDate'],
+    advanced: ['contractDate', 'leaseRegistrationDate', 'leaseExtinguished', 'preservedUntilRegistration'],
+  },
+  securityRegistration: {
+    essential: ['registrationDate', 'registrationReceipt', 'isSecurity', 'reportDate', 'securedAmount'],
+    advanced: ['reportNoticeDate', 'reportDeadline'],
   },
   nationalTax: taxFields,
   localTax: taxFields,
@@ -141,6 +145,19 @@ const splitSpecs: Partial<Record<ClaimKindV2, SplitSpec>> = {
     ...seizureFields.map(f=>f.key),
     ],
     advanced: [],
+  },
+  pledgeSubrogation: {
+    essential: [
+      'parentClaimId',
+      'subType',
+      'registrationDate',
+      'securedAmount',
+      'maximumAmount',
+      'subrogatedAmount',
+      'priorityAgreement',
+      'derivativeSeizure',
+    ],
+    advanced: ['registrationReceipt', 'subrogatedDate'],
   },
 };
 

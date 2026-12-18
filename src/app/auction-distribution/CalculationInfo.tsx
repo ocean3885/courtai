@@ -145,7 +145,7 @@ function GuideFields({ kind, items, showSources = false }: {
 
 const groups: { title: string; kinds: ClaimKindV2[] }[] = [
   { title: '일반·가압류', kinds: ['general', 'provisional'] },
-  { title: '저당권·전세권', kinds: ['mortgage', 'jeonse'] },
+  { title: '저당권·담보가등기·질권·전세권', kinds: ['mortgage', 'securityRegistration', 'pledgeSubrogation', 'jeonse'] },
   { title: '주택·상가 임차인', kinds: ['housingTenant', 'commercialTenant'] },
   { title: '임금·퇴직급여', kinds: ['wage'] },
   { title: '세금·공과금', kinds: ['nationalTax', 'localTax', 'publicCharge'] },
@@ -189,7 +189,7 @@ export function CalculationGuide({ rules }: { rules: TaxRule[] }) {
           </dl>
           <div className="mt-3 border-l-2 border-amber-500 bg-amber-50 px-3 py-2 text-[13px] text-amber-950">
             <strong>자동 계산 미지원</strong> · {unsupported.map((kind) => claimKinds[kind]).join(', ')}
-            <p>이 권리는 입력과 저장만 가능합니다. 하나라도 포함하면 전체 예상 배당표 작성을 보류합니다.</p>
+            <p>해당 권리는 개별 법리·특약 검토가 필요해 자동 배당표 작성 대상에서 제외됩니다. 기존 저장 사건에 포함된 경우 전체 예상 배당표 작성을 보류합니다.</p>
           </div>
         </section>
         {groups.map(({ title, kinds }, index) => (

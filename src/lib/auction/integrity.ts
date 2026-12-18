@@ -1,4 +1,5 @@
 import { apportionWon } from '../apportion-won';
+import { derivativePayment } from './derivative';
 import type { Draft, Part } from './priority';
 
 type Admission = { key: string; name: string; admitted: bigint; excluded: boolean };
@@ -41,6 +42,10 @@ export function verifyDistribution(
       p.eligibleDate,
       p.seizureKind,
       p.seizure,
+      p.derivativeKind,
+      p.derivativeName,
+      String(p.derivativeCap),
+      p.derivativeClaimKey,
     ]);
   const expected = original.map(signature).sort();
   const actual = rows.map(signature).sort();
@@ -122,6 +127,16 @@ export function verifyDistribution(
       return p.name + ' · 대신 변제액을 확인하세요.';
     if (agency < 0n || agency > p.claim || (agency && (!p.agencyName || p.kind !== 'firstWage')))
       return p.name + ' · 대위 지급 한도를 확인하세요.';
+    if (p.derivativeKind) {
+      if (p.kind !== 'mortgage' || !p.derivativeName || !p.derivativeClaimKey || p.settlement === 'deposit' || agency || sub)
+        return p.name + ' · 질권·대위 재분배 대상을 확인하세요.';
+      if (p.derivativeKind === 'pledge' && (p.derivativeCap === undefined || p.derivativeCap <= 0n))
+        return p.name + ' · 질권 한도를 확인하세요.';
+      if (p.derivativeKind === 'partialSubrogation' && (p.derivativeCap === undefined || p.derivativeCap <= 0n || p.derivativeCap >= p.claim))
+        return p.name + ' · 일부대위 한도를 확인하세요.';
+    }
+    const derivPaid = derivativePayment(p);
+    if (derivPaid < 0n || derivPaid > p.paid) return p.name + ' · 질권·대위 지급 한도를 확인하세요.';
     if (p.settlement === 'deposit') {
       if (sub || agency) return '공탁액과 별도 지급액이 중복되었습니다.';
       held += p.paid;
@@ -129,8 +144,12 @@ export function verifyDistribution(
     }
     const agencyPaid = agency > p.unpaid ? agency - p.unpaid : 0n;
     if (agencyPaid) credit(p.agencyName!, agencyPaid);
+    if (derivPaid) credit(p.derivativeName!, derivPaid);
     if (sub) credit(p.beneficiary!, sub);
-    credit(p.recipient || p.name, p.paid - agencyPaid - sub);
+    const ownAmount = p.paid - agencyPaid - sub - derivPaid;
+    if (!p.derivativeKind || p.derivativeKind !== 'fullSubrogation' || ownAmount > 0n) {
+      credit(p.recipient || p.name, ownAmount);
+    }
   }
   for (const c of claims.values()) {
     if (c.total !== c.admitted || c.received > c.admitted)

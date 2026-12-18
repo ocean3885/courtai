@@ -1,6 +1,7 @@
 import { seizureContext, seizureFields } from '@/lib/auction/seizure';
 import { formatWon } from '@/lib/auction-distribution';
 import { reviewDistribution } from '@/lib/auction/review';
+import { makeParentRef, findParentMortgage } from '@/lib/auction/derivative';
 import {
   lessonNumber,
   classifyTax,
@@ -428,11 +429,37 @@ export function CaseFacts({
         }
       }
       if (definition.key === 'fixedDateIssuer') return !!claim.facts.fixedDate?.value;
-      if (['leaseExtinguished','preservedUntilRegistration'].includes(definition.key)) return !!claim.facts.leaseRegistrationDate?.value;
+      if (['leaseExtinguished', 'preservedUntilRegistration'].includes(definition.key))
+        return Boolean(claim.facts.leaseRegistrationDate?.value || claim.facts[definition.key]?.value);
+      if (claim.kind === 'pledgeSubrogation') {
+        const subType = claim.facts.subType?.value || '';
+        if (['securedAmount', 'maximumAmount'].includes(definition.key))
+          return subType === 'pledge' || Boolean(claim.facts[definition.key]?.value);
+        if (['subrogatedAmount', 'subrogatedDate'].includes(definition.key))
+          return subType === 'fullSubrogation' || subType === 'partialSubrogation' || Boolean(claim.facts[definition.key]?.value);
+        if (definition.key === 'priorityAgreement')
+          return subType === 'partialSubrogation' || Boolean(claim.facts.priorityAgreement?.value);
+      }
       return true;
     })
-    .map((definition) =>
-      rules && definition.key === 'taxItem' && (claim.kind === 'nationalTax' || claim.kind === 'localTax')
+    .map((definition) => {
+      if (claim.kind === 'pledgeSubrogation' && definition.key === 'parentClaimId') {
+        const mortgages = data.creditors.flatMap((owner, ownerIndex) =>
+          owner.claims
+            .filter((q) => q.kind === 'mortgage')
+            .map((q) => ({
+              value: makeParentRef(owner.id, q.id),
+              label: `${owner.name.trim() || `채권자 ${ownerIndex + 1}`} · ${q.facts.mortgageType?.value === 'ordinary' ? '저당권' : '근저당권'} (${q.facts.registrationDate?.value || '등기일 미입력'})`,
+            })),
+        );
+        const currentParent = claim.facts.parentClaimId?.value || '';
+        const options =
+          currentParent && !mortgages.some((m) => m.value === currentParent)
+            ? [{ value: '', label: '원 담보권 선택' }, ...mortgages, { value: currentParent, label: currentParent }]
+            : [{ value: '', label: '원 담보권 선택' }, ...mortgages];
+        return { ...definition, type: 'choice' as const, options };
+      }
+      return rules && definition.key === 'taxItem' && (claim.kind === 'nationalTax' || claim.kind === 'localTax')
         ? {
             ...definition,
             type: 'choice' as const,
@@ -441,13 +468,32 @@ export function CaseFacts({
               ...itemsFor(claim.kind, claim.facts.taxItem?.value).map((value) => ({ value, label: value })),
             ],
           }
-        : definition,
-    );
+        : definition;
+    });
 
   const { essential, advanced } = splitEssentialAndAdvanced(claim.kind, filteredFields);
+  const linkedParent =
+    claim.kind === 'pledgeSubrogation' ? findParentMortgage(data, claim.facts.parentClaimId?.value || '') : undefined;
 
   return (
     <div className="space-y-3">
+      {linkedParent && linkedParent.claim.facts.partialTransfer?.value !== 'yes' && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+          <span>연결된 원 담보권의 &apos;일부 이전·질권 부기등기&apos;가 &apos;예&apos;로 설정되어 있지 않습니다.</span>
+          <button
+            type="button"
+            className={`${secondaryButton} min-h-0! py-1! text-xs!`}
+            onClick={() =>
+              updateFact(linkedParent.creditor.id, linkedParent.claim, 'partialTransfer', {
+                value: 'yes',
+                status: 'verified',
+              })
+            }
+          >
+            원 담보권 &apos;예&apos;로 자동 변경
+          </button>
+        </div>
+      )}
       {seizure.early && data.editor === 'unified' && (
         <p className="text-xs text-[#17365d]">
           개시 전 압류입니다. 교부청구가 없으면 교부청구일과 청구액을 비워 두세요. 종기 내 청구가 없거나 압류 당시 체납분도 함께 반영하려면 체납분과 추가 발생분을 구분하고 증빙을 입력하세요.
@@ -467,7 +513,15 @@ export function CaseFacts({
         </div>
       )}
       {advanced.length > 0 && (
-        <details className="rounded-[4px] border border-[#dce2e8] bg-[#f8fafb] px-3 py-2">
+        <details
+          open={
+            Boolean(
+              (claim.kind === 'housingTenant' || claim.kind === 'commercialTenant') &&
+                claim.facts.leaseRegistrationDate?.value,
+            ) || undefined
+          }
+          className="rounded-[4px] border border-[#dce2e8] bg-[#f8fafb] px-3 py-2"
+        >
           <summary className="cursor-pointer text-xs font-medium text-[#4b6086]">
             추가 자료 및 예외 요건
           </summary>

@@ -104,10 +104,28 @@ function batch(label, count, execute) {
   });
 }
 
-batch('권리 10종 단독', 100, (i) => {
-  const kind = supportedClaimKinds[i % 10];
-  const f = [1n, 9999n, M, 11n * M, 22n * M, 25n * M, C - 1n, C, C + 1n, 100n * M][Math.floor(i / 10)];
+const standaloneKinds = supportedClaimKinds.filter((k) => k !== 'pledgeSubrogation');
+batch('권리 11종 단독', 110, (i) => {
+  const kind = standaloneKinds[i % standaloneKinds.length];
+  const f = [1n, 9999n, M, 11n * M, 22n * M, 25n * M, C - 1n, C, C + 1n, 100n * M][Math.floor(i / standaloneKinds.length)];
   check([right(kind)], f, [min(C, f)]);
+});
+
+batch('근저당권부 질권·대위권 연계', 10, (i) => {
+  const f = [1n, 9999n, M, 11n * M, 22n * M, 25n * M, C - 1n, C, C + 1n, 100n * M][i];
+  const data = scenario(
+    [right('mortgage', { partialTransfer: 'yes' }), right('pledgeSubrogation')],
+    { salePrice: String(f), housingValue: String(f) },
+  );
+  const signature = json(data);
+  assert.ok(!seen.has(signature), '중복 입력');
+  seen.add(signature);
+  const d = run(data);
+  const expected = min(C, f);
+  assert.equal(d.distributed, expected);
+  assert.equal(d.payouts.find((p) => p.name === '채권자1')?.amount, expected);
+  const saved = prepareSave(intakeSave(data, baseline.revision));
+  assert.deepEqual(saved.snapshot.draft, JSON.parse(json(d)));
 });
 
 const mixed = [

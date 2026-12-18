@@ -84,7 +84,7 @@ export function practice(number: Example) {
   if (number === 1 || number === 3) return data;
   const tenant = data.creditors[3];
   data.creditors = [];
-  data.salePrice = String(({101:10000,102:6000,103:15000,104:10000,105:20000,108:8000,109:8000,110:9000,111:5000,112:2000,119:23000,120:10000,2:2000,4:40000,5:1500,6:1500,'6b':1500,7:1200})[number]*10000);
+  data.salePrice = String(({101:10000,102:6000,103:15000,104:10000,105:20000,108:8000,109:8000,110:9000,111:5000,112:2000,119:23000,120:10000,121:10000,122:10000,123:8000,2:2000,4:40000,5:1500,6:1500,'6b':1500,7:1200})[number]*10000);
   data.applicantName = '신한은행';
   data.auctionType = 'security';
   data.ownerName = '현 소유자';
@@ -206,6 +206,43 @@ export function practice(number: Example) {
     } else {
       bank('2020-12-05',600); tax(600,'2024-11-05','2021-01-05'); attachment(300,'2024-12-05',true);
     }
+  } else if (number === 121) {
+    data.editor='unified';
+    data.salePaymentDate='2025-05-10';
+    insert('가등기권자','securityRegistration',6000,{
+      registrationDate:'2021-06-01',isSecurity:'yes',reportDate:'2024-12-20',securedAmount:'60000000',
+    }).claimedPrincipal='';
+    Object.assign(insert('신한은행','mortgage',7000,{
+      registrationDate:'2022-03-01',mortgageType:'maximum',maximumAmount:'80000000',
+      securedPrincipal:'70000000',contractInterest:'0',delayInterest:'0',penalty:'0',
+      ownAuction:'no',extinguished:'yes',statementFiled:'yes',partialTransfer:'no',
+    }),{laterStatementDate:'2024-12-20',amountAsOf:'2025-06-10'});
+  } else if (number === 122) {
+    data.editor='unified';
+    data.salePaymentDate='2025-05-10';
+    data.housingValue=data.salePrice;
+    insert('임차인 갑','housingTenant',8000,{
+      depositAmount:'80000000',rentArrears:'0',deliveryDate:'2020-03-01',moveInDate:'2020-03-01',fixedDate:'2020-03-05',
+      possessionMaintained:'no',registrationMaintained:'no',priorLease:'no',corporate:'no',
+      leaseRegistrationDate:'2024-06-01',leaseExtinguished:'yes',preservedUntilRegistration:'yes',
+    });
+    Object.assign(insert('신한은행','mortgage',7000,{
+      registrationDate:'2023-05-01',mortgageType:'maximum',maximumAmount:'80000000',
+      securedPrincipal:'70000000',contractInterest:'0',delayInterest:'0',penalty:'0',
+      ownAuction:'no',extinguished:'yes',statementFiled:'yes',partialTransfer:'no',
+    }),{laterStatementDate:'2024-12-20',amountAsOf:'2025-06-10'});
+  } else if (number === 123) {
+    data.editor='unified';
+    data.salePaymentDate='2025-05-10';
+    Object.assign(insert('국민은행','mortgage',10000,{
+      registrationDate:'2021-05-01',mortgageType:'maximum',maximumAmount:'120000000',
+      securedPrincipal:'100000000',contractInterest:'0',delayInterest:'0',penalty:'0',
+      ownAuction:'no',extinguished:'yes',statementFiled:'yes',partialTransfer:'yes',
+    }),{laterStatementDate:'2024-12-20',amountAsOf:'2025-06-10'});
+    insert('보증기관','pledgeSubrogation',4000,{
+      parentClaimId:'p0:p0',subType:'partialSubrogation',registrationDate:'2023-04-01',
+      subrogatedAmount:'40000000',subrogatedDate:'2023-03-20',priorityAgreement:'no',derivativeSeizure:'no',
+    }).claimedPrincipal='';
   } else {
     data.previousOwnerName = '전 소유자'; data.ownershipTransferDate = '2020-11-05';
     data.rules.previousAcquired = '2018-01-02';

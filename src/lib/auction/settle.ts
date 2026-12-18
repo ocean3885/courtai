@@ -1,5 +1,6 @@
 import { substitutionFrom } from './standards/tax';
 import { allocateRanks } from '../auction-distribution';
+import { derivativePayment } from './derivative';
 import { compare, type Comparison, type Draft, type Movement, type Part } from './priority';
 import type { AuctionCaseV2 } from '../auction-distribution-v2';
 
@@ -210,8 +211,13 @@ export function settle(parts: Part[], available: bigint, issues: string[], compa
     p.unpaid = p.claim-p.paid;
     if (p.settlement==='deposit'){deposit+=p.paid;continue;}
     const agency = agencyPayment(p);
+    const deriv = derivativePayment(p);
     if(agency)credit(p.agencyName!,agency);
-    credit(p.recipient || p.name,p.paid-(p.substitute || 0n)-agency);
+    if(deriv)credit(p.derivativeName!,deriv);
+    const ownAmount = p.paid-(p.substitute || 0n)-agency-deriv;
+    if (!p.derivativeKind || p.derivativeKind !== 'fullSubrogation' || ownAmount > 0n) {
+      credit(p.recipient || p.name, ownAmount);
+    }
     if (p.beneficiary) credit(p.beneficiary,p.substitute!);
   }
   const payouts = Array.from(totals,([name,amount]) => ({name,amount}));

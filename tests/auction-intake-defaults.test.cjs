@@ -21,9 +21,11 @@ function makeCreditor(id, name, kind, facts, patch = {}) {
   return { id, name, claims: [claim] };
 }
 
-test('supportedClaimKinds excludes unsupported kinds and keeps all 10 active kinds', () => {
+test('supportedClaimKinds excludes unsupported kinds and keeps all 12 active kinds', () => {
   const expected = [
     'mortgage',
+    'securityRegistration',
+    'pledgeSubrogation',
     'housingTenant',
     'commercialTenant',
     'nationalTax',
@@ -35,7 +37,7 @@ test('supportedClaimKinds excludes unsupported kinds and keeps all 10 active kin
     'publicCharge',
   ];
   assert.deepEqual([...supportedClaimKinds], expected);
-  for (const excluded of ['registeredLease', 'securityRegistration', 'pledgeSubrogation', 'other']) {
+  for (const excluded of ['registeredLease', 'other']) {
     assert.equal(supportedClaimKinds.includes(excluded), false);
   }
 });

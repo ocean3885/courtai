@@ -1,4 +1,5 @@
 import type { AuctionCaseV2, AuctionClaimV2 } from './auction-distribution-v2';
+import { linkedDerivatives } from './auction/derivative';
 import { mortgageValue } from './mortgage-fields';
 
 const min = (a: bigint, b: bigint) => (a < b ? a : b);
@@ -85,7 +86,14 @@ export function reviewMortgage(data: AuctionCaseV2, c: AuctionClaimV2) {
   const scope = v('scope');
   if (!type) issues.push('일반 저당권과 근저당권 중 유형을 선택하세요.');
   if (entry.status !== 'candidate') issues.push(entry.reason);
-  if (v('partialTransfer') !== 'no') issues.push('일부 이전·질권 부기등기 여부와 수령자를 별도 확인하세요.');
+  const owner = data.creditors.find((cr) => cr.claims.includes(c));
+  const linked = data.editor === 'unified' && owner ? linkedDerivatives(data, owner.id, c.id) : [];
+  if (v('partialTransfer') === 'yes') {
+    if (linked.length === 0) issues.push('일부 이전·질권 부기등기 여부와 수령자를 별도 확인하세요.');
+    else if (linked.length > 1) issues.push('동일 담보권에 복수의 질권·대위권이 경합합니다. 개별 검토가 필요합니다.');
+  } else if (v('partialTransfer') !== 'no') {
+    issues.push('일부 이전·질권 부기등기 여부와 수령자를 별도 확인하세요.');
+  }
   if (!v('statementFiled')) issues.push('채권계산서 제출 여부를 확인하세요.');
   if (v('statementFiled') === 'no') issues.push('계산서 미제출 · 등기액 적용 가능성과 실제 채권 증빙을 검토하세요.');
   if (v('statementFiled') === 'yes' && !c.laterStatementDate) issues.push('상세 내역에서 채권계산서 제출일을 확인하세요.');

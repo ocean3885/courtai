@@ -55,7 +55,7 @@ export function DistributionReport({ data, result, showDraft, edit, navigate }: 
           <thead><tr><th className="text-left">순위</th><th className="text-left">채권자</th><th className="text-left">배당이유</th><th className="text-left">기준일</th>
           {['배당채권액','배당액','배당비율','미배당액'].map(s => <th className="text-right" key={s}>{s}</th>)}</tr></thead>
           <tbody>{draft.rows.map((row,i) => <tr key={i}>
-            <td className="text-left">{row.priority}</td><td className="text-left font-semibold text-[#17365d]">{row.name}</td><td className="text-left">{row.label}{row.settlement==='deposit'?' · 공탁':''}</td><td className="text-left">{row.date || '—'}</td>
+            <td className="text-left">{row.priority}</td><td className="text-left font-semibold text-[#17365d]">{row.name}</td><td className="text-left">{row.label}{row.settlement==='deposit'?' · 공탁':''}{row.derivativeKind && row.derivativeName ? ` · ${row.derivativeKind === 'pledge' ? '질권' : row.derivativeKind === 'fullSubrogation' ? '전부대위' : '일부대위'}: ${row.derivativeName}` : ''}</td><td className="text-left">{row.date || '—'}</td>
             <td className="text-right">{formatWon(row.claim)}</td><td className="text-right font-bold text-[#0d5c59]">{formatWon(row.paid)}</td>
             <td className="text-right">{formatPercent(row.paid,row.claim)}</td><td className="text-right">{formatWon(row.unpaid)}</td>
           </tr>)}</tbody>
@@ -89,7 +89,7 @@ export function DistributionReport({ data, result, showDraft, edit, navigate }: 
             {r.issues.map((s,j) => <p key={j} className="text-xs text-amber-900">{s}</p>)}
             {r.reasons.map(s => <p key={s} className="text-xs text-[#4b6086]">{s}</p>)}
           </div>
-          <div className="lg:text-right tabular-nums"><p className="text-xs text-[#4b6086]">신고 {formatWon(r.reported)}</p><p className="mt-0.5 font-bold text-[#17365d]">인정 {r.issues.length ? '보류' : formatWon(r.admitted)}</p></div>
+          <div className="lg:text-right tabular-nums"><p className="text-xs text-[#4b6086]">신고 {formatWon(r.reported)}</p><p className="mt-0.5 font-bold text-[#17365d]">{r.title.includes('질권·대위권') && !r.issues.length && !r.excluded ? '원 담보권 배당액 분배' : <>인정 {r.issues.length ? '보류' : formatWon(r.admitted)}</>}</p></div>
         </article>)}
       </div>
       <p className="text-xs leading-5 text-[#4b6086]">민사집행법 제148조의 참가 경로를 기준으로 검토합니다. 신고액은 원금·이자·비용 합계이며 임차권은 연체차임 공제 후 금액, 조세·공과금은 상세 금액을 사용합니다.</p>

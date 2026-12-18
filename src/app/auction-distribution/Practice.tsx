@@ -26,6 +26,9 @@ const lessons: Record<Example, [string, string]> = {
   7: ['소유권 이전 전후의 권리와 대위자를 확인합니다.', '소유권 이전 전에 설정된 담보권과 이후의 당해세를 비교합니다. 담보권 960만원, 당해세 140만원 외에 최우선임금 100만원은 대위자인 근로복지공단이 받습니다.'],
   119: ['증액분의 확정일자가 담보권보다 늦습니다.', '기존 보증금 1억 6,000만원을 먼저 배당하고 은행에 7,000만원을 배당합니다. 증액한 3,000만원은 새 확정일자가 늦어 배당받지 못합니다.'],
   120: ['같은 날 설정된 두 담보권의 순위를 정해 보세요.', '두 등기일이 같고 접수번호가 없어 배당표를 보류합니다. 채권별 등기 접수번호를 신한은행 101, 우리은행 102로 입력하면 각각 7,000만원과 3,000만원으로 계산됩니다.'],
+  121: ['담보가등기권자도 저당권과 같은 순위로 배당합니다.', '선순위 담보가등기권자가 기한 내 채권신고를 마쳐 피담보채권액 6,000만원을 먼저 배당받고, 후순위 신한은행이 남은 4,000만원을 받습니다.'],
+  122: ['배당요구가 없어도 개시 전 임차권등기는 당연배당됩니다.', '기존 대항요건과 확정일자 순위를 유지한 채 개시결정 전 임차권등기명령이 경료되어 소액 4,800만원과 확정일자 잔액 3,200만원 합계 8,000만원을 먼저 배당하고, 은행에 2,000만원이 남습니다.'],
+  123: ['일부대위 시 원 담보권자의 잔존 채권을 먼저 충당합니다.', '매각대금 8,000만원 중 원 담보권자 국민은행의 잔존 채권 6,000만원을 먼저 지급하고, 남은 2,000만원을 일부대위자 보증기관에 배분합니다.'],
 };
 
 export function LessonList({ active, busy, open }: { active?: Example; busy: boolean; open: (id: Example) => void }) {
@@ -36,7 +39,7 @@ export function LessonList({ active, busy, open }: { active?: Example; busy: boo
         <section key={level}>
           <h4 className="mb-2 font-bold text-[#0d5c59]">{level} · {['배당 원리', '권리별 배당', '경합과 조정'][i]}</h4>
           <div className="grid gap-2 sm:grid-cols-2">
-            {lessonOrder.slice([0,5,13][i], [5,13,20][i]).map(id => {
+            {lessonOrder.slice([0,5,13][i], [5,13,lessonOrder.length][i]).map(id => {
               const data = practice(id);
               return (
                 <button key={id} type="button" disabled={busy} aria-pressed={active === id} onClick={() => open(id)}

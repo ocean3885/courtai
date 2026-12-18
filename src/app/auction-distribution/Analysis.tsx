@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { formatWon } from '@/lib/auction-distribution';
 import type { AuctionCaseV2 } from '@/lib/auction-distribution-v2';
 import type { AuctionReview } from '@/lib/auction/review';
+import { derivativePayment } from '@/lib/auction/derivative';
 import type { Draft } from '@/lib/auction/priority';
 import { timeline } from '@/lib/auction/rules';
 
@@ -42,6 +43,16 @@ export function Analysis({data,result,draft,children}: {
         <span aria-hidden="true" className="text-[#137975]">▪</span>예상 지급액
       </h3>
       {moves.filter(m=>m.kind==='대신 변제').map((m,i)=><p key={i} className="rounded-[4px] border border-[#b9d9d7] bg-[#e2f2f1]/60 px-3 py-2 text-[13px] text-[#0d5c59]">{m.from} 변제분 → {m.to} · {formatWon(m.amount)}</p>)}
+      {rows.filter((r) => r.derivativeKind && r.derivativeName).map((r, i) => {
+        const derivPaid = derivativePayment(r);
+        const ownPaid = r.paid - derivPaid;
+        const label = r.derivativeKind === 'pledge' ? '질권' : r.derivativeKind === 'fullSubrogation' ? '전부대위' : '일부대위';
+        return (
+          <p key={`deriv-${i}`} className="rounded-[4px] border border-[#b9d9d7] bg-[#e2f2f1]/60 px-3 py-2 text-[13px] text-[#0d5c59]">
+            {r.name} ({label}) → {r.derivativeName} · {formatWon(derivPaid)} / 원 담보권자 · {formatWon(ownPaid)}
+          </p>
+        );
+      })}
       <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">{draft.payouts?.map(p=>
         <div key={p.name} className="flex flex-wrap justify-between gap-2 rounded-[4px] border border-[#dce2e8] bg-white px-3 py-2 text-[13px]"><span>{p.name}</span><b className="text-[#0d5c59] tabular-nums">{formatWon(p.amount)}</b></div>)}</div>
       <p className="text-xs text-[#4b6086]">동일 명칭은 합산됩니다. 동명이인은 구분하여 입력하세요. 공탁 및 인수 여부는 별도로 확인하세요.</p>

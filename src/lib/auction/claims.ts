@@ -1,4 +1,5 @@
 import type { AuctionCaseV2, AuctionClaimV2 } from '../auction-distribution-v2';
+import { linkedDerivatives } from './derivative';
 import type { reviewTax } from '../tax-review';
 import { reviewWage } from '../wage-review';
 import { reviewGeneral, reviewProvisional, value, money, type ClaimSlice } from '../unsecured-review';
@@ -15,8 +16,10 @@ export function distributionFund(data: AuctionCaseV2) {
   return { gross, cost, available: gross - cost };
 }
 
-function mortgageParts(review: ReturnType<typeof reviewMortgage>, c: AuctionClaimV2) {
+function mortgageParts(review: ReturnType<typeof reviewMortgage>, c: AuctionClaimV2, data: AuctionCaseV2, creditorId: string) {
   const status = review.entry.status === 'candidate' && review.secured === undefined ? 'review' : review.entry.status;
+  const hasSingleLinked =
+    data.editor === 'unified' && value(c, 'partialTransfer') === 'yes' && linkedDerivatives(data, creditorId, c.id).length === 1;
   const parts: ClaimSlice[] = [
     {
       kind: 'secured',
@@ -24,7 +27,7 @@ function mortgageParts(review: ReturnType<typeof reviewMortgage>, c: AuctionClai
       status,
       rankDate: review.priorityDate,
       reason: [review.entry.reason, ...review.issues].join(' · '),
-      settlement: status === 'candidate' && value(c, 'partialTransfer') === 'no' ? 'pay' : 'review',
+      settlement: status === 'candidate' && (value(c, 'partialTransfer') === 'no' || hasSingleLinked) ? 'pay' : 'review',
     },
   ];
   if (review.excess) {
@@ -67,7 +70,7 @@ export function reviewClaimRows(data: AuctionCaseV2, extra?: LegacyChecks) {
         tax?.parts ??
         wage?.parts ??
         unsecured?.parts ??
-        (mortgage ? mortgageParts(mortgage, claim) : (extra?.other(claim, key) ?? []));
+        (mortgage ? mortgageParts(mortgage, claim, data, creditor.id) : (extra?.other(claim, key) ?? []));
       const debt = normalize(claim.debtKey || '');
       const creditorKey = normalize(creditor.name) || 'unnamed:' + creditor.id;
       return {
