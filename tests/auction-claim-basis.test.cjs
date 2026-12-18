@@ -21,15 +21,19 @@ test('같은 권리의 분할 배당행만 합산하고 대신 변제 수령액�
   const result=reviewDistribution(practice(4));
   const tenant=panel(result,'임차인 갑');
   assert.match(tenant,/예상 배당액 8,000,000원/);
-  assert.match(tenant,/대신 변제 수령분 별도 4,000,000원/);
+  assert.match(tenant,/대신 변제 수령분 4,000,000원/);
+  assert.match(tenant,/예상 총수령액 12,000,000원/);
+  assert.match(tenant,/배당액 8,000,000원 \+ 대신 변제 수령분 4,000,000원/);
   assert.match(tenant,/소액임차보증금/);
   assert.match(tenant,/확정일자부 보증금/);
-  assert.match(tenant,/상대 권리 기준 보호액/);
+  assert.match(tenant,/다른 권리와 비교한 보호액/);
+  assert.match(tenant,/인정 보증금 140,000,000원 − 최우선변제 대상액 48,000,000원 = 92,000,000원/);
   assert.doesNotMatch(tenant,/388,000,000원/);
   const tax=panel(result,'고양세무서');
   assert.match(tax,/예상 배당액 4,000,000원/);
   assert.match(tax,/임차인 갑에게 대신 변제/);
-  assert.doesNotMatch(tax,/수령분 별도/);
+  assert.match(tax,/예상 총수령액 0원/);
+  assert.doesNotMatch(tax,/초기 기준|수령분 별도/);
 });
 
 test('보류와 확정된 0원 배당을 구분하고 잘못된 금액 입력은 이전 결과를 숨긴다',()=>{
@@ -43,6 +47,7 @@ test('보류와 확정된 0원 배당을 구분하고 잘못된 금액 입력은
   const held=show(reviewDistribution(data));
   assert.match(held,/예상 배당액 보류/);
   assert.match(held,/적용 기준일/);
+  assert.doesNotMatch(held,/예상 총수령액/);
   assert.doesNotMatch(held,/예상 배당액 0원/);
   const invalid=panel(result,'신한은행',true);
   assert.match(invalid,/금액 입력/);
@@ -56,7 +61,12 @@ test('관리자와 입력 화면은 같은 채권 10종의 근거를 사용하�
   for(const kind of supportedClaimKinds) {
     assert.ok(guides[kind]);
     const input=render(React.createElement(CalculationInfo,{kind}));
-    assert.ok(admin.includes(input),claimKinds[kind]);
+    assert.ok(input.includes(guides[kind].entry));
+    assert.ok(admin.includes(guides[kind].entry),claimKinds[kind]);
+    assert.ok(admin.includes(guides[kind].basis));
+    const expanded=render(React.createElement(CalculationInfo,{kind,expanded:true}));
+    assert.doesNotMatch(expanded,/<details|길라잡이|교재|대법원|[0-9]쪽/);
+    assert.ok(expanded.includes(guides[kind].amount));
   }
   assert.match(admin,/150,000,000원 \/ 50,000,000원 → 165,000,000원 \/ 55,000,000원/);
   assert.match(admin,/배당액 일치 8\/8건/);
@@ -76,4 +86,21 @@ test('통합 입력에서 권리별 분석은 담보권을 한 번만 검토하�
   assert.ok(bank.mortgage);
   assert.equal(bank.parts[0].amount,bank.mortgage.secured);
   assert.ok(rows.filter(row=>row!==bank).every(row=>!row.parts.length));
+});
+
+test('공탁·공단·대위자 지급분은 제외하고 여러 대신 변제 수령분을 합산한다',()=>{
+  const result=reviewDistribution(practice(4));
+  const review=result.reviews.find(r=>r.name==='임차인 갑');
+  const part=result.draft.rows.find(p=>p.claimKey===review.key);
+  result.draft.rows=[
+    {...part,claim:100n,paid:80n,agency:40n,agencyName:'공단'},
+    {...part,paid:30n,settlement:'deposit'},
+    {...part,paid:20n,recipient:'대위자'},
+    ...[10n,15n].map(substitute=>({...part,claimKey:'tax',beneficiaryKey:review.key,substitute})),
+  ];
+  const html=panel(result,review.name);
+  assert.match(html,/예상 총수령액 85원/);
+  assert.match(html,/공탁 30원/);
+  assert.match(html,/공단 지급 20원/);
+  assert.match(html,/대위자 지급 20원/);
 });

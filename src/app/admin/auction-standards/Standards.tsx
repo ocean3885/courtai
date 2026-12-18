@@ -36,7 +36,7 @@ export default function Standards() {
         <h2 className="text-base font-semibold text-[#17365d]">채권별 계산 근거</h2>
         <div className="grid items-start gap-x-3 lg:grid-cols-2">
           {supportedClaimKinds.map((kind) => (
-            <CalculationInfo key={kind} kind={kind} />
+            <CalculationInfo showSources key={kind} kind={kind} />
           ))}
         </div>
       </section>

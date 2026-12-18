@@ -155,7 +155,7 @@ function examine(data: AuctionCaseV2, claim: AuctionClaimV2, review: Review, par
   } else if (lease) {
     if (!early || fact('survivesSale') !== 'no' || fact('alsoTenant') !== 'no' ||
       fact('residential') !== 'yes' || data.buildingType !== 'housing' || !request || request > deadline)
-      issues.push('주거용 선행 전세권의 소멸, 중복 임차권 및 종기 내 요구를 확인하세요.');
+      issues.push('주거용 선행 전세권의 소멸, 중복 임차권 및 기한 내 배당요구를 확인하세요.');
     const deposit = money(fact('depositAmount'));
     const scope = fact('propertyScope');
     if (scope==='부분 재원 확정') reasons.push('건물 일부 · 사전 배정한 해당 부분의 재원과 참가 채권만 적용');
@@ -166,6 +166,8 @@ function examine(data: AuctionCaseV2, claim: AuctionClaimV2, review: Review, par
     review.reported = reported || deposit;
   } else if (kind === 'general' || registered) {
     if (reported <= 0n) issues.push('신고 원금·이자·비용을 입력하세요.');
+    reasons.push('신고액 = 원금 ' + formatWon(money(claim.claimedPrincipal)) + ' + 이자 ' +
+      formatWon(money(claim.claimedInterest)) + ' + 비용 ' + formatWon(money(claim.claimedCosts)) + ' = ' + formatWon(reported));
     let amount = reported;
     if (kind === 'mortgage' || kind === 'general') {
       const own = kind === 'mortgage' && fact('ownAuction') === 'yes';
@@ -176,7 +178,7 @@ function examine(data: AuctionCaseV2, claim: AuctionClaimV2, review: Review, par
         issues.push('최초 신청액을 넘는 인정 상한의 근거를 출처에 기록하세요.');
       if (limit) {
         amount = min(amount, money(limit));
-        reasons.push('신청·요구 인정 상한 ' + formatWon(money(limit)));
+        reasons.push('경매신청·배당요구 인정 한도 ' + formatWon(money(limit)));
       }
     }
     if (kind === 'general') {
@@ -189,7 +191,10 @@ function examine(data: AuctionCaseV2, claim: AuctionClaimV2, review: Review, par
       if (!early && !applied) issues.push('개시결정 이후 설정된 담보권의 소멸 및 배당 범위를 검토하세요.');
       if (money(claim.claimedCosts)) issues.push('담보권 비용의 별도 집행비용 포함 여부를 확인하세요.');
       reasons.push('실제 피담보액 ' + formatWon(secured) + ' · 채권최고액 ' + formatWon(maximum));
-      add(parts, review, 'mortgage', '담보권', registration, min(amount, min(secured, maximum)), fact('registrationReceipt', false));
+      const admitted = min(amount, min(secured, maximum));
+      reasons.push('한도 적용 후 신고액·피담보액·채권최고액 중 최솟값 = ' +
+        [amount, secured, maximum].map(v => formatWon(v)).join(' / ') + ' 중 ' + formatWon(admitted));
+      add(parts, review, 'mortgage', '담보권', registration, admitted, fact('registrationReceipt', false));
     } else {
       const face = money(fact('faceAmount'));
       if (fact('ordinaryDebt') !== 'yes') issues.push('피보전채권의 우선권을 개별 검토하세요.');
@@ -229,7 +234,7 @@ function examine(data: AuctionCaseV2, claim: AuctionClaimV2, review: Review, par
       const taxDate = advanced?.date || '9999-12-31';
       const taxRule = taxEntry(kind,item,taxDate,catalog);
       const classification = taxRule?.classification ?? 'unknown';
-      if (advanced && taxRule) reasons.push(taxRule.law + ' · ' + (taxRule.since===firstDate?'초기 기준':taxRule.since+' 시행'));
+      if (advanced && taxRule) reasons.push(item + ' · ' + (kind === 'nationalTax' ? '국세' : '지방세') + ' 우선순위 적용' + (taxRule.since === firstDate ? '' : ' · ' + taxRule.since + ' 시행'));
       const property = advanced && classification === 'ordinary' ? false : fact('propertyTax') === 'yes';
       if (advanced && (classification === 'unknown' || classification === 'ordinary' && facts.propertyTax?.value === 'yes'))
         issues.push('세목과 해당 재산 부과 여부를 확인하세요. 목록에 없는 세목은 개별 검토합니다.');
@@ -238,6 +243,8 @@ function examine(data: AuctionCaseV2, claim: AuctionClaimV2, review: Review, par
       if (date > deadline && deadline) issues.push('종기 이후 법정기일의 세액을 검토하세요.');
       reasons.push((property ? '당해세' : '일반조세') + ' · 법정기일 ' + date + (splitArrears?' · 압류·교부청구 인정액 ':' · 교부청구 한도 ') + formatWon(requested));
       const amount = min(total, requested);
+      reasons.push('세액 ' + formatWon(total) + '과 청구 인정 한도 ' + formatWon(requested) +
+        ' 중 작은 금액 ' + formatWon(amount) + '을 적용합니다.');
       const national = kind === 'nationalTax';
       const seizureKind = advanced ? fact('seizureKind') : '';
       if (advanced && seizureKind === 'join' && registration && registration > deadline)
@@ -344,7 +351,7 @@ function splitTenants(tenants: Tenant[], parts: Part[], available: bigint, data:
         if (!basis) { review.issues.push(date+' 담보권 취득 당시 지역별 한도를 별도 검토하세요.'); continue; }
         const cap = converted <= basis.threshold ? min(amount,basis.limit) : 0n;
         cutoffs.set(date,cap);
-        review.reasons.push(date+' 상대 권리 기준 보호액 '+formatWon(cap)+' · '+basis.zone+' 제'+basis.band+'지역 · '+basis.since+' 시행표');
+        review.reasons.push(date+' 기준으로 다른 권리와 비교한 보호액 '+formatWon(cap)+' · '+basis.zone+' 제'+basis.band+'지역 · '+basis.since+' 시행표');
       }
       if (tenants.length > 1 && [...cutoffs.values()].some(n => n !== amount))
         review.issues.push('복수 임차인 사이의 상대적 한도가 다릅니다. 개별 안분을 검토하세요.');
@@ -357,6 +364,8 @@ function splitTenants(tenants: Tenant[], parts: Part[], available: bigint, data:
       last = band;
     }
     const balance = net - amount;
+    review.reasons.push('잔여 보증금 = 인정 보증금 ' + formatWon(net) + ' − 최우선변제 대상액 ' +
+      formatWon(amount) + ' = ' + formatWon(balance));
     if (balance && fixed) {
       let remaining = balance;
       for (const increase of [...increases].reverse()) {

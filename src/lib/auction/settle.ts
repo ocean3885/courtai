@@ -171,6 +171,12 @@ function adjustTaxes(parts: Part[], moves: Movement[], issues: string[], data: A
     reason:(source.national ? '국세기본법 제35조 제7항' : '지방세기본법 제71조 제6항') + ' · 순위 유지, 미변제 보증금 한도'});
 }
 
+export function agencyPayment(p: Part) {
+  if (!p.agency || !p.agencyName || p.settlement === 'deposit') return 0n;
+  const workerShare = p.claim - p.agency;
+  return p.paid > workerShare ? min(p.agency, p.paid - workerShare) : 0n;
+}
+
 export function settle(parts: Part[], available: bigint, issues: string[], comparisons: Comparison[], data: AuctionCaseV2): Draft | undefined {
   if (parts.length > 300) { issues.push('분할 후 300개 권리까지 계산할 수 있습니다.'); return; }
   if (parts.some(p => tax(p) && p.seizureKind === 'join' &&
@@ -203,7 +209,7 @@ export function settle(parts: Part[], available: bigint, issues: string[], compa
   for (const p of parts) {
     p.unpaid = p.claim-p.paid;
     if (p.settlement==='deposit'){deposit+=p.paid;continue;}
-    const agency=p.agency&&p.agencyName?min(p.agency,p.paid>p.claim-p.agency?p.paid-(p.claim-p.agency):0n):0n;
+    const agency = agencyPayment(p);
     if(agency)credit(p.agencyName!,agency);
     credit(p.recipient || p.name,p.paid-(p.substitute || 0n)-agency);
     if (p.beneficiary) credit(p.beneficiary,p.substitute!);

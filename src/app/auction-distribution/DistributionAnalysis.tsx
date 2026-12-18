@@ -39,7 +39,7 @@ export function WageCard({ row }: { row: Row }) {
           {status[p.status]} · {p.reason}
         </p>
       ))}
-      <p className="text-xs leading-5 text-[#4b6086]">{guides.wage?.basis} · {guides.wage?.check}</p>
+      <p className="text-xs leading-5 text-[#4b6086]">{guides.wage?.check}</p>
     </section>
   );
 }
@@ -80,7 +80,7 @@ export function UnsecuredCard({ row }: { row: Row }) {
       <details>
         <summary className="cursor-pointer text-xs font-medium text-[#4b6086]">계산 기준과 입력 방법</summary>
         <p className="mt-1.5 text-xs leading-5 text-[#4b6086]">
-          배당 길라잡이 {guides[row.claim.kind]?.basis} · {guides[row.claim.kind]?.amount} {guides[row.claim.kind]?.check}
+          {guides[row.claim.kind]?.amount} {guides[row.claim.kind]?.check}
         </p>
       </details>
     </section>

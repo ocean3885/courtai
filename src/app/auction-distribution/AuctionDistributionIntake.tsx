@@ -1863,9 +1863,9 @@ export default function AuctionDistributionIntake() {
       {/* 모달 3: 채권별 계산 기준 */}
       {showGuideModal && (
         <div className="auction-no-print fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-[4px] border border-[#dce2e8] bg-white shadow-xl">
+          <div className="flex max-h-[85vh] w-full max-w-5xl flex-col overflow-hidden rounded-[4px] border border-[#dce2e8] bg-white shadow-xl">
             <div className="flex items-center justify-between border-b border-[#dce2e8] bg-[#f4f6f8] px-4 py-3">
-              <h3 className="text-[15px] font-bold text-[#17365d]">채권별 계산 기준 및 적용 범위</h3>
+              <h3 className="text-[15px] font-bold text-[#17365d]">경매배당 계산 기준</h3>
               <button
                 type="button"
                 onClick={() => setShowGuideModal(false)}
@@ -1875,8 +1875,8 @@ export default function AuctionDistributionIntake() {
                 ✕
               </button>
             </div>
-            <div className="flex-1 overflow-y-auto p-4">
-              <CalculationGuide rules={taxRules} embedded />
+            <div className="min-h-0 overflow-y-auto overscroll-contain">
+              <CalculationGuide rules={taxRules} />
             </div>
           </div>
         </div>
