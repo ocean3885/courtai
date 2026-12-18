@@ -1,6 +1,6 @@
 import { formatWon } from '@/lib/auction-distribution';
 import { practice } from '@/lib/auction/examples';
-import { exampleNames } from '@/lib/auction/rules';
+import { exampleNames, lessonNumber, lessonOrder } from '@/lib/auction/rules';
 import { reviewDistribution } from '@/lib/auction/review';
 import { expectedPayments } from '@/lib/auction/verification';
 import {
@@ -66,15 +66,17 @@ export function Revisions() {
 }
 
 export function Verification() {
-  const checks = expectedPayments.map(([id, expected]) => {
+  const checks = lessonOrder.map(id => {
+    const expected = expectedPayments.find(([key]) => key === id)?.[1] ?? [];
     const { draft, issues, reviews } = reviewDistribution(practice(id));
-    const matches = draft?.rows.length === expected.length && draft.rows.every((r, i) => r.paid === BigInt(expected[i]));
+    const matches = id === 120 ? !draft && issues.some(issue => issue.includes('접수번호')) :
+      draft?.rows.length === expected.length && draft.rows.every((r, i) => r.paid === BigInt(expected[i]));
     return { id, expected, draft, matches, issues: [...issues, ...reviews.flatMap((r) => r.issues)] };
   });
   return (
     <section className="space-y-2">
       <h2 className="text-base font-semibold text-[#17365d]">
-        매뉴얼 연습 사례 · 배당액 일치 {checks.filter((c) => c.matches).length}/{checks.length}건
+        연습 사례 · 예상 결과 일치 {checks.filter((c) => c.matches).length}/{checks.length}건
       </h2>
       <p className="text-xs text-slate-600">
         가정값이 포함된 연습 입력을 현재 기준으로 계산해 배당표 각 행의 기대액과 대조합니다. 실제 수령액과 법령의 유효성은
@@ -83,9 +85,10 @@ export function Verification() {
       {checks.map(({ id, expected, draft, matches, issues }) => (
         <details key={id} className="rounded border border-slate-200 px-3 py-2">
           <summary className="cursor-pointer font-medium">
-            사례 {id} · {exampleNames[id]}{' '}
+            사례 {lessonNumber(id)} · {exampleNames[id]}{' '}
             <span className={matches ? 'text-teal-800' : 'text-red-700'}>{matches ? '일치' : '확인 필요'}</span>
           </summary>
+          {id === 120 && <p>예상 결과 · 등기 접수번호 확인 전까지 산정 보류</p>}
           {id === 3 && (
             <p className="mt-2">주택가액과 배당 가능액을 모두 5,000만원으로 가정해 한도 2,500만원을 적용합니다.</p>
           )}

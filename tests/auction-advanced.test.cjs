@@ -12,7 +12,7 @@ function run(data) {
   const result = reviewDistribution(data);
   assert.ok(result.draft,JSON.stringify([result.issues,result.reviews.flatMap(r=>r.issues)]));
   const {rows,distributed,payouts,remainder} = result.draft;
-  assert.equal(sum(payouts.map(p=>p.amount)), distributed);
+  assert.equal(sum(payouts.map(p=>p.amount)) + result.draft.deposit, distributed);
   assert.equal(distributed + remainder + result.cost, result.proceeds);
   assert.equal(sum(rows.map(r=>r.initial)), distributed);
   assert.equal(sum(rows.map(r=>r.afterAbsorption)), distributed);

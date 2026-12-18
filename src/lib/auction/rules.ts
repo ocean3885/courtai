@@ -2,10 +2,20 @@ import type { AuctionCaseV2, AuctionClaimV2 } from '../auction-distribution-v2';
 
 export const ruleVersion = '배당 길라잡이 2026 · 2.0';
 export const exampleNames = {
-  1: '기본 순위', 2: '압류선착', 3: '소액임차인', 4: '당해세 대신 변제',
-  5: '공과금 순환', 6: '선행 가압류', '6b': '복수 가압류', 7: '소유권 이전',
+  101: '근저당권 순위배당', 102: '일반채권 안분배당', 103: '채권최고액 제한',
+  104: '집행비용과 잉여금', 105: '주택임차인의 우선변제',
+  108: '복수 임차인과 주택가액의 절반', 109: '상가 환산보증금', 110: '전세권과 근저당권',
+  111: '임금·퇴직급여의 우선순위', 112: '가압류채권의 공탁',
+  119: '증액 보증금의 순위', 120: '동일자 등기와 산정 보류',
+  1: '복합 채권의 배당순위', 2: '압류선착', 3: '소액임차인', 4: '당해세 대신 변제',
+  5: '공과금과 순환배당', 6: '선행 가압류', '6b': '복수 가압류', 7: '소유권 이전과 임금 대위',
 };
 export type Example = keyof typeof exampleNames;
+// Display order is independent of the IDs in saved cases.
+export const lessonOrder: Example[] = [101,102,103,104,105,1,3,108,109,110,111,112,2,6,'6b',4,5,7,119,120];
+export function lessonNumber(id: Example) {
+  return String(lessonOrder.indexOf(id) + 1).padStart(2, '0');
+}
 export type Rules = {
   date: string; approval: string; zone: string; source: string;
   previousAcquired: string; previousLimit: string;

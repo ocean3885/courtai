@@ -54,7 +54,7 @@ test('보류와 확정된 0원 배당을 구분하고 잘못된 금액 입력은
   assert.doesNotMatch(invalid,/13,000,000원/);
 });
 
-test('관리자와 입력 화면은 같은 채권 10종의 근거를 사용하고 개정 전후와 8개 사례를 표시한다',()=>{
+test('관리자와 입력 화면은 같은 채권 10종의 근거를 사용하고 개정 전후와 20개 사례를 표시한다',()=>{
   const Admin=load('src/app/admin/auction-standards/Standards.tsx').default;
   const admin=render(React.createElement(Admin));
   assert.equal(supportedClaimKinds.length,10);
@@ -69,7 +69,7 @@ test('관리자와 입력 화면은 같은 채권 10종의 근거를 사용하�
     assert.ok(expanded.includes(guides[kind].amount));
   }
   assert.match(admin,/150,000,000원 \/ 50,000,000원 → 165,000,000원 \/ 55,000,000원/);
-  assert.match(admin,/배당액 일치 8\/8건/);
+  assert.match(admin,/예상 결과 일치 20\/20건/);
   assert.ok(admin.includes('경매배당 기준표 v'+baseline.revision));
 });
 

@@ -2,6 +2,7 @@ import { seizureContext, seizureFields } from '@/lib/auction/seizure';
 import { formatWon } from '@/lib/auction-distribution';
 import { reviewDistribution } from '@/lib/auction/review';
 import {
+  lessonNumber,
   classifyTax,
   limits,
   newRules,
@@ -66,13 +67,13 @@ export function CaseBasis({
     <>
       {showNotices && example && (
         <p className="rounded-[4px] border border-[#b9d9d7] border-l-4 border-l-[#137975] bg-[#e2f2f1]/60 px-3 py-2 text-[13px] leading-5 text-[#17365d]">
-          <strong className="text-[#0d5c59]">연습용 사례 {example} · </strong>
+          <strong className="text-[#0d5c59]">연습용 사례 {lessonNumber(example)} · </strong>
           {example === 1
             ? '순위 검증용으로 금액과 일부 날짜를 가정했습니다. 종기 후 지방세 추가분은 제외합니다.'
             : example === 3
               ? '주택가액을 배당 가능액과 같다고 가정한 연습용 사례입니다. 실제 사건에서는 주택가액의 범위를 확인하세요.'
               : example === '6b'
-                ? '원문은 만원 단위로 반올림합니다. 여기서는 원 단위로 안분합니다.'
+                ? '가압류 배당액은 원 단위로 안분합니다.'
                 : '자료에 없는 상세 날짜·세목·증빙 조건은 예제용으로 가정했습니다.'}
         </p>
       )}

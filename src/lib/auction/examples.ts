@@ -1,4 +1,4 @@
-import { exampleNames, newRules, type Example } from './rules';
+import { exampleNames, lessonNumber, newRules, type Example } from './rules';
 import { emptyGuidedCase, emptyAuctionClaimV2, type AuctionClaimV2, type ClaimKindV2 } from '../auction-distribution-v2';
 
 export function exampleCase(number: 1 | 3) {
@@ -68,12 +68,15 @@ export function exampleCase(number: 1 | 3) {
 export function practice(number: Example) {
   const data = exampleCase(number === 1 ? 1 : 3);
   delete data.exampleNumber;
-  const source = '배당 길라잡이 사례 ' + number + ' · 연습용 가정 포함';
+  const source = '연습 사례 ' + lessonNumber(number) + ' · 연습용 가정 포함';
   data.rules = { ...newRules(), source, date:'2025-06-10', approval:'2025-04-10',sample:number };
-  data.caseNumber = '사례 ' + number + ' · ' + exampleNames[number];
+  data.caseNumber = '사례 ' + lessonNumber(number) + ' · ' + exampleNames[number];
   data.distributionDate = '2025-06-10';
   const verified = (value:string) => ({value,status:'verified' as const,source});
   for (const creditor of data.creditors) for (const claim of creditor.claims) {
+    for (const fact of Object.values(claim.facts)) {
+      if (fact?.source.startsWith('연습용 입력')) fact.source = source;
+    }
     if (claim.kind === 'nationalTax' || claim.kind === 'localTax')
       claim.facts.seizureKind = verified(claim.facts.seizureDate?.value ? 'first' : 'none');
   }
@@ -81,7 +84,7 @@ export function practice(number: Example) {
   if (number === 1 || number === 3) return data;
   const tenant = data.creditors[3];
   data.creditors = [];
-  data.salePrice = String(({2:2000,4:40000,5:1500,6:1500,'6b':1500,7:1200})[number]*10000);
+  data.salePrice = String(({101:10000,102:6000,103:15000,104:10000,105:20000,108:8000,109:8000,110:9000,111:5000,112:2000,119:23000,120:10000,2:2000,4:40000,5:1500,6:1500,'6b':1500,7:1200})[number]*10000);
   data.applicantName = '신한은행';
   data.auctionType = 'security';
   data.ownerName = '현 소유자';
@@ -112,7 +115,76 @@ export function practice(number: Example) {
     });
     if (late) c.demandDate = '2024-12-24';
   }
-  if (number === 2) {
+  const demand = {participationRoute:'demand', demandDate:'2024-12-20'} as const;
+  function renter(name:string, amount:number, shop=false) {
+    const c = insert(name,shop?'commercialTenant':'housingTenant',amount,{
+      deliveryDate:'2022-03-01', [shop?'businessApplicationDate':'moveInDate']:'2022-03-01',
+      possessionMaintained:'yes', registrationMaintained:'yes', rentArrears:'0',
+      fixedDate:'2022-03-02', depositAmount:String(amount*10000),
+      ...(shop ? {monthlyRent:'500000',fixedDateIssuer:'세무서'} : {}),
+    });
+    return Object.assign(c,demand);
+  }
+  if (number === 101 || number === 120) {
+    bank('2021-01-05',7000);
+    insert('우리은행','mortgage',5000,{
+      registrationDate:number===101?'2022-01-05':'2021-01-05', maximumAmount:'50000000',
+      securedPrincipal:'50000000', securedInterest:'0', ownAuction:'no', partialTransfer:'no',
+    });
+  } else if (number === 102) {
+    data.auctionType='compulsory';
+    data.applicantName='채권자 갑';
+    const general = (name:string,n:number) => insert(name,'general',n,{executoryCopy:'yes',requestLimit:String(n*10000)});
+    Object.assign(general('채권자 갑',6000),{participationRoute:'auction',auctionApplicationDate:'2024-10-04'});
+    Object.assign(general('채권자 을',4000),demand);
+  } else if (number === 103) {
+    bank('2022-01-05',12000,13000);
+  } else if (number === 104) {
+    data.enforcementCost='2000000';
+    bank('2022-01-05',7000);
+  } else if (number === 105 || number === 119) {
+    data.housingValue=data.salePrice;
+    bank('2023-01-05',8000);
+    const c=renter('임차인 갑',16000);
+    if(number===119){
+      c.claimedPrincipal='190000000';
+      c.events.push({id:'increase',kind:'depositIncrease',amount:'30000000',date:'2024-01-05',note:'증액분 확정일자',source});
+    }
+  } else if (number === 108) {
+    data.housingValue=data.salePrice;
+    bank('2023-05-01',6000);
+    for(const name of ['임차인 갑','임차인 을']){
+      const c=renter(name,3000);
+      c.facts.fixedDate={value:'',status:'notApplicable',source};
+    }
+  } else if (number === 109) {
+    data.buildingType='commercial';
+    bank('2023-01-05',6000);
+    renter('상가 임차인',5000,true);
+  } else if (number === 110) {
+    bank('2022-01-05',6000);
+    Object.assign(insert('전세권자','jeonse',5000,{registrationDate:'2021-01-05',depositAmount:'50000000',
+      survivesSale:'no',alsoTenant:'no',residential:'yes',propertyScope:'건물 전체'}),demand);
+  } else if (number === 111) {
+    bank('2022-01-05',4000);
+    Object.assign(insert('근로자 갑','wage',1500,{employerName:data.ownerName,employerConfirmed:'yes',wageEvidence:'yes',
+      lastThreeMonths:'6000000',lastThreeYearsRetirement:'3000000',injuryCompensation:'0',
+      otherWages:'6000000',delayDamages:'0',subrogatedAmount:'0'}),demand);
+  } else if (number === 112) {
+    data.editor='unified';
+    data.salePaymentDate='2025-05-10';
+    data.applicantName='채권자 갑';
+    data.auctionType='compulsory';
+    Object.assign(insert('채권자 갑','general',1000,{titleType:'집행력 있는 정본',titleObtainedDate:'2023-12-01',
+      executoryCopy:'yes',ordinaryRight:'yes',principalOnly:'yes',limited:'no'}),
+      {participationRoute:'auction',auctionApplicationDate:'2024-10-04'});
+    insert('가압류권자','provisional',1000,{registrationDate:'2022-01-05',ordinaryRight:'yes',underlyingRight:'대여금',
+      convertedToExecution:'no',faceAmount:'10000000',reported:'yes',paymentProof:'no'});
+    for (const creditor of data.creditors) {
+      creditor.claims[0].claimedInterest='0';
+      creditor.claims[0].claimedCosts='0';
+    }
+  } else if (number === 2) {
     attachment(600,'2020-11-05'); tax(500,'2020-10-05','2020-12-05');
     tax(300,'2020-08-05','2021-02-05',true); bank('2020-09-05',1300);
   } else if (number === 4) {

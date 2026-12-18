@@ -6,8 +6,10 @@ const { prepareSave } = load('src/lib/auction/storage.ts');
 const { emptyAuctionClaimV2 } = load('src/lib/auction-distribution-v2.ts');
 const { intakeSave, readIntakeRecord, newIntake } = load('src/lib/auction/intake.ts');
 
-test('8개 연습 사례를 동일한 입력 화면의 저장 경로로 왕복한다', () => {
-  for (const id of [1, 2, 3, 4, 5, 6, '6b', 7]) {
+const { lessonOrder } = load('src/lib/auction/rules.ts');
+
+test('20개 연습 사례를 동일한 입력 화면의 저장 경로로 왕복한다', () => {
+  for (const id of lessonOrder) {
     const data = practice(id);
     assert.equal(intakeSave(data), undefined);
     const payload = intakeSave(data, 1);
@@ -15,7 +17,7 @@ test('8개 연습 사례를 동일한 입력 화면의 저장 경로로 왕복�
     const row = prepareSave(payload);
     const opened = readIntakeRecord(JSON.parse(JSON.stringify(row)));
     assert.equal(opened.data.rules.sample, id);
-    assert.ok(opened.report.draft);
+    assert.equal(Boolean(opened.report.draft), id !== 120, String(id));
     assert.deepEqual(intakeSave(opened.data, 1), payload);
   }
 });
@@ -54,4 +56,31 @@ test('불완전한 계산 저장본과 잘못된 금액은 입력을 교체하�
     undefined,
   );
   assert.equal(readIntakeRecord({ version: 1 }), undefined);
+});
+
+test('연습 목록과 원본 비교에서 잉여금, 공탁, 보류 해소를 구분한다', () => {
+  const { LessonList, LessonReview } = load('src/app/auction-distribution/Practice.tsx');
+  const { reviewDistribution } = load('src/lib/auction/review.ts');
+  const render = (component, props) => require('react-dom/server').renderToStaticMarkup(
+    require('react').createElement(component, props));
+  const list = render(LessonList, {});
+  assert.equal(new Set(lessonOrder).size, 20);
+  assert.equal((list.match(/<button/g) || []).length, 20);
+  for (const id of lessonOrder) {
+    const result = reviewDistribution(practice(id));
+    const view = render(LessonReview, { id, result });
+    assert.match(view, /원본 해설/);
+    if (id === 104) assert.equal(result.draft.remainder, 28000000n);
+    if (id === 112) assert.equal(result.draft.deposit, 10000000n);
+    if (id === 120) assert.match(view, /보류/);
+  }
+  const data = practice(120);
+  data.creditors.forEach((c,i) => {
+    c.claims[0].facts.registrationReceipt = {value:String(101+i),status:'verified',source:'연습'};
+  });
+  const result = reviewDistribution(data);
+  assert.deepEqual(result.draft.rows.map(r=>r.paid), [70000000n,30000000n]);
+  const view = render(LessonReview, {id:120,result});
+  assert.match(view,/보류/);
+  assert.match(view,/70,000,000원/);
 });

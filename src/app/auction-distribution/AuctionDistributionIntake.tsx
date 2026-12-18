@@ -5,7 +5,8 @@ import { useAuth } from '@/components/auth/AuthProvider';
 import { useLinkedCase } from './useLinkedCase';
 import { practice } from '@/lib/auction/examples';
 import { DistributionReport } from './DistributionReport';
-import { exampleNames, newRules, region, zones, type Example } from '@/lib/auction/rules';
+import { LessonList, LessonReview } from './Practice';
+import { lessonNumber, newRules, region, zones, type Example } from '@/lib/auction/rules';
 import { intakeSave, readIntakeRecord, newIntake, type StoredReport } from '@/lib/auction/intake';
 import { CaseBasis, CaseFacts, TaxRows, useCaseReview } from './CaseBasis';
 
@@ -533,7 +534,7 @@ export default function AuctionDistributionIntake() {
               계산 기준
             </button>
             <button type="button" className={secondaryButton} onClick={() => setShowExampleModal(true)} disabled={busy}>
-              연습 사례{example ? ` (${example})` : ''}
+              연습 사례{example ? ` (${lessonNumber(example)})` : ''}
             </button>
             {status !== 'guest' && (
               <button
@@ -1715,6 +1716,9 @@ export default function AuctionDistributionIntake() {
                   ← 배당표로 돌아가기
                 </button>
               )}
+              {example && !showReasons && (
+                <LessonReview id={example} result={result} busy={busy} reset={() => openExample(example)} />
+              )}
               <DistributionReport
                 data={prepared}
                 result={result}
@@ -1821,9 +1825,9 @@ export default function AuctionDistributionIntake() {
       {/* 모달 2: 연습 사례 선택 */}
       {showExampleModal && (
         <div className="auction-no-print fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="flex max-h-[80vh] w-full max-w-xl flex-col overflow-hidden rounded-[4px] border border-[#dce2e8] bg-white shadow-xl">
+          <div className="flex max-h-[80vh] w-full max-w-3xl flex-col overflow-hidden rounded-[4px] border border-[#dce2e8] bg-white shadow-xl">
             <div className="flex items-center justify-between border-b border-[#dce2e8] bg-[#f4f6f8] px-4 py-3">
-              <h3 className="text-[15px] font-bold text-[#17365d]">배당 길라잡이 연습 사례</h3>
+              <h3 className="text-[15px] font-bold text-[#17365d]">경매배당 연습 사례</h3>
               <button
                 type="button"
                 onClick={() => setShowExampleModal(false)}
@@ -1833,29 +1837,7 @@ export default function AuctionDistributionIntake() {
                 ✕
               </button>
             </div>
-            <div className="space-y-3 overflow-y-auto p-4 text-[13px]">
-              <p className="text-xs text-[#4b6086]">
-                사례를 선택하면 입력란에 연습용 자료가 채워지고 ③ 배당표·분석 결과 화면으로 이동합니다.
-              </p>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {([1, 2, 3, 4, 5, 6, '6b', 7] as const).map((n) => (
-                  <button
-                    key={n}
-                    type="button"
-                    disabled={busy}
-                    aria-pressed={example === n}
-                    onClick={() => openExample(n)}
-                    className={`rounded-[4px] border px-3 py-2 text-left text-[13px] transition-colors ${
-                      example === n
-                        ? 'border-[#137975] bg-[#e2f2f1] font-semibold text-[#0d5c59]'
-                        : 'border-[#dce2e8] bg-white font-medium text-[#17365d] hover:border-[#137975] hover:bg-[#f4f6f8]'
-                    }`}
-                  >
-                    사례 {n} · {exampleNames[n]}
-                  </button>
-                ))}
-              </div>
-            </div>
+            <LessonList active={example} busy={busy} open={openExample} />
           </div>
         </div>
       )}
