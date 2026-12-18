@@ -35,6 +35,7 @@ export const PARA_PR = {
   INDENT_2: 7,
   FOOTNOTE: 8,
   SECTION_GAP: 9,
+  SUBSECTION_GAP: 10,
 } as const;
 
 export const BORDER_FILL = {
@@ -43,6 +44,7 @@ export const BORDER_FILL = {
   TABLE_CELL: 3,
   TOP_RULE_ONLY: 4,
   TABLE_TOP_THICK: 5,
+  TABLE_HEADER: 6,
 } as const;
 
 export type HwpxRun = {
@@ -55,6 +57,7 @@ export type HwpxParagraphSpec = {
   charPr?: number;
   runs?: HwpxRun[];
   text?: string;
+  pageBreak?: boolean;
 };
 
 export type HwpxCell = {
@@ -80,6 +83,9 @@ export type HwpxTableSpec = {
   repeatHeader?: boolean;
   borderFillId?: number;
   cellMargin?: { left: number; right: number; top: number; bottom: number };
+  outMargin?: { left: number; right: number; top: number; bottom: number };
+  treatAsChar?: boolean;
+  pageBreak?: 'CELL' | 'TABLE' | 'NONE';
 };
 
 export type HwpxBlock =
@@ -108,6 +114,7 @@ function paragraphLinesToXml(
 ): string {
   const paraPr = spec.paraPr ?? defaultParaPr;
   const baseCharPr = spec.charPr ?? defaultCharPr;
+  const firstPageBreak = spec.pageBreak ? '1' : '0';
   if (spec.runs && spec.runs.length > 0) {
     const runsXml = spec.runs
       .map((run, idx) => {
@@ -115,14 +122,15 @@ function paragraphLinesToXml(
         return `<hp:run charPrIDRef="${run.charPr ?? baseCharPr}">${prefix}<hp:t>${escapeXml(run.text)}</hp:t></hp:run>`;
       })
       .join('');
-    return `<hp:p id="0" paraPrIDRef="${paraPr}" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0">${runsXml}</hp:p>`;
+    return `<hp:p id="0" paraPrIDRef="${paraPr}" styleIDRef="0" pageBreak="${firstPageBreak}" columnBreak="0" merged="0">${runsXml}</hp:p>`;
   }
 
   const lines = (spec.text ?? '').split('\n');
   return lines
     .map((line, idx) => {
       const prefix = idx === 0 ? secPrXml : '';
-      return `<hp:p id="0" paraPrIDRef="${paraPr}" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="${baseCharPr}">${prefix}<hp:t>${escapeXml(line)}</hp:t></hp:run></hp:p>`;
+      const pb = idx === 0 ? firstPageBreak : '0';
+      return `<hp:p id="0" paraPrIDRef="${paraPr}" styleIDRef="0" pageBreak="${pb}" columnBreak="0" merged="0"><hp:run charPrIDRef="${baseCharPr}">${prefix}<hp:t>${escapeXml(line)}</hp:t></hp:run></hp:p>`;
     })
     .join('');
 }
@@ -214,12 +222,16 @@ export function buildHwpxTableXml(table: HwpxTableSpec, tableId: number): string
     }
   }
 
+  const treatAsChar = table.treatAsChar ?? rowCnt <= 1;
+  const tablePageBreak = table.pageBreak ?? 'CELL';
+  const outMargin = table.outMargin ?? { left: 0, right: 0, top: 140, bottom: 140 };
+
   return `<hp:p id="0" paraPrIDRef="${PARA_PR.LEFT}" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0">` +
     `<hp:run charPrIDRef="${CHAR_PR.BODY}">` +
-    `<hp:tbl id="${tableId}" zOrder="0" numberingType="TABLE" textWrap="TOP_AND_BOTTOM" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" pageBreak="CELL" repeatHeader="${table.repeatHeader ? 1 : 0}" rowCnt="${rowCnt}" colCnt="${colCnt}" cellSpacing="0" borderFillIDRef="${defaultBorderFill}" noAdjust="0">` +
+    `<hp:tbl id="${tableId}" zOrder="0" numberingType="TABLE" textWrap="TOP_AND_BOTTOM" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" pageBreak="${tablePageBreak}" repeatHeader="${table.repeatHeader ? 1 : 0}" rowCnt="${rowCnt}" colCnt="${colCnt}" cellSpacing="0" borderFillIDRef="${defaultBorderFill}" noAdjust="0">` +
     `<hp:sz width="${totalWidth}" widthRelTo="ABSOLUTE" height="${totalHeight}" heightRelTo="ABSOLUTE" protect="0"/>` +
-    `<hp:pos treatAsChar="1" affectLSpacing="0" flowWithText="1" allowOverlap="0" holdAnchorAndSO="0" vertRelTo="PARA" horzRelTo="COLUMN" vertAlign="TOP" horzAlign="LEFT" vertOffset="0" horzOffset="0"/>` +
-    `<hp:outMargin left="0" right="0" top="140" bottom="140"/>` +
+    `<hp:pos treatAsChar="${treatAsChar ? 1 : 0}" affectLSpacing="0" flowWithText="1" allowOverlap="0" holdAnchorAndSO="0" vertRelTo="PARA" horzRelTo="COLUMN" vertAlign="TOP" horzAlign="LEFT" vertOffset="0" horzOffset="0"/>` +
+    `<hp:outMargin left="${outMargin.left}" right="${outMargin.right}" top="${outMargin.top}" bottom="${outMargin.bottom}"/>` +
     `<hp:inMargin left="${margin.left}" right="${margin.right}" top="${margin.top}" bottom="${margin.bottom}"/>` +
     rowsXml +
     `</hp:tbl>` +
@@ -240,7 +252,7 @@ function buildHeaderXml(): string {
     .join('');
 
   const borderFillsXml = `
-    <hh:borderFills itemCnt="5">
+    <hh:borderFills itemCnt="6">
       <hh:borderFill id="1" threeD="0" shadow="0" centerLine="NONE" breakCellSeparateLine="0">
         <hh:slash type="NONE" Crooked="0" isCounter="0"/><hh:backSlash type="NONE" Crooked="0" isCounter="0"/>
         <hh:leftBorder type="NONE" width="0.1 mm" color="#000000"/><hh:rightBorder type="NONE" width="0.1 mm" color="#000000"/>
@@ -270,6 +282,15 @@ function buildHeaderXml(): string {
         <hh:leftBorder type="SOLID" width="0.12 mm" color="#000000"/><hh:rightBorder type="SOLID" width="0.12 mm" color="#000000"/>
         <hh:topBorder type="SOLID" width="0.4 mm" color="#000000"/><hh:bottomBorder type="SOLID" width="0.12 mm" color="#000000"/>
         <hh:diagonal type="SOLID" width="0.1 mm" color="#000000"/>
+      </hh:borderFill>
+      <hh:borderFill id="6" threeD="0" shadow="0" centerLine="NONE" breakCellSeparateLine="0">
+        <hh:slash type="NONE" Crooked="0" isCounter="0"/><hh:backSlash type="NONE" Crooked="0" isCounter="0"/>
+        <hh:leftBorder type="SOLID" width="0.12 mm" color="#000000"/><hh:rightBorder type="SOLID" width="0.12 mm" color="#000000"/>
+        <hh:topBorder type="SOLID" width="0.12 mm" color="#000000"/><hh:bottomBorder type="SOLID" width="0.12 mm" color="#000000"/>
+        <hh:diagonal type="SOLID" width="0.1 mm" color="#000000"/>
+        <hc:fillBrush>
+          <hc:winBrush faceColor="#F2F2F2" hatchColor="#999999" alpha="0"/>
+        </hc:fillBrush>
       </hh:borderFill>
     </hh:borderFills>`.trim();
 
@@ -307,12 +328,12 @@ function buildHeaderXml(): string {
     id: number,
     align: 'LEFT' | 'CENTER' | 'RIGHT' | 'JUSTIFY',
     lineSpacing: number,
-    opts?: { indent?: number; left?: number; prev?: number; next?: number },
+    opts?: { indent?: number; left?: number; prev?: number; next?: number; keepWithNext?: boolean },
   ) =>
     `<hh:paraPr id="${id}" tabPrIDRef="0" condense="0" fontLineHeight="0" snapToGrid="1" suppressLineNumbers="0" checked="0">` +
     `<hh:align horizontal="${align}" vertical="BASELINE"/>` +
     `<hh:heading type="NONE" idRef="0" level="0"/>` +
-    `<hh:breakSetting breakLatinWord="KEEP_WORD" breakNonLatinWord="KEEP_WORD" widowOrphan="0" keepWithNext="0" keepLines="0" pageBreakBefore="0" lineWrap="BREAK"/>` +
+    `<hh:breakSetting breakLatinWord="KEEP_WORD" breakNonLatinWord="KEEP_WORD" widowOrphan="0" keepWithNext="${opts?.keepWithNext ? 1 : 0}" keepLines="0" pageBreakBefore="0" lineWrap="BREAK"/>` +
     `<hh:autoSpacing eAsianEng="0" eAsianNum="0"/>` +
     `<hp:switch><hp:case hp:required-namespace="http://www.hancom.co.kr/hwpml/2016/HwpUnitChar">` +
     `<hh:margin><hc:intent value="${opts?.indent ?? 0}" unit="HWPUNIT"/><hc:left value="${opts?.left ?? 0}" unit="HWPUNIT"/><hc:right value="0" unit="HWPUNIT"/><hc:prev value="${opts?.prev ?? 0}" unit="HWPUNIT"/><hc:next value="${opts?.next ?? 0}" unit="HWPUNIT"/></hh:margin>` +
@@ -325,7 +346,7 @@ function buildHeaderXml(): string {
     `</hh:paraPr>`;
 
   const paraPropsXml = `
-    <hh:paraProperties itemCnt="10">
+    <hh:paraProperties itemCnt="11">
       ${paraProp(PARA_PR.LEFT, 'LEFT', 160, { next: 200 })}
       ${paraProp(PARA_PR.CENTER, 'CENTER', 160, { next: 600 })}
       ${paraProp(PARA_PR.RIGHT, 'RIGHT', 160)}
@@ -335,7 +356,8 @@ function buildHeaderXml(): string {
       ${paraProp(PARA_PR.INDENT_1, 'LEFT', 155, { left: 1200, prev: 300, next: 100 })}
       ${paraProp(PARA_PR.INDENT_2, 'LEFT', 150, { left: 2200, next: 150 })}
       ${paraProp(PARA_PR.FOOTNOTE, 'LEFT', 140, { left: 1000, indent: -1000, next: 120 })}
-      ${paraProp(PARA_PR.SECTION_GAP, 'LEFT', 160, { prev: 700, next: 250 })}
+      ${paraProp(PARA_PR.SECTION_GAP, 'LEFT', 160, { prev: 950, next: 250, keepWithNext: true })}
+      ${paraProp(PARA_PR.SUBSECTION_GAP, 'LEFT', 150, { prev: 650, next: 160, keepWithNext: true })}
     </hh:paraProperties>`.trim();
 
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>

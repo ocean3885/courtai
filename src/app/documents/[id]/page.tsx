@@ -5,6 +5,11 @@ import { useRouter, useParams } from 'next/navigation';
 import { DocumentViewer } from '@/components/ui/DocumentViewer';
 import { MainLayout } from '@/components/layout';
 import { escapeHTML } from '@/lib/html';
+import {
+    buildRehabilitationHwpxFromHtml,
+    downloadHwpxBlob,
+    rehabilitationHwpxFilename,
+} from '@/lib/rehabilitation-hwpx';
 
 interface DocumentDetail {
     id: number;
@@ -184,6 +189,24 @@ export default function DocumentDetailPage() {
 
 
 
+    const handleDownloadHwpx = () => {
+        if (activeTab === 'changes') {
+            alert('변경사항 탭은 HWPX 저장을 지원하지 않습니다.');
+            return;
+        }
+        const html = activeTab === 'creditor-list' ? document?.html_preview || '' : repaymentPlanHtml;
+        if (!html) {
+            alert('문서 내용을 찾을 수 없습니다.');
+            return;
+        }
+        const debtorName = document?.snapshot_data?.debtorInfo?.name || '';
+        const docTitle = activeTab === 'creditor-list' ? '개인회생채권자목록' : '변제계획안';
+        const bytes = buildRehabilitationHwpxFromHtml(html, {
+            title: debtorName ? `${docTitle} (${debtorName})` : docTitle,
+        });
+        downloadHwpxBlob(bytes, rehabilitationHwpxFilename(activeTab, debtorName));
+    };
+
     const formatChangeLog = (log: string) => {
         if (!log) return '';
         let formatted = log;
@@ -203,9 +226,9 @@ export default function DocumentDetailPage() {
 
     if (isLoading) {
         return (
-            <MainLayout>
-                <div className="flex justify-center items-center py-20">
-                    <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
+            <MainLayout wide>
+                <div className="flex items-center justify-center py-20">
+                    <div className="h-10 w-10 animate-spin rounded-full border-b-2 border-[#137975]"></div>
                 </div>
             </MainLayout>
         );
@@ -213,9 +236,9 @@ export default function DocumentDetailPage() {
 
     if (!document) {
         return (
-            <MainLayout>
-                <div className="text-center py-20">
-                    <p className="text-gray-600">문서를 찾을 수 없습니다.</p>
+            <MainLayout wide>
+                <div className="py-20 text-center">
+                    <p className="text-sm text-[#4b6086]">문서를 찾을 수 없습니다.</p>
                 </div>
             </MainLayout>
         );
@@ -223,82 +246,105 @@ export default function DocumentDetailPage() {
 
     return (
         <MainLayout wide>
-            <div className="max-w-full mx-auto px-4 py-8">
-                {/* 헤더 */}
-                <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                    <div>
-                        <h1 className="min-w-0 break-words text-xl font-bold text-gray-900 sm:text-2xl">{document.title}</h1>
-                        <p className="text-sm text-gray-500 mt-1">
-                            생성일: {new Date(document.created_at).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' })}
-                        </p>
-                    </div>
-                    <div className="flex w-full flex-wrap items-start gap-3 sm:w-auto sm:shrink-0">
-                        <button
-                            onClick={() => router.push('/case-list')}
-                            className="min-h-11 shrink-0 whitespace-nowrap px-4 bg-gray-100 text-gray-700 border border-gray-300 hover:bg-gray-200 rounded-lg transition-colors"
-                        >
-                            목록으로
-                        </button>
-                        <div className="flex flex-col items-end">
+            <div className="case-workspace w-full max-w-5xl px-4 py-3 text-[#17365d] md:px-6">
+                {/* 상단 통합 도구 모음 + 문서 탭 */}
+                <div className="sticky top-14 z-20 mb-3 overflow-hidden rounded-[4px] border border-[#dce2e8] bg-white/95 backdrop-blur print:hidden">
+                    <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                        <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2.5 gap-y-1">
+                            <h1 className="min-w-0 break-words border-l-4 border-[#137975] pl-2 text-[18px] font-bold tracking-tight text-[#17365d]">
+                                {document.title}
+                            </h1>
+                            <span className="text-xs font-normal text-[#4b6086]">
+                                생성일: {new Date(document.created_at).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' })}
+                            </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
                             <button
-                                onClick={handlePrint}
-                                className="min-h-11 shrink-0 whitespace-nowrap px-4 bg-blue-600 text-white hover:bg-blue-700 rounded-lg transition-colors flex items-center gap-2"
-                                title="인쇄 창에서 'PDF로 저장'을 선택할 수 있습니다."
+                                type="button"
+                                onClick={() => router.push('/case-list')}
+                                className="rounded-[3px] border border-[#bdc6d0] bg-white px-2.5 text-[13px] font-medium text-[#17365d] transition-colors hover:border-[#137975] hover:bg-[#f4f6f8]"
                             >
-                                <svg className="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                목록으로
+                            </button>
+                            <button
+                                type="button"
+                                onClick={handleDownloadHwpx}
+                                disabled={activeTab === 'changes'}
+                                title={activeTab === 'changes' ? '채권자목록 또는 변제계획안 탭에서 저장할 수 있습니다.' : undefined}
+                                className={`inline-flex items-center gap-1.5 rounded-[3px] border px-2.5 text-[13px] font-semibold transition-colors ${activeTab === 'changes'
+                                    ? 'cursor-not-allowed border-[#dce2e8] bg-[#f3f5f7] text-[#94a3b8]'
+                                    : 'border-[#137975] bg-[#e2f2f1] text-[#0d5c59] hover:bg-[#d2eae8]'
+                                    }`}
+                            >
+                                <svg className="h-3.5 w-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                                </svg>
+                                HWPX 저장
+                            </button>
+                            <button
+                                type="button"
+                                onClick={handlePrint}
+                                disabled={activeTab === 'changes'}
+                                className={`inline-flex items-center gap-1.5 rounded-[3px] border px-3 text-[13px] font-semibold transition-colors ${activeTab === 'changes'
+                                    ? 'cursor-not-allowed border-[#dce2e8] bg-[#f3f5f7] text-[#94a3b8]'
+                                    : 'border-[#137975] bg-[#137975] text-white hover:border-[#0d605e] hover:bg-[#0d605e]'
+                                    }`}
+                                title={activeTab === 'changes' ? '채권자목록 또는 변제계획안 탭에서 인쇄할 수 있습니다.' : "인쇄 창에서 'PDF로 저장'을 선택할 수 있습니다."}
+                            >
+                                <svg className="h-3.5 w-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
                                 </svg>
-                                인쇄 / PDF 저장
+                                인쇄
                             </button>
-                            <span className="text-xs text-gray-500 mt-1">(*인쇄 창에서 PDF 저장 가능)</span>
                         </div>
+                    </div>
+
+                    {/* 폴더형 문서 탭 */}
+                    <div className="flex items-end gap-1 border-t border-[#dce2e8] bg-[#f4f6f8] px-3 pt-1.5" role="tablist" aria-label="문서 항목 선택">
+                        <button
+                            type="button"
+                            role="tab"
+                            aria-selected={activeTab === 'creditor-list'}
+                            onClick={() => setActiveTab('creditor-list')}
+                            className={`whitespace-nowrap rounded-t-[3px]! rounded-b-none! border px-4 py-1 text-[13px] transition-colors ${activeTab === 'creditor-list'
+                                ? '-mb-px border-[#4b6086] border-b-white bg-white font-bold text-[#17365d] shadow-[inset_0_2px_0_0_#137975]'
+                                : 'border-[#dce2e8] border-b-transparent bg-[#edf1f5] font-normal text-[#4b6086] hover:bg-white hover:text-[#17365d]'
+                                }`}
+                        >
+                            채권자목록
+                        </button>
+                        <button
+                            type="button"
+                            role="tab"
+                            aria-selected={activeTab === 'repayment-plan'}
+                            onClick={() => setActiveTab('repayment-plan')}
+                            className={`whitespace-nowrap rounded-t-[3px]! rounded-b-none! border px-4 py-1 text-[13px] transition-colors ${activeTab === 'repayment-plan'
+                                ? '-mb-px border-[#4b6086] border-b-white bg-white font-bold text-[#17365d] shadow-[inset_0_2px_0_0_#137975]'
+                                : 'border-[#dce2e8] border-b-transparent bg-[#edf1f5] font-normal text-[#4b6086] hover:bg-white hover:text-[#17365d]'
+                                }`}
+                        >
+                            변제계획안
+                        </button>
+                        <button
+                            type="button"
+                            role="tab"
+                            aria-selected={activeTab === 'changes'}
+                            onClick={() => setActiveTab('changes')}
+                            className={`whitespace-nowrap rounded-t-[3px]! rounded-b-none! border px-4 py-1 text-[13px] transition-colors ${activeTab === 'changes'
+                                ? '-mb-px border-[#4b6086] border-b-white bg-white font-bold text-[#17365d] shadow-[inset_0_2px_0_0_#137975]'
+                                : 'border-[#dce2e8] border-b-transparent bg-[#edf1f5] font-normal text-[#4b6086] hover:bg-white hover:text-[#17365d]'
+                                }`}
+                        >
+                            변경사항
+                        </button>
                     </div>
                 </div>
 
-                {document.is_legacy && <p className="mb-4 rounded bg-amber-50 p-3 text-sm text-amber-900">이전 형식의 문서입니다. 저장된 입력값에 현재 계산식을 적용해 표시합니다. 확정본이 필요하면 사건에서 새 문서를 생성해주세요.</p>}
-                {/* 탭 메뉴 */}
-                <div className="mb-6">
-                    <div className="border-b border-gray-200">
-                        <nav className="-mb-px flex space-x-8">
-                            <button
-                                onClick={() => setActiveTab('creditor-list')}
-                                className={`
-                                    py-4 px-1 border-b-2 font-medium text-sm transition-colors
-                                    ${activeTab === 'creditor-list'
-                                        ? 'border-blue-500 text-blue-600'
-                                        : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
-                                    }
-                                `}
-                            >
-                                채권자목록
-                            </button>
-                            <button
-                                onClick={() => setActiveTab('repayment-plan')}
-                                className={`
-                                    py-4 px-1 border-b-2 font-medium text-sm transition-colors
-                                    ${activeTab === 'repayment-plan'
-                                        ? 'border-blue-500 text-blue-600'
-                                        : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
-                                    }
-                                `}
-                            >
-                                변제계획안
-                            </button>
-                            <button
-                                onClick={() => setActiveTab('changes')}
-                                className={`
-                                    py-4 px-1 border-b-2 font-medium text-sm transition-colors
-                                    ${activeTab === 'changes'
-                                        ? 'border-blue-500 text-blue-600'
-                                        : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
-                                    }
-                                `}
-                            >
-                                변경사항
-                            </button>
-                        </nav>
-                    </div>
-                </div>
+                {document.is_legacy && (
+                    <p className="mb-3 rounded-[4px] border border-amber-300 bg-amber-50 px-3 py-2 text-[13px] text-amber-900">
+                        이전 형식의 문서입니다. 저장된 입력값에 현재 계산식을 적용해 표시합니다. 확정본이 필요하면 사건에서 새 문서를 생성해주세요.
+                    </p>
+                )}
 
                 {/* 문서 미리보기 */}
                 {activeTab !== 'changes' ? (
@@ -308,16 +354,19 @@ export default function DocumentDetailPage() {
                         }} />
                     </DocumentViewer>
                 ) : (
-                        <div className="bg-white rounded-lg shadow-sm p-8 max-w-4xl w-full">
-                            <h2 className="text-xl font-bold text-gray-900 mb-6 border-b pb-3">📝 변경 이력</h2>
-                            {document.changes ? (
-                                <pre className="whitespace-pre-wrap text-sm text-gray-700 font-mono bg-gray-50 p-6 rounded-lg border border-gray-200 leading-relaxed">
-                                    {formatChangeLog(document.changes)}
-                                </pre>
-                            ) : (
-                                <p className="text-gray-500 text-center py-8">변경 이력이 없습니다.</p>
-                            )}
-                        </div>
+                    <section className="rounded-[4px] border border-[#dce2e8] bg-white p-4">
+                        <h2 className="mb-3 flex items-center gap-1.5 border-b border-[#4b6086] pb-1.5 text-sm font-bold text-[#17365d]">
+                            <span aria-hidden="true" className="text-[#137975]">▪</span>
+                            변경 이력
+                        </h2>
+                        {document.changes ? (
+                            <pre className="whitespace-pre-wrap rounded-[3px] border border-[#dce2e8] bg-[#f4f6f8] p-4 font-mono text-[13px] leading-relaxed text-[#17365d]">
+                                {formatChangeLog(document.changes)}
+                            </pre>
+                        ) : (
+                            <p className="py-8 text-center text-sm text-[#4b6086]">변경 이력이 없습니다.</p>
+                        )}
+                    </section>
                 )}
             </div>
         </MainLayout>

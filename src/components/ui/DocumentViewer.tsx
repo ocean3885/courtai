@@ -22,18 +22,20 @@ export function DocumentViewer({ children }: { children: ReactNode }) {
   const fit = Math.min(1, Math.max(0.1, (width - 24) / paperWidth));
   const scale = zoom ?? fit;
   return (
-    <section className="document-viewer min-w-0 rounded-xl border border-slate-200 bg-slate-100" aria-label="문서 미리보기">
-      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 bg-white p-3 print:hidden" role="group" aria-label="문서 확대 및 축소">
-        <button type="button" className="viewer-button" onClick={() => setZoom(null)} aria-pressed={zoom === null}>화면에 맞추기</button>
-        <button type="button" className="viewer-button" aria-label="문서 축소" onClick={() => setZoom(Math.max(0.25, scale - 0.1))} disabled={scale <= 0.25}>−</button>
-        <output className="min-w-12 text-center text-sm tabular-nums" aria-live="polite">{Math.round(scale * 100)}%</output>
-        <button type="button" className="viewer-button" aria-label="문서 확대" onClick={() => setZoom(Math.min(1.5, scale + 0.1))} disabled={scale >= 1.5}>+</button>
-        <button type="button" className="viewer-button" onClick={() => setZoom(1)} aria-pressed={zoom === 1}>100%</button>
-        <p className="w-full text-xs text-slate-500">작게 보이면 확대하세요. 확대 후 문서를 좌우로 밀어 확인할 수 있습니다.</p>
+    <section className="document-viewer min-w-0 overflow-hidden rounded-[4px] border border-[#dce2e8] bg-[#edf1f5]" aria-label="문서 미리보기">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#dce2e8] bg-[#f4f6f8] px-3 py-2 print:hidden" role="group" aria-label="문서 확대 및 축소">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button type="button" className="viewer-button" onClick={() => setZoom(null)} aria-pressed={zoom === null}>화면에 맞추기</button>
+          <button type="button" className="viewer-button" aria-label="문서 축소" onClick={() => setZoom(Math.max(0.25, scale - 0.1))} disabled={scale <= 0.25}>−</button>
+          <output className="min-w-11 text-center text-[13px] font-semibold text-[#17365d] tabular-nums" aria-live="polite">{Math.round(scale * 100)}%</output>
+          <button type="button" className="viewer-button" aria-label="문서 확대" onClick={() => setZoom(Math.min(1.5, scale + 0.1))} disabled={scale >= 1.5}>+</button>
+          <button type="button" className="viewer-button" onClick={() => setZoom(1)} aria-pressed={zoom === 1}>100%</button>
+        </div>
+        <p className="text-xs text-[#4b6086]">작게 보이면 확대하세요. 확대 후 문서를 좌우로 밀어 확인할 수 있습니다.</p>
       </div>
-      <div ref={viewport} className="document-viewport overflow-auto p-3" tabIndex={0} aria-label="확대된 문서 이동 영역">
+      <div ref={viewport} className="document-viewport overflow-auto p-3 sm:p-4" tabIndex={0} aria-label="확대된 문서 이동 영역">
         <div className="document-scaled-space relative mx-auto" style={{ width: paperWidth * scale, height: height ? height * scale : undefined }}>
-          <div ref={content} className="document-scaled-content flow-root origin-top-left" style={{ width: paperWidth, transform: `scale(${scale})` }}>
+          <div ref={content} className="document-scaled-content flow-root origin-top-left bg-white ring-1 ring-[#dce2e8]" style={{ width: paperWidth, transform: `scale(${scale})` }}>
             {children}
           </div>
         </div>
