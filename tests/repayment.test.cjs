@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const load = require('./load-ts.cjs')();
-const { calculateRepayment } = load('src/lib/repayment-calculator.ts');
+const { calculatePresentValue, calculateRepayment, creditorBaseDebt } = load('src/lib/repayment-calculator.ts');
 const c = (id, principal, isPreferential = false) => ({ id, number: id, name: id, principal, isPreferential });
 const p = (monthly, months, seized = 0) => ({ monthlyActualAvailableIncome: monthly,
   repaymentPeriod: { months }, seizedReservesStatus: seized ? 'yes' : 'no', seizedReservesAmount: seized });
@@ -53,4 +53,31 @@ test('randomized schedules conserve money, respect priority and never overpay', 
     for(const c of creditors)assert.ok(paid.get(c.id)<=c.principal);
     assert.equal([...paid.values()].reduce((a,b)=>a+b,0),Math.min(monthly*months,creditors.reduce((s,c)=>s+c.principal,0)));
   }
+});
+test('preferential creditors include interest while regular creditors stay principal-only', () => {
+  const pref = { ...c('p', 100, true), interest: 25 };
+  const reg = { ...c('r', 500, false), interest: 100 };
+  assert.equal(creditorBaseDebt(pref), 125);
+  assert.equal(creditorBaseDebt(reg), 500);
+  const result = calculateRepayment([pref, reg], p(100, 7));
+  assert.equal(result.schedule[0].payments.p, 100);
+  assert.equal(result.schedule[0].payments.r || 0, 0);
+  assert.equal(result.schedule[1].payments.p, 25);
+  assert.equal(result.schedule[1].payments.r, 75);
+  assert.equal(result.creditorTotals.find(t => t.creditorId === 'p').totalPayment, 125);
+  assert.equal(result.creditorTotals.find(t => t.creditorId === 'r').totalPayment, 500);
+  assert.equal(result.schedule[6].total, 25);
+});
+test('calculatePresentValue matches saving period and leibniz discounting', () => {
+  const result = calculateRepayment([c('a', 10000000)], p(100000, 36));
+  const pv = calculatePresentValue(result.schedule, false);
+  assert.equal(pv.savingPeriodMonths, 3);
+  assert.equal(pv.inputPeriodMonths, 33);
+  assert.equal(pv.savingAmountA, 300000);
+  assert.ok(pv.inputAmountB > 0 && pv.inputAmountB < 3300000);
+  assert.equal(pv.presentValue, pv.savingAmountA + pv.inputAmountB);
+  const seized = calculatePresentValue(calculateRepayment([c('a', 10000000)], p(100000, 36, 500000)).schedule, true);
+  assert.equal(seized.savingPeriodMonths, 1);
+  assert.equal(seized.inputPeriodMonths, 35);
+  assert.equal(seized.savingAmountA, 500000);
 });

@@ -240,10 +240,10 @@ test('예시 기본값 저장 경고는 미수정 시 경고하고 수정 시 �
   assert.deepEqual(findCaseExamplePlaceholderWarnings(example, data), []);
 });
 
-test('CaseExamplePicker 버튼은 일반 모드와 예시 모드 라벨을 구분한다', () => {
+test('CaseExamplePicker 버튼은 일반 모드와 예시 모드 모두 예시 라벨로 표시한다', () => {
   const normalHtml = renderToStaticMarkup(React.createElement(CaseExamplePicker, { practice: false }));
   assert.ok(normalHtml.includes('>예시</button>'));
 
   const practiceHtml = renderToStaticMarkup(React.createElement(CaseExamplePicker, { practice: true }));
-  assert.ok(practiceHtml.includes('>다른 예시</button>'));
+  assert.ok(practiceHtml.includes('>예시</button>'));
 });

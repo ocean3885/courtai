@@ -9,29 +9,26 @@ function show(dialog: HTMLDialogElement | null) {
 }
 
 export function ExamplePicker({
-  practice,
   onSelect,
 }: {
-  practice: boolean;
+  practice?: boolean;
   onSelect?: (example: CaseExample) => boolean;
 }) {
   const [open, setOpen] = useState(false);
   return <>
     <button type="button" className="lc-example-link" aria-haspopup="dialog" onClick={() => setOpen(true)}>
-      {practice ? '다른 예시' : '예시'}
+      예시
     </button>
-    <ExampleDialog open={open} practice={practice} onSelect={onSelect} close={() => setOpen(false)} />
+    <ExampleDialog open={open} onSelect={onSelect} close={() => setOpen(false)} />
   </>;
 }
 
 function ExampleDialog({
   open,
-  practice,
   onSelect,
   close,
 }: {
   open: boolean;
-  practice: boolean;
   onSelect?: (example: CaseExample) => boolean;
   close: () => void;
 }) {
@@ -63,14 +60,8 @@ function ExampleDialog({
             className="lc-example-row"
             key={row.id}
             href={`/litigation-costs?example=${row.id}`}
-            target={practice ? undefined : '_blank'}
-            rel={practice ? undefined : 'noopener noreferrer'}
             onClick={e => {
               const dialog = e.currentTarget.closest('dialog');
-              if (!practice) {
-                dialog?.close();
-                return;
-              }
               if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
                 dialog?.close();
                 return;
@@ -78,21 +69,20 @@ function ExampleDialog({
               if (onSelect) {
                 e.preventDefault();
                 if (onSelect(row)) dialog?.close();
+              } else {
+                dialog?.close();
               }
             }}
           >
             <span>{row.no}</span>
             <span><b>{row.title}</b><small>{row.order}</small></span>
-            <span>{row.level}</span><span>{row.sides}</span><span>{practice ? row.difficulty : `${row.difficulty} ↗`}</span>
+            <span>{row.level}</span><span>{row.sides}</span><span>{row.difficulty}</span>
           </a>
         ))}
         {!rows.length && <p className="p-5 text-center">일치하는 예시가 없습니다. 다른 검색어나 유형을 선택하세요.</p>}
       </div>
       <footer>
-        <b aria-live="polite">{rows.length}건</b> ·{' '}
-        {practice
-          ? '선택하면 현재 탭에서 다른 예시로 전환됩니다. 바로 수정해 내 사건으로 저장할 수 있습니다.'
-          : '선택하면 새 탭에 예시가 입력됩니다. 바로 수정해 내 사건으로 저장할 수 있습니다.'}
+        <b aria-live="polite">{rows.length}건</b> · 선택하면 현재 탭에 예시가 입력됩니다. 바로 수정해 내 사건으로 저장할 수 있습니다.
       </footer>
     </dialog>
   );

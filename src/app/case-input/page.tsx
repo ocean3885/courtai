@@ -4,13 +4,19 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { validateCase } from '@/lib/case-validation';
+import { calculatePresentValue, calculateRepayment } from '@/lib/repayment-calculator';
 import { MainLayout } from '@/components/layout';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { DebtorInfoForm } from './components/DebtorInfoForm';
 import { CreditorInfoForm } from './components/CreditorInfoForm';
 import { PlanInfoForm } from './components/PlanInfoForm';
 import { CaseExamplePicker } from './components/CaseExamplePicker';
-import { formatCurrency } from './utils';
+import {
+    applyCreditorFieldUpdate,
+    formatCurrency,
+    isValidBirthDate,
+    removeSubrogatedFromCreditor,
+} from './utils';
 import type {
     DebtorInfo,
     SubrogatedCreditor,
@@ -48,7 +54,7 @@ const createInitialRepaymentPlan = (): RepaymentPlan => ({
     monthlyTrusteeFee: 0,
     otherEstateClaims: 0,
     monthlyActualAvailableIncome: 0,
-    repaymentCount: 0,
+    repaymentCount: 36,
     totalActualAvailableIncome: 0,
     liquidationValue: 0,
     seizedReservesStatus: 'no',
@@ -102,6 +108,11 @@ function CreditorListContent() {
     useEffect(() => {
         if (generationError) document.getElementById('generation-error')?.focus();
     }, [generationError]);
+    useEffect(() => {
+        if (!saveMessage || messageType !== 'success') return;
+        const timer = setTimeout(() => setSaveMessage(''), 3000);
+        return () => clearTimeout(timer);
+    }, [saveMessage, messageType]);
 
     const currentSnapshot = useMemo(
         () => serializeCaseSnapshot({ title, debtorInfo, creditors, repaymentPlan }),
@@ -294,18 +305,20 @@ function CreditorListContent() {
     }, [repaymentPlan.monthlyActualAvailableIncome, repaymentPlan.repaymentPeriod.months, repaymentPlan.totalActualAvailableIncome]);
 
     const isLoggedIn = !!user;
-    const hasRequiredDebtorInfo = debtorInfo.name.trim().length > 0 && debtorInfo.birthDate.trim().length === 8;
+    const hasRequiredDebtorInfo =
+        debtorInfo.name.trim().length > 0 && isValidBirthDate(debtorInfo.birthDate.trim());
 
-    const handleAddCreditor = () => {
+    const handleAddCreditor = (): string => {
         const nextNumber = creditors.length > 0
             ? Math.max(...creditors.map(c => parseInt(c.number) || 0)) + 1
             : 1;
+        const id = Date.now().toString();
 
         setCreditors([
             ...creditors,
             {
                 isSecured: false,
-                id: Date.now().toString(),
+                id,
                 number: nextNumber.toString(),
                 name: '',
                 reason: '',
@@ -321,6 +334,7 @@ function CreditorListContent() {
                 isPreferential: false,
             }
         ]);
+        return id;
     };
 
     const handleRemoveCreditor = (id: string) => {
@@ -328,65 +342,7 @@ function CreditorListContent() {
     };
 
     const updateCreditor = (id: string, field: keyof Creditor, value: string | number | boolean | string[]) => {
-        setCreditors(creditors.map(c => {
-            if (c.id === id) {
-                // 대위변제자 체크 시 초기 데이터 생성
-                if (field === 'isSubrogated') {
-                    if (value === true) {
-                        // 이미 데이터가 있다면 유지, 없다면 초기화
-                        const hasData = (c.subrogatedList && c.subrogatedList.length > 0) || c.subrogationData;
-                        if (!hasData) {
-                            return {
-                                ...c,
-                                [field]: value,
-                                subrogatedList: [{
-                                    id: Date.now().toString() + '-sub-1',
-                                    number: `${c.number}-1`,
-                                    name: '',
-                                    reason: '',
-                                    address: '',
-                                    phone: '',
-                                    fax: '',
-                                    principal: 0,
-                                    damages: 0,
-                                    interest: 0,
-                                    interestStartDate: '',
-                                    interestRate: '약정',
-                                    baseDate: c.baseDate,
-                                }]
-                            } as Creditor;
-                        }
-                    } else {
-                        // 체크 해제 시 데이터 초기화 (삭제)
-                        return {
-                            ...c,
-                            [field]: value,
-                            subrogatedList: [] as SubrogatedCreditor[],
-                            subrogationData: undefined
-                        } as Creditor;
-                    }
-                }
-
-                if (field === 'isSecured' && value === true && !c.securedData) {
-                    return {
-                        ...c,
-                        [field]: value,
-                        securedData: {
-                            currentAmount: 0,
-                            expectedRepaymentAmount: 0,
-                            unrepayableAmount: 0,
-                            securedRehabilitationAmount: 0,
-                            maxAmount: 0,
-                            collateralObject: '',
-                            securedRightDetails: '',
-                            expectedLiquidationValue: '',
-                        }
-                    } as Creditor;
-                }
-                return { ...c, [field]: value } as Creditor;
-            }
-            return c;
-        }));
+        setCreditors(creditors.map(c => (c.id === id ? applyCreditorFieldUpdate(c, field, value) : c)));
     };
 
     const handleAddSubrogation = (creditorId: string) => {
@@ -425,18 +381,7 @@ function CreditorListContent() {
     };
 
     const handleRemoveSubrogation = (creditorId: string, subId: string) => {
-        setCreditors(creditors.map(c => {
-            if (c.id === creditorId && c.subrogatedList) {
-                const updatedList = c.subrogatedList.filter(s => s.id !== subId);
-                // 번호 재정렬 (예: 2-1, 2-3 -> 2-1, 2-2)
-                const reindexedList = updatedList.map((s, index) => ({
-                    ...s,
-                    number: `${c.number}-${index + 1}`
-                }));
-                return { ...c, subrogatedList: reindexedList };
-            }
-            return c;
-        }));
+        setCreditors(creditors.map(c => (c.id === creditorId ? removeSubrogatedFromCreditor(c, subId) : c)));
     };
 
     const updateSubrogation = (creditorId: string, subId: string, field: keyof SubrogatedCreditor, value: string | number) => {
@@ -500,22 +445,16 @@ function CreditorListContent() {
     };
 
     const handleSelectExample = (next: CaseInputExample): boolean => {
-        if (isDirty && !window.confirm('현재 수정한 내용을 지우고 다른 예시로 전환할까요?')) {
+        const hasUnsavedInput =
+            isDirty ||
+            (!activeExample &&
+                !loadedId &&
+                (title.trim().length > 0 || debtorInfo.name.trim().length > 0 || creditors.length > 0));
+        if (hasUnsavedInput && !window.confirm('현재 입력 중인 내용을 지우고 예시를 불러올까요?')) {
             return false;
         }
         router.push(`/case-input?example=${next.id}`);
         return true;
-    };
-
-    const handleResetExample = () => {
-        if (!activeExample) return;
-        if (isDirty && !window.confirm('예시에서 수정한 내용을 지우고 처음 값으로 돌아갈까요?')) {
-            return;
-        }
-        applyExampleData(activeExample);
-        setMessageType('success');
-        setSaveMessage('예시를 처음 값으로 되돌렸습니다.');
-        setTimeout(() => setSaveMessage(''), 3000);
     };
 
     const handleStartNewCase = () => {
@@ -534,34 +473,14 @@ function CreditorListContent() {
         setActiveTab('debtor');
         setMessageType('success');
         setSaveMessage('새 사건을 입력합니다.');
-        setTimeout(() => setSaveMessage(''), 3000);
         if (caseId || exampleId || loadTemp) {
             router.replace('/case-input');
         }
     };
 
-    const openDocumentPreview = () => {
-        setGenerationError('');
-        try {
-            const previewTitle = title.trim() || (activeExample ? activeExample.title : '체험용 문서');
-            validateCase(previewTitle, { debtorInfo, creditors, repaymentPlan }, true);
-            const tempData = {
-                title: previewTitle,
-                data: { debtorInfo, creditors, repaymentPlan },
-                ...(activeExample ? { exampleId: activeExample.id } : {}),
-            };
-            localStorage.setItem('temp_case_data', JSON.stringify(tempData));
-            router.push('/documents/preview');
-        } catch (error: unknown) {
-            console.error('Preview error:', error);
-            const message = error instanceof Error ? error.message : '알 수 없는 오류';
-            setGenerationError(message);
-        }
-    };
-
     const handleSave = async () => {
         if (!hasRequiredDebtorInfo) {
-            alert('채무자 이름과 생년월일 8자리를 입력해주세요.');
+            alert('채무자 이름과 유효한 생년월일 8자리를 입력해주세요.');
             return;
         }
 
@@ -625,7 +544,6 @@ function CreditorListContent() {
                 }));
                 setMessageType('success');
                 setSaveMessage('저장되었습니다.');
-                setTimeout(() => setSaveMessage(''), 3000);
             } else {
                 const failure = await res.json();
                 setMessageType('error');
@@ -675,7 +593,6 @@ function CreditorListContent() {
 
                 setMessageType('success');
                 setSaveMessage('미리보기 문서를 준비했습니다.');
-                setTimeout(() => setSaveMessage(''), 2000);
 
                 router.push('/documents/preview');
                 return;
@@ -699,7 +616,6 @@ function CreditorListContent() {
                 const data = await res.json();
                 setMessageType('success');
                 setSaveMessage('채권자목록 및 변제계획안이 생성되었습니다.');
-                setTimeout(() => setSaveMessage(''), 2000);
 
                 // 생성된 문서 상세보기 페이지로 이동
                 router.push(`/documents/${data.documentId}`);
@@ -728,6 +644,19 @@ function CreditorListContent() {
         () => (activeExample ? summarizeCaseMetrics(creditors, repaymentPlan) : null),
         [activeExample, creditors, repaymentPlan],
     );
+
+    const presentValue = useMemo(() => {
+        if (!creditors.length) return undefined;
+        try {
+            const { schedule } = calculateRepayment(creditors, repaymentPlan);
+            const hasSeized =
+                repaymentPlan.seizedReservesStatus === 'yes' &&
+                Number(repaymentPlan.seizedReservesAmount) > 0;
+            return calculatePresentValue(schedule, hasSeized).presentValue;
+        } catch {
+            return undefined;
+        }
+    }, [creditors, repaymentPlan]);
 
 
     const filteredLists = savedLists.filter(list => list.title.toLowerCase().includes(searchTerm.toLowerCase()));
@@ -790,6 +719,13 @@ function CreditorListContent() {
                                 practice={Boolean(activeExample)}
                                 onSelect={handleSelectExample}
                             />
+                            <button
+                                type="button"
+                                onClick={handleStartNewCase}
+                                className="rounded-[3px] border border-[#bdc6d0] bg-white px-2.5 text-[13px] font-medium text-[#17365d] transition-colors hover:border-[#137975] hover:bg-[#f4f6f8]"
+                            >
+                                새 사건
+                            </button>
                             {isLoggedIn && (
                                 <>
                                     <button
@@ -810,15 +746,6 @@ function CreditorListContent() {
                                     >
                                         {isSaving ? '저장 중...' : '저장'}
                                     </button>
-                                    {loadedId && (
-                                        <button
-                                            type="button"
-                                            onClick={handleStartNewCase}
-                                            className="rounded-[3px] border border-[#bdc6d0] bg-white px-2.5 text-[13px] font-medium text-[#4b6086] transition-colors hover:border-[#137975] hover:text-[#17365d]"
-                                        >
-                                            새로작성
-                                        </button>
-                                    )}
                                 </>
                             )}
                         </div>
@@ -902,29 +829,6 @@ function CreditorListContent() {
                         <p className="mt-1.5 rounded-[3px] bg-[#e2f2f1] px-2.5 py-1 text-[13px] text-[#0d5c59]">
                             예시 내용을 수정해 저장 없이 바로 문서 미리보기를 확인하거나, 내 사건으로 저장할 수 있습니다.
                         </p>
-                        <div className="mt-2 flex flex-wrap gap-1.5">
-                            <button
-                                type="button"
-                                onClick={openDocumentPreview}
-                                className="rounded-[3px] border border-[#137975] bg-[#137975] px-2.5 text-[13px] font-semibold text-white transition-colors hover:bg-[#0d605e]"
-                            >
-                                문서 미리보기
-                            </button>
-                            <button
-                                type="button"
-                                onClick={handleResetExample}
-                                className="rounded-[3px] border border-[#bdc6d0] bg-white px-2.5 text-[13px] font-medium text-[#17365d] transition-colors hover:border-[#137975] hover:bg-[#e2f2f1]"
-                            >
-                                예시 초기화
-                            </button>
-                            <button
-                                type="button"
-                                onClick={handleStartNewCase}
-                                className="rounded-[3px] border border-[#bdc6d0] bg-white px-2.5 text-[13px] font-medium text-[#4b6086] transition-colors hover:border-[#137975] hover:bg-[#f4f6f8] hover:text-[#17365d]"
-                            >
-                                새 사건 작성
-                            </button>
-                        </div>
                     </details>
                 )}
 
@@ -972,6 +876,7 @@ function CreditorListContent() {
                             onGenerate={handleGenerate}
                             isGenerating={isGenerating}
                             canGenerate={true}
+                            presentValue={presentValue}
                             generateLabel={!isLoggedIn || (activeExample && !loadedId) ? '문서 미리보기' : '문서 생성'}
                             onPrevStep={() => { setActiveTab('creditor'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
                         />

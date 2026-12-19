@@ -9,6 +9,7 @@ interface PlanInfoFormProps {
     onGenerate: () => void;
     isGenerating: boolean;
     canGenerate?: boolean;
+    presentValue?: number;
     generateLabel?: string;
     onPrevStep?: () => void;
 }
@@ -73,6 +74,7 @@ export function PlanInfoForm({
     onGenerate,
     isGenerating,
     canGenerate = true,
+    presentValue,
     generateLabel = '문서 생성',
     onPrevStep
 }: PlanInfoFormProps) {
@@ -308,6 +310,12 @@ export function PlanInfoForm({
                     <ResultBox label="월실제가용소득 ⑦ (③-⑤-⑥)" value={repaymentPlan.monthlyActualAvailableIncome} />
                     <ResultBox label="총실제가용소득 ⑨ (⑦×⑧)" value={repaymentPlan.totalActualAvailableIncome} />
                 </div>
+                {repaymentPlan.liquidationValue > 0 && presentValue !== undefined && presentValue < repaymentPlan.liquidationValue && (
+                    <div role="alert" className="mt-2.5 rounded-[4px] border border-amber-300 bg-amber-50 px-3 py-2 text-[13px] text-amber-900 tabular-nums">
+                        <strong>청산가치 미달 주의</strong> · 현재가치({formatCurrency(presentValue)}원)가 청산가치({formatCurrency(repaymentPlan.liquidationValue)}원)보다{' '}
+                        {formatCurrency(repaymentPlan.liquidationValue - presentValue)}원 부족합니다. 변제기간·월 가용소득 또는 청산가치를 확인하세요.
+                    </div>
+                )}
             </Section>
 
             <nav className="sticky bottom-2 z-20 flex flex-wrap items-center justify-between gap-2.5 rounded-[4px] border border-[#dce2e8] bg-white/95 px-3.5 py-2.5 shadow-md backdrop-blur" aria-label="입력 단계 이동">

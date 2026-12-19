@@ -1,6 +1,13 @@
 import type { DebtorInfo, Creditor, RepaymentPlan, SecuredCreditorData } from '@/app/case-input/types';
 import { formatCurrency, parseCurrency } from '@/app/case-input/utils';
-import { calculateRepayment, flattenCreditors, getRepaymentCount, type CalculationCreditor } from './repayment-calculator';
+import {
+  calculatePresentValue,
+  calculateRepayment,
+  creditorBaseDebt,
+  flattenCreditors,
+  getRepaymentCount,
+  type CalculationCreditor,
+} from './repayment-calculator';
 import { escapeDocumentData } from './html';
 
 export interface RepaymentPlanData {
@@ -25,42 +32,6 @@ export interface CreditorTotal {
   repaymentRate: number;
 }
 
-// 월단위 라이프니츠 수치표 (누적 계수)
-// Index: 월 (0~70)
-const LEIBNIZ_CUMULATIVE = [
-  0,
-  0.99585062, 1.98756908, 2.97517253, 3.95867804, 4.93810261,
-  5.91346318, 6.88477661, 7.85205970, 8.81532916, 9.77460165,
-  10.72989376, 11.68122200, 12.62860283, 13.57205261, 14.51158766,
-  15.44722422, 16.37897848, 17.30686654, 18.23090443, 19.15110815,
-  20.06749359, 20.98007661, 21.88887297, 22.79389839, 23.69516853,
-  24.59269895, 25.48650517, 26.37660266, 27.26300680, 28.14573291,
-  29.02479626, 29.90021205, 30.77199540, 31.64016139, 32.50472504,
-  33.36570128, 34.22310501, 35.07695105, 35.92725416, 36.77402904,
-  37.61729033, 38.45705261, 39.29333040, 40.12613816, 40.95549028,
-  41.78140111, 42.60388492, 43.42295594, 44.23862832, 45.05091617,
-  45.85983353, 46.66539439, 47.46761267, 48.26650224, 49.06207692,
-  49.85435046, 50.64333656, 51.42904885, 52.21150093, 52.99070632,
-  53.76667850, 54.53943087, 55.30897680, 56.07532959, 56.83850250,
-  57.59850871, 58.35536137, 59.10907357, 59.85965832, 60.60712862
-];
-
-/**
- * 누적 라이프니츠 계수 가져오기
- */
-function getCumulativeLeibniz(month: number): number {
-  if (month <= 0) return 0;
-  // 표 범위 내
-  if (month < LEIBNIZ_CUMULATIVE.length) {
-    return LEIBNIZ_CUMULATIVE[month];
-  }
-  // 표 범위 초과 시 공식 사용 (연 5%, 월복리)
-  const r = 0.05 / 12;
-  // 공식: (1 - (1+r)^-n) / r
-  const val = (1 - Math.pow(1 + r, -month)) / r;
-  return Math.round(val * 100000000) / 100000000;
-}
-
 /**
  * 변제계획안 날짜 포맷팅 (예: [2024]년 [06]월 [05]일)
  */
@@ -72,108 +43,89 @@ function formatDateForPeriod(dateStr: string): string {
 }
 
 /**
- * 변제예정액표 테이블 생성 (회차별로 그룹화)
+ * 가용소득 산정 요약 표 렌더링 (기타 재단채권 유무에 따라 7열 / 8열)
+ */
+function renderIncomeSummaryTable(
+  values: {
+    monthlyAverageIncome: number;
+    monthlyAverageLivingCost: number;
+    monthlyAverageAvailableIncome: number;
+    monthlyTrusteeFee: number;
+    otherEstateClaims: number;
+    monthlyActualAvailableIncome: number;
+    repaymentCount: number;
+    totalActualAvailableIncome: number;
+    totalRepaymentAmount: number;
+  },
+  marginTop?: string,
+): string {
+  const hasOther = values.otherEstateClaims > 0;
+  const styleAttr = marginTop ? ` style="margin-top: ${marginTop};"` : '';
+  const capNote =
+    values.totalRepaymentAmount < values.totalActualAvailableIncome
+      ? `<div class="note">※ 채권 전액(100%) 변제 한도 적용으로 실제 총 변제예정액은 ${formatCurrency(values.totalRepaymentAmount)}원입니다.</div>`
+      : '';
+  return `
+    <table class="income-table"${styleAttr}>
+      <thead>
+        <tr>
+          <th>① 월 평균<br>수입</th>
+          <th>② 월 평균<br>생계비</th>
+          <th>③ 월 평균<br>가용소득<br>(① - ②)</th>
+          <th>④ 월<br>회생위원<br>보수</th>
+          ${hasOther ? '<th>⑤ 기타<br>재단채권</th>' : ''}
+          <th>${hasOther ? '⑥' : '⑤'} 월 실제<br>가용소득<br>(${hasOther ? '③ - ④ - ⑤' : '③ - ④'})</th>
+          <th>${hasOther ? '⑦' : '⑥'} 변제 횟수<br>(월 단위로<br>환산)</th>
+          <th>${hasOther ? '⑧' : '⑦'} 총 실제<br>가용소득<br>(${hasOther ? '⑥ x ⑦' : '⑤ x ⑥'})</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>${formatCurrency(values.monthlyAverageIncome)}</td>
+          <td>${formatCurrency(values.monthlyAverageLivingCost)}</td>
+          <td>${formatCurrency(values.monthlyAverageAvailableIncome)}</td>
+          <td>${formatCurrency(values.monthlyTrusteeFee)}</td>
+          ${hasOther ? `<td>${formatCurrency(values.otherEstateClaims)}</td>` : ''}
+          <td>${formatCurrency(values.monthlyActualAvailableIncome)}</td>
+          <td>${values.repaymentCount}</td>
+          <td>${formatCurrency(values.totalActualAvailableIncome)}</td>
+        </tr>
+      </tbody>
+    </table>
+    ${capNote}
+  `;
+}
+
+/**
+ * 변제예정액표 테이블 생성 (회차별 지급 패턴이 동일한 연속 회차로 그룹화)
  */
 function generateRepaymentPlanTables(
   creditors: CalculationCreditor[],
   schedule: RepaymentScheduleRow[],
-  monthlyActualAvailableIncome: number,
   repaymentCount: number,
-  seizedReservesAmount: number = 0
+  totalRepaymentAmount: number,
 ): string {
+  const groups: { startRound: number; endRound: number; creditors: CalculationCreditor[]; signature: string }[] = [];
+  let lastActiveRound = 0;
 
-  // 우선변제권 채권자가 있는지 확인
-  const preferentialCreditors = creditors.filter(c => c.isPreferential);
-  const hasPreferential = preferentialCreditors.length > 0;
-
-  // 회차를 그룹으로 나누기
-  let groups: { startRound: number; endRound: number; creditors: CalculationCreditor[] }[] = [];
-
-  if (hasPreferential) {
-    const regularCreditors = creditors.filter(c => !c.isPreferential);
-
-    // 우선변제권자만 배당받는 마지막 회차와 완납되는 회차 찾기
-    let lastPreferentialOnlyRound = 0;
-    let preferentialEndRound = 0;
-
-    for (let i = 0; i < schedule.length; i++) {
-      const row = schedule[i];
-      const hasPreferentialPayment = preferentialCreditors.some(c => (row.payments[c.id] || 0) > 0);
-      const hasRegularPayment = regularCreditors.some(c => (row.payments[c.id] || 0) > 0);
-
-      if (hasPreferentialPayment) {
-        preferentialEndRound = row.round;
-        // 우선변제권자만 배당받는 회차
-        if (!hasRegularPayment) {
-          lastPreferentialOnlyRound = row.round;
-        }
-      }
+  for (const row of schedule) {
+    if (row.total <= 0) continue;
+    lastActiveRound = row.round;
+    const active = creditors.filter(c => (row.payments[c.id] || 0) > 0);
+    const signature = active.map(c => `${c.id}:${row.payments[c.id]}`).join('|');
+    const last = groups[groups.length - 1];
+    if (last && last.signature === signature && last.endRound === row.round - 1) {
+      last.endRound = row.round;
+    } else {
+      groups.push({ startRound: row.round, endRound: row.round, creditors: active, signature });
     }
-
-    // 그룹 1: 우선변제권자만 배당받는 회차 (1~8회차)
-    if (lastPreferentialOnlyRound >= 1) {
-      groups.push({
-        startRound: 1,
-        endRound: lastPreferentialOnlyRound,
-        creditors: preferentialCreditors
-      });
-    }
-
-    // 그룹 2: 우선변제권자 완납 회차 (9회차 - 모든 채권자 표시)
-    if (preferentialEndRound > lastPreferentialOnlyRound) {
-      groups.push({
-        startRound: preferentialEndRound,
-        endRound: preferentialEndRound,
-        creditors: creditors // 모든 채권자
-      });
-    }
-
-    // 그룹 3: 일반 채권자만 배당받는 회차 (10~36회차)
-    if (regularCreditors.length > 0 && preferentialEndRound < repaymentCount) {
-      groups.push({
-        startRound: preferentialEndRound + 1,
-        endRound: repaymentCount,
-        creditors: regularCreditors
-      });
-    }
-  } else {
-    // 우선변제권 없으면 전체를 하나의 그룹으로
-    groups.push({
-      startRound: 1,
-      endRound: repaymentCount,
-      creditors: creditors
-    });
   }
 
-  // 압류적립금이 있는 경우 1회차 분리 로직 적용
-  if (seizedReservesAmount > 0 && schedule.length > 1) {
-    const newGroups: { startRound: number; endRound: number; creditors: CalculationCreditor[] }[] = [];
-
-    groups.forEach(group => {
-      // 그룹이 1회차를 포함하고, 1회차보다 더 긴 경우 분리
-      if (group.startRound === 1 && group.endRound > 1) {
-        // 1회차 그룹
-        newGroups.push({
-          startRound: 1,
-          endRound: 1,
-          creditors: group.creditors
-        });
-        // 나머지 그룹 (2 ~ end)
-        newGroups.push({
-          startRound: 2,
-          endRound: group.endRound,
-          creditors: group.creditors
-        });
-      } else {
-        newGroups.push(group);
-      }
-    });
-
-    groups = newGroups;
+  if (groups.length === 0) {
+    groups.push({ startRound: 1, endRound: repaymentCount, creditors, signature: '' });
   }
 
   let html = '';
-
 
   // 각 그룹별 테이블 생성
   groups.forEach(group => {
@@ -183,20 +135,26 @@ function generateRepaymentPlanTables(
         group.endRound,
         group.creditors,
         schedule,
-        monthlyActualAvailableIncome
       );
     }
   });
 
-  // [수정] 총 변제예정액표 추가 (전체 기간 및 전체 채권자 합산)
+  if (totalRepaymentAmount > 0 && lastActiveRound < repaymentCount) {
+    html += `
+      <div class="note" style="margin-top: 8px; margin-bottom: 10px;">
+        ※ 제 ${lastActiveRound} 회차에 채권 전액(100%) 변제가 완료되어 이후 회차의 변제예정액은 0원입니다.
+      </div>
+    `;
+  }
+
+  // 총 변제예정액표 추가 (전체 기간 및 전체 채권자 합산)
   html += generateSingleRepaymentTable(
     1,
     repaymentCount,
     creditors, // 전체 채권자 포함
     schedule,
-    monthlyActualAvailableIncome,
-    "총 변제예정액 산정내역",
-    true
+    '총 변제예정액 산정내역',
+    true,
   );
 
   return html;
@@ -210,34 +168,17 @@ function generateSingleRepaymentTable(
   endRound: number,
   tableCreditors: CalculationCreditor[],
   schedule: RepaymentScheduleRow[],
-  monthlyActualAvailableIncome: number,
   customTitle?: string,
-  hideMonthlyPayment: boolean = false
+  hideMonthlyPayment: boolean = false,
 ): string {
-
-  const roundCount = endRound - startRound + 1;
+  const firstRoundData = schedule.find(s => s.round === startRound);
 
   // 각 채권자별 데이터 계산
   const creditorData = tableCreditors.map(c => {
-    let confirmedDebt = 0;
-    let unconfirmedDebt = 0;
-    let isUnconfirmed = false; // 별제권부 채권 여부
-
-    if (c.isSecured && c.securedData) {
-      // 별제권부 채권: 미확정채권액으로 처리
-      unconfirmedDebt = Number(c.securedData.unrepayableAmount) || 0;
-      confirmedDebt = 0;
-      isUnconfirmed = true;
-    } else {
-      // 일반 채권: 확정채권액으로 처리 (원금만)
-      const principal = Number(c.principal) || 0;
-      // const interest = Number(c.interest) || 0;
-      confirmedDebt = principal;
-      unconfirmedDebt = 0;
-      isUnconfirmed = false;
-    }
-
-    const totalDebt = confirmedDebt + unconfirmedDebt;
+    const debt = creditorBaseDebt(c);
+    const isUnconfirmed = Boolean(c.isSecured && c.securedData);
+    const confirmedDebt = isUnconfirmed ? 0 : debt;
+    const unconfirmedDebt = isUnconfirmed ? debt : 0;
 
     // 해당 회차 범위의 총 변제액 계산
     let totalPayment = 0;
@@ -248,17 +189,18 @@ function generateSingleRepaymentTable(
       }
     }
 
-    const monthlyPayment = roundCount > 0 ? totalPayment / roundCount : 0;
+    // 동일 지급 패턴으로 묶인 그룹이므로 시작 회차의 실제 정수 지급액과 정확히 일치
+    const monthlyPayment = hideMonthlyPayment ? 0 : (firstRoundData?.payments[c.id] || 0);
 
     return {
       number: c.number,
       name: c.name,
-      confirmedDebt: confirmedDebt,
-      unconfirmedDebt: unconfirmedDebt,
-      totalDebt: totalDebt,
-      monthlyPayment: monthlyPayment,
-      totalPayment: totalPayment,
-      isUnconfirmed: isUnconfirmed
+      confirmedDebt,
+      unconfirmedDebt,
+      totalDebt: confirmedDebt + unconfirmedDebt,
+      monthlyPayment,
+      totalPayment,
+      isUnconfirmed,
     };
   });
 
@@ -267,7 +209,7 @@ function generateSingleRepaymentTable(
   const sumUnconfirmedDebt = creditorData.reduce((sum, c) => sum + c.unconfirmedDebt, 0);
   const sumTotalDebt = creditorData.reduce((sum, c) => sum + c.totalDebt, 0);
 
-  // 월변제 합계 (확정/미확정 구분)
+  // 월변제 합계 (정수 합계 -> 세로 합과 항상 일치)
   const sumConfirmedMonthlyPayment = creditorData.filter(c => !c.isUnconfirmed).reduce((sum, c) => sum + c.monthlyPayment, 0);
   const sumUnconfirmedMonthlyPayment = creditorData.filter(c => c.isUnconfirmed).reduce((sum, c) => sum + c.monthlyPayment, 0);
   const sumMonthlyPayment = creditorData.reduce((sum, c) => sum + c.monthlyPayment, 0);
@@ -319,8 +261,8 @@ function generateSingleRepaymentTable(
             <td>${c.name}</td>
             <td class="text-right" style="white-space: nowrap;">${c.confirmedDebt > 0 ? formatCurrency(c.confirmedDebt) : '0'}</td>
             <td class="text-right" style="white-space: nowrap;">${c.unconfirmedDebt > 0 ? formatCurrency(c.unconfirmedDebt) : '0'}</td>
-            ${!hideMonthlyPayment ? `<td class="text-right" style="white-space: nowrap;">${c.isUnconfirmed ? '0' : formatCurrency(Math.floor(c.monthlyPayment))}</td>
-            <td class="text-right" style="white-space: nowrap;">${c.isUnconfirmed ? formatCurrency(Math.floor(c.monthlyPayment)) : '0'}</td>` : ''}
+            ${!hideMonthlyPayment ? `<td class="text-right" style="white-space: nowrap;">${c.isUnconfirmed ? '0' : formatCurrency(c.monthlyPayment)}</td>
+            <td class="text-right" style="white-space: nowrap;">${c.isUnconfirmed ? formatCurrency(c.monthlyPayment) : '0'}</td>` : ''}
             <td class="text-right" style="white-space: nowrap;">${c.isUnconfirmed ? '0' : formatCurrency(c.totalPayment)}</td>
             <td class="text-right" style="white-space: nowrap;">${c.isUnconfirmed ? formatCurrency(c.totalPayment) : '0'}</td>
           </tr>
@@ -329,15 +271,15 @@ function generateSingleRepaymentTable(
           <th colspan="2">합계</th>
           <td class="text-right" style="white-space: nowrap;">${formatCurrency(sumConfirmedDebt)}</td>
           <td class="text-right" style="white-space: nowrap;">${formatCurrency(sumUnconfirmedDebt)}</td>
-          ${!hideMonthlyPayment ? `<td class="text-right" style="white-space: nowrap;">${formatCurrency(Math.floor(sumConfirmedMonthlyPayment))}</td>
-          <td class="text-right" style="white-space: nowrap;">${formatCurrency(Math.floor(sumUnconfirmedMonthlyPayment))}</td>` : ''}
+          ${!hideMonthlyPayment ? `<td class="text-right" style="white-space: nowrap;">${formatCurrency(sumConfirmedMonthlyPayment)}</td>
+          <td class="text-right" style="white-space: nowrap;">${formatCurrency(sumUnconfirmedMonthlyPayment)}</td>` : ''}
           <td class="text-right" style="white-space: nowrap;">${formatCurrency(sumConfirmedTotalPayment)}</td>
           <td class="text-right" style="white-space: nowrap;">${formatCurrency(sumUnconfirmedTotalPayment)}</td>
         </tr>
         <tr style="font-weight: bold; background-color: #e5e7eb;">
           <th colspan="2">총계</th>
           <td colspan="2" class="text-right" style="white-space: nowrap;">${formatCurrency(sumTotalDebt)}</td>
-          ${!hideMonthlyPayment ? `<td colspan="2" class="text-right" style="white-space: nowrap;">${formatCurrency(Math.floor(sumMonthlyPayment))}</td>` : ''}
+          ${!hideMonthlyPayment ? `<td colspan="2" class="text-right" style="white-space: nowrap;">${formatCurrency(sumMonthlyPayment)}</td>` : ''}
           <td colspan="2" class="text-right" style="white-space: nowrap;">${formatCurrency(sumTotalPayment)}</td>
         </tr>
       </tbody>
@@ -354,21 +296,11 @@ export function generateRepaymentPlanHTML(input: RepaymentPlanData): string {
   const creationDate = repaymentPlan?.createDate || data.creationDate;
 
   const creditors = flattenCreditors(inputCreditors);
+  const { schedule, creditorTotals } = calculateRepayment(inputCreditors, repaymentPlan);
 
-  // 총 채권액 계산
-  // 별제권부 채권인 경우: 별제권행사 등으로 변제받을 수 없는 채권액(unrepayableAmount)만 합산
-  // 그 외: 원금(principal) 합산
-  let totalDebt = 0;
-  creditors.forEach((c) => {
-    if (c.isSecured && c.securedData) {
-      const unrepayableAmount = Number(c.securedData.unrepayableAmount) || 0;
-      totalDebt += unrepayableAmount;
-    } else {
-      const principal = Number(c.principal) || 0;
-      // const interest = Number(c.interest) || 0;
-      totalDebt += principal;
-    }
-  });
+  const totalDebt = creditorTotals.reduce((sum, r) => sum + r.totalDebt, 0);
+  const totalRepaymentAmount = schedule.reduce((sum, r) => sum + r.total, 0);
+  const repaymentRate = totalDebt > 0 ? ((totalRepaymentAmount / totalDebt) * 100).toFixed(2) : '0.00';
 
   const repaymentPeriodMonths = repaymentPlan?.repaymentPeriod?.months || 36;
   const startYMD = repaymentPlan?.repaymentPeriod?.startDate || '';
@@ -376,9 +308,6 @@ export function generateRepaymentPlanHTML(input: RepaymentPlanData): string {
   const formattedStart = formatDateForPeriod(startYMD);
   const formattedEnd = formatDateForPeriod(endYMD);
 
-  const monthlyPayment = repaymentPlan?.monthlyActualAvailableIncome || 0;
-  const totalRepaymentAmount = Math.min(monthlyPayment * repaymentPeriodMonths, totalDebt);
-  const repaymentRate = totalDebt > 0 ? ((totalRepaymentAmount / totalDebt) * 100).toFixed(2) : '0.00';
   const liquidationValue = Number(repaymentPlan?.liquidationValue) || 0;
 
   // 가용소득 관련 데이터
@@ -394,19 +323,30 @@ export function generateRepaymentPlanHTML(input: RepaymentPlanData): string {
   // 압류적립금 관련 데이터
   const seizedReservesStatus = repaymentPlan?.seizedReservesStatus || 'no';
   const seizedReservesAmount = repaymentPlan?.seizedReservesAmount || 0;
-  // Ensure strict number comparison
   const hasSeizedReserves = seizedReservesStatus === 'yes' && Number(seizedReservesAmount) > 0;
 
   // 회생위원 보수 및 파산재단 채권 데이터
   const preConfirmationFee = Number(repaymentPlan?.trusteeFee?.preConfirmation) || 0;
   const postConfirmationRate = Number(repaymentPlan?.trusteeFee?.postConfirmationRate) || 0;
-  // otherEstateClaims defined above
 
   const hasPreConfirmationFee = preConfirmationFee > 0;
   const hasPostConfirmationFee = postConfirmationRate > 0;
   const hasTrusteeFee = hasPreConfirmationFee || hasPostConfirmationFee;
   const hasOtherClaims = otherEstateClaims > 0;
   const hasEstateClaims = hasTrusteeFee || hasOtherClaims;
+
+  const totalColRef = hasOtherClaims ? '⑧' : '⑦';
+  const incomeSummaryValues = {
+    monthlyAverageIncome,
+    monthlyAverageLivingCost,
+    monthlyAverageAvailableIncome,
+    monthlyTrusteeFee,
+    otherEstateClaims,
+    monthlyActualAvailableIncome,
+    repaymentCount,
+    totalActualAvailableIncome,
+    totalRepaymentAmount,
+  };
 
   // 압류적립금 계산 (화면 표시용)
   let seizedCalculationHtml = '';
@@ -421,7 +361,7 @@ export function generateRepaymentPlanHTML(input: RepaymentPlanData): string {
       <table class="income-table">
         <tr>
           <th class="wide-cell">압류적립금</th>
-          <th class="wide-cell">수정된 총가용소득<br>( ⑧ - 압류적립금 )</th>
+          <th class="wide-cell">수정된 총가용소득<br>( ${totalColRef} - 압류적립금 )</th>
           <th class="wide-cell">수정된 월실제가용소득<br>( 수정된 총가용소득 / ${repaymentCount - 1}회 )</th>
         </tr>
         <tr>
@@ -436,24 +376,32 @@ export function generateRepaymentPlanHTML(input: RepaymentPlanData): string {
      `;
   }
 
-  const { schedule } = calculateRepayment(inputCreditors, repaymentPlan);
-
-  // Preserve the existing saving-period convention, using actual capped payments.
-  const savingPeriodMonths = hasSeizedReserves ? 1 : Math.min(3, repaymentCount);
-  const savingAmountA = schedule.slice(0, savingPeriodMonths).reduce((sum, row) => sum + row.total, 0);
-  const inputPeriodMonths = repaymentCount - savingPeriodMonths;
-  const inputAmountB = Math.floor(schedule.slice(savingPeriodMonths).reduce((sum, row) =>
-    sum + row.total * (getCumulativeLeibniz(row.round) - getCumulativeLeibniz(row.round - 1)), 0));
-
-  const calculatedPresentValue = savingAmountA + inputAmountB;
+  const {
+    savingPeriodMonths,
+    inputPeriodMonths,
+    savingAmountA,
+    inputAmountB,
+    presentValue: calculatedPresentValue,
+  } = calculatePresentValue(schedule, hasSeizedReserves);
 
   // 우선변제권 채권 필터링 및 데이터 준비
   const preferentialCreditors = creditors.filter(c => c.isPreferential);
   const hasPreferential = preferentialCreditors.length > 0;
+  const preferentialIds = new Set(preferentialCreditors.map(c => c.id));
+  const generalTotals = creditorTotals.filter(t => !preferentialIds.has(t.creditorId));
+  const generalDebt = generalTotals.reduce((sum, r) => sum + r.totalDebt, 0);
+  const generalPayment = generalTotals.reduce((sum, r) => sum + r.totalPayment, 0);
+  const generalRate = generalDebt > 0 ? ((generalPayment / generalDebt) * 100).toFixed(2) : '0.00';
 
   // 별제권부 채권 필터링 및 계산
   const securedCreditors = creditors.filter((c) => c.isSecured);
   const hasSecuredCreditors = securedCreditors.length > 0;
+  const citedSections = [
+    hasEstateClaims ? '3' : null,
+    hasPreferential ? '4' : null,
+    '6',
+    hasSecuredCreditors ? '7' : null,
+  ].filter(Boolean).join(', ');
 
   let securedRows = '';
   let securedTotalPrincipal = 0;
@@ -827,30 +775,7 @@ export function generateRepaymentPlanHTML(input: RepaymentPlanData): string {
           <div class="info-box">
               <div class="sub-title">(3) 채무자의 가용소득</div>
               <div>기간 : ${formattedStart}부터 ${formattedEnd}까지</div>
-              <table class="income-table" style="margin-top: 5px;">
-                  <thead>
-                      <tr>
-                          <th>① 월 평균<br>수입</th>
-                          <th>② 월 평균<br>생계비</th>
-                          <th>③ 월 평균<br>가용소득<br>(① - ②)</th>
-                          <th>④ 월<br>회생위원<br>보수</th>
-                          <th>⑤ 월 실제<br>가용소득<br>(③ - ④)</th>
-                          <th>⑥ 변제 횟수<br>(월 단위로<br>환산)</th>
-                          <th>⑦ 총 실제<br>가용소득<br>(⑤ x ⑥)</th>
-                      </tr>
-                  </thead>
-                  <tbody>
-                      <tr>
-                          <td>${formatCurrency(monthlyAverageIncome)}</td>
-                          <td>${formatCurrency(monthlyAverageLivingCost)}</td>
-                          <td>${formatCurrency(monthlyAverageAvailableIncome)}</td>
-                          <td>${formatCurrency(monthlyTrusteeFee)}</td>
-                          <td>${formatCurrency(monthlyActualAvailableIncome)}</td>
-                          <td>${repaymentCount}</td>
-                          <td>${formatCurrency(totalActualAvailableIncome)}</td>
-                      </tr>
-                  </tbody>
-              </table>
+              ${renderIncomeSummaryTable(incomeSummaryValues, '5px')}
               <div class="note">
                   ☞ 변제율 100%인 경우 마지막 회차의 월 평균 가용소득은 개인회생채권 변제예정액표의 마지막 회차 월 변제예정(유보)액 금액과 같음(다만, 외부 회생위원 선임사건의 경우 인가결정 이후 업무에 대한 보수가 포함되어야 함)
               </div>
@@ -1076,7 +1001,7 @@ export function generateRepaymentPlanHTML(input: RepaymentPlanData): string {
 
       <h2>8. 변제금원의 회생위원에 대한 임치 및 지급</h2>
       <div class="info-box">
-          채무자는 위 [ 3, 6 ]항에 의하여 개인회생채권자들에게 변제하여야 할 금액을 개시결정시 통지되는 개인회생위원의 예금계좌 [                        ]에 순차 임치하고, 개인회생채권자는 법원에 예금계좌를 신고하여 회생위원으로부터 변제액을 송금받는 방법으로 지급받는다. 회생위원은 계좌번호를 신고하지 않은 개인회생채권자에 대하여는 변제액을 적립하였다가 이를 연 1회 개인회생사건이 계속되어 있는 지방법원에 공탁하여 지급할 수 있다.
+          채무자는 위 [ ${citedSections} ]항에 의하여 개인회생채권자들에게 변제하여야 할 금액을 개시결정시 통지되는 개인회생위원의 예금계좌 [                        ]에 순차 임치하고, 개인회생채권자는 법원에 예금계좌를 신고하여 회생위원으로부터 변제액을 송금받는 방법으로 지급받는다. 회생위원은 계좌번호를 신고하지 않은 개인회생채권자에 대하여는 변제액을 적립하였다가 이를 연 1회 개인회생사건이 계속되어 있는 지방법원에 공탁하여 지급할 수 있다.
       </div>
 
       <h2>9. 면책의 범위 및 효력발생시기</h2>
@@ -1094,39 +1019,23 @@ export function generateRepaymentPlanHTML(input: RepaymentPlanData): string {
       <h1 style="text-decoration: none;">개인회생채권 변제예정액표</h1>
 
       <h2 style="margin-top: 0;">1. 기초사항</h2>
-      <table class="income-table">
-          <thead>
-              <tr>
-                  <th>① 월 평균<br>수입</th>
-                  <th>② 월 평균<br>생계비</th>
-                  <th>③ 월 평균<br>가용소득<br>(① - ②)</th>
-                  <th>④ 월<br>회생위원<br>보수</th>
-                  <th>⑤ 월 실제<br>가용소득<br>(③ - ④)</th>
-                  <th>⑥ 변제 횟수<br>(월 단위로<br>환산)</th>
-                  <th>⑦ 총 실제<br>가용소득<br>(⑤ x ⑥)</th>
-              </tr>
-          </thead>
-          <tbody>
-              <tr>
-                  <td>${formatCurrency(monthlyAverageIncome)}</td>
-                  <td>${formatCurrency(monthlyAverageLivingCost)}</td>
-                  <td>${formatCurrency(monthlyAverageAvailableIncome)}</td>
-                  <td>${formatCurrency(monthlyTrusteeFee)}</td>
-                  <td>${formatCurrency(monthlyActualAvailableIncome)}</td>
-                  <td>${repaymentCount}</td>
-                  <td>${formatCurrency(totalRepaymentAmount)}</td>
-              </tr>
-          </tbody>
-      </table>
+      ${renderIncomeSummaryTable(incomeSummaryValues)}
       ${seizedCalculationHtml}
 
       <h2>2. 채권자별 변제예정액의 산정내역 및 변제율</h2>
       <div style="margin-left: 10px; margin-bottom: 20px;">
           <div>가. 가용소득에 의한 변제내역 : 별표(1)과 같음</div>
+          ${hasPreferential && generalDebt > 0 ? `
+          <div style="margin-top: 5px;">나. 변제율 : 일반 개인회생채권 원금의 [ ${generalRate} ]% 상당액 (우선변제권 포함 전체 채권액 기준 ${repaymentRate}%)</div>
+          <div style="margin-top: 5px; font-size: 12px; color: #666;">
+            (산출근거: 일반채권 변제예정액 ${formatCurrency(generalPayment)}원 / 일반채권 원금 ${formatCurrency(generalDebt)}원 × 100 · 전체 총 변제예정액 ${formatCurrency(totalRepaymentAmount)}원 / 총 채권액 ${formatCurrency(totalDebt)}원)
+          </div>
+          ` : `
           <div style="margin-top: 5px;">나. 변제율 : 원금의 [ ${repaymentRate} ]% 상당액</div>
           <div style="margin-top: 5px; font-size: 12px; color: #666;">
             (산출근거: 총 변제예정액 ${formatCurrency(totalRepaymentAmount)}원 / 총 원금 ${formatCurrency(totalDebt)}원 × 100)
           </div>
+          `}
       </div>
 
       <h2>3. 청산가치와의 비교</h2>
@@ -1181,11 +1090,19 @@ export function generateRepaymentPlanHTML(input: RepaymentPlanData): string {
                   </tr>
               </tfoot>
           </table>
+          <div class="note">
+              * 현재가치는 적립기간(${savingPeriodMonths}개월) 이후 변제투입기간(${inputPeriodMonths}개월) 각 회차에 월단위 라이프니츠 계수(연 5% 월복리, 개시결정 시점 기준)를 적용해 산출합니다.
+          </div>
+          ${liquidationValue > 0 && calculatedPresentValue < liquidationValue ? `
+          <div style="margin-top: 8px; border: 1px solid #d97706; background-color: #fffbeb; color: #92400e; padding: 8px 10px; font-size: 12px;">
+              ※ 주의: 현재가치(${formatCurrency(calculatedPresentValue)}원)가 청산가치(${formatCurrency(liquidationValue)}원)에 미달합니다 (부족액 ${formatCurrency(liquidationValue - calculatedPresentValue)}원).
+          </div>
+          ` : ''}
       </div>
 
       <div style="page-break-before: always;"></div>
       <h2>별표(1) 가용소득에 의한 변제내역</h2>
-      ${generateRepaymentPlanTables(creditors, schedule, monthlyActualAvailableIncome, repaymentCount, hasSeizedReserves ? Number(seizedReservesAmount) : 0)}
+      ${generateRepaymentPlanTables(creditors, schedule, repaymentCount, totalRepaymentAmount)}
       
       <div style="margin-top: 40px; font-size: 12px; color: #666;">
         <p>※ 위 변제예정액은 예상 금액이며, 실제 변제액은 법원의 결정에 따라 달라질 수 있습니다.</p>

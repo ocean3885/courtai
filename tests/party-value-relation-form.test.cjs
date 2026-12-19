@@ -1309,9 +1309,11 @@ test('지출비용과 소송비용액확정신청 추가 시 새 입력 항목�
 test('일부반소 예제는 새 탭으로 열고 바로 수정·저장하거나 금액·이름 비우기 및 초기화를 할 수 있다', () => {
   const main = setup();
   clickText(main.render(), '예시');
-  const link = nodes(main.render(), n => n.type === 'a' && n.props.target === '_blank' &&
+  const link = nodes(main.render(), n => n.type === 'a' &&
     n.props.href === '/litigation-costs?example=partial-counter')[0];
-  assert.match(link.props.rel, /noopener/);
+  assert.ok(link);
+  assert.equal(link.props.target, undefined);
+  assert.equal(link.props.rel, undefined);
   states = {};
   const render = () => { cursor = 0; return expand(loaded.exports.default({ example: load('src/app/litigation-costs/examples.ts').examples.find(row => row.id === 'partial-counter') })); };
   const demo = render();
@@ -1333,7 +1335,7 @@ test('일부반소 예제는 새 탭으로 열고 바로 수정·저장하거나
   clickText(render(), '③ 계산 결과');
   assert.match(text(render()), /4,764,820원/);
 
-  clickText(render(), '다른 예시');
+  clickText(render(), '예시');
   const switchedLink = nodes(render(), n => n.type === 'a' && n.props.href === '/litigation-costs?example=basic-win')[0];
   assert.ok(switchedLink);
   assert.equal(switchedLink.props.target, undefined);

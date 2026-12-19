@@ -1,15 +1,37 @@
 import React from 'react';
 import { DebtorInfo } from '../types';
+import { formatBirthDateDisplay, isValidBirthDate } from '../utils';
 
 interface DebtorInfoFormProps {
     debtorInfo: DebtorInfo;
     onChange: (info: DebtorInfo) => void;
 }
 
+const MAJOR_COURTS = [
+    '서울회생법원',
+    '수원회생법원',
+    '부산회생법원',
+    '대전회생법원',
+    '대구회생법원',
+    '광주회생법원',
+    '인천지방법원',
+    '의정부지방법원',
+    '춘천지방법원',
+    '청주지방법원',
+    '울산지방법원',
+    '창원지방법원',
+    '전주지방법원',
+    '제주지방법원',
+];
+
 export function DebtorInfoForm({ debtorInfo, onChange }: DebtorInfoFormProps) {
     const labelClass = 'mb-1 block text-[13px] font-medium text-[#4b6086]';
     const inputClass =
         'w-full rounded-[3px] border border-[#bdc6d0] bg-white px-2 text-sm font-normal text-[#17365d] placeholder:text-[#8b9bb4] focus:border-[#137975] focus:outline-none';
+    const birthDateLen = debtorInfo.birthDate.length;
+    const isBirthDateComplete = birthDateLen === 8;
+    const isBirthDateInvalid = isBirthDateComplete && !isValidBirthDate(debtorInfo.birthDate);
+    const formattedBirthDate = isBirthDateComplete ? formatBirthDateDisplay(debtorInfo.birthDate) : '';
 
     return (
         <div className="rounded-[4px] border border-[#dce2e8] bg-white p-3.5">
@@ -35,13 +57,27 @@ export function DebtorInfoForm({ debtorInfo, onChange }: DebtorInfoFormProps) {
                     />
                 </div>
                 <div>
-                    <label htmlFor={`DebtorInfoForm--2`} className={labelClass}>
-                        생년월일 <span className="text-red-600">*</span>
-                    </label>
+                    <div className="mb-1 flex items-center justify-between gap-1">
+                        <label htmlFor={`DebtorInfoForm--2`} className="block text-[13px] font-medium text-[#4b6086]">
+                            생년월일 <span className="text-red-600">*</span>
+                        </label>
+                        {birthDateLen > 0 && (
+                            isBirthDateComplete ? (
+                                isBirthDateInvalid ? (
+                                    <span className="text-[11px] font-medium text-red-600">날짜 확인 필요</span>
+                                ) : (
+                                    <span className="text-[11px] text-[#0d5c59] tabular-nums">{formattedBirthDate}</span>
+                                )
+                            ) : (
+                                <span className="text-[11px] text-amber-700 tabular-nums">{birthDateLen}/8자리</span>
+                            )
+                        )}
+                    </div>
                     <input
                         id={`DebtorInfoForm--2`}
                         type="text"
                         inputMode="numeric"
+                        aria-invalid={isBirthDateInvalid ? true : undefined}
                         value={debtorInfo.birthDate}
                         onChange={(e) => {
                             const value = e.target.value.replace(/[^0-9]/g, '').slice(0, 8);
@@ -49,7 +85,7 @@ export function DebtorInfoForm({ debtorInfo, onChange }: DebtorInfoFormProps) {
                         }}
                         placeholder="19820105"
                         maxLength={8}
-                        className={inputClass}
+                        className={`${inputClass} ${isBirthDateInvalid ? 'border-red-400 focus:border-red-500' : ''}`}
                     />
                 </div>
                 <div>
@@ -68,11 +104,17 @@ export function DebtorInfoForm({ debtorInfo, onChange }: DebtorInfoFormProps) {
                     <input
                         id={`DebtorInfoForm--5`}
                         type="text"
+                        list="debtor-court-list"
                         value={debtorInfo.court}
                         onChange={(e) => onChange({ ...debtorInfo, court: e.target.value })}
                         placeholder="서울회생법원"
                         className={inputClass}
                     />
+                    <datalist id="debtor-court-list">
+                        {MAJOR_COURTS.map((court) => (
+                            <option key={court} value={court} />
+                        ))}
+                    </datalist>
                 </div>
                 <div className="sm:col-span-2 lg:col-span-4">
                     <label htmlFor={`DebtorInfoForm--4`} className={labelClass}>주소</label>

@@ -14,10 +14,9 @@ function showDialog(dialog: HTMLDialogElement | null) {
 }
 
 export function CaseExamplePicker({
-  practice,
   onSelect,
 }: {
-  practice: boolean;
+  practice?: boolean;
   onSelect?: (example: CaseInputExample) => boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -30,11 +29,10 @@ export function CaseExamplePicker({
         onClick={() => setOpen(true)}
         className="flex items-center gap-1.5 rounded-[3px] border border-[#137975] bg-white px-2.5 text-[13px] font-semibold text-[#0d5c59] transition-colors hover:bg-[#e2f2f1]"
       >
-        {practice ? '다른 예시' : '예시'}
+        예시
       </button>
       <CaseExampleDialog
         open={open}
-        practice={practice}
         onSelect={onSelect}
         close={() => setOpen(false)}
       />
@@ -44,12 +42,10 @@ export function CaseExamplePicker({
 
 function CaseExampleDialog({
   open,
-  practice,
   onSelect,
   close,
 }: {
   open: boolean;
-  practice: boolean;
   onSelect?: (example: CaseInputExample) => boolean;
   close: () => void;
 }) {
@@ -144,14 +140,8 @@ function CaseExampleDialog({
           <a
             key={row.id}
             href={`/case-input?example=${row.id}`}
-            target={practice ? undefined : '_blank'}
-            rel={practice ? undefined : 'noopener noreferrer'}
             onClick={e => {
               const dialog = e.currentTarget.closest('dialog');
-              if (!practice) {
-                dialog?.close();
-                return;
-              }
               if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
                 dialog?.close();
                 return;
@@ -159,6 +149,8 @@ function CaseExampleDialog({
               if (onSelect) {
                 e.preventDefault();
                 if (onSelect(row)) dialog?.close();
+              } else {
+                dialog?.close();
               }
             }}
             className="grid grid-cols-[36px_1fr_auto] items-center gap-x-2 gap-y-1 border-b border-[#dce2e8] px-2 py-2 text-[#17365d] transition-colors hover:bg-[#e2f2f1] focus-visible:bg-[#e2f2f1] focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-[#137975] sm:grid-cols-[44px_1fr_84px_100px_68px] sm:gap-0 sm:px-1 sm:text-center"
@@ -175,7 +167,7 @@ function CaseExampleDialog({
               {row.creditorSummary}
             </span>
             <span className="hidden text-[13px] sm:inline">
-              {practice ? row.difficulty : `${row.difficulty} ↗`}
+              {row.difficulty}
             </span>
           </a>
         ))}
@@ -188,10 +180,7 @@ function CaseExampleDialog({
       </div>
 
       <footer className="bg-[#e5f2f1] px-3.5 py-2 text-[13px] text-[#17365d]">
-        <b aria-live="polite">{rows.length}건</b> ·{' '}
-        {practice
-          ? '선택하면 현재 탭에서 다른 예시로 전환됩니다. 저장 없이 문서 미리보기를 확인하거나 수정해 내 사건으로 저장할 수 있습니다.'
-          : '선택하면 새 탭에 예시가 입력됩니다. 저장 없이 문서 미리보기를 확인하거나 수정해 내 사건으로 저장할 수 있습니다.'}
+        <b aria-live="polite">{rows.length}건</b> · 선택하면 현재 탭에 예시가 입력됩니다. 저장 없이 문서 미리보기를 확인하거나 수정해 내 사건으로 저장할 수 있습니다.
       </footer>
     </dialog>
   );
