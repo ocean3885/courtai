@@ -1,3 +1,4 @@
+import { resolveRuleDate } from '@/lib/auction/prepare';
 import { seizureContext } from '@/lib/auction/seizure';
 import { intakeFields, guidedFields, type AuctionCaseV2, type AuctionClaimV2 } from '@/lib/auction-distribution-v2';
 import { classifyTax, type Catalog } from '@/lib/auction/standards';
@@ -38,8 +39,6 @@ export function caseGuide(d: AuctionCaseV2, issues: string[]) {
   need('배당요구 종기', d.demandDeadline);
   need('공유지분 여부', d.coOwned);
   if (d.rules) {
-    need('법령 적용 기준일', d.rules.date);
-    need('법령·경과규정 확인 근거', d.rules.source);
     if (issues.some((x) => x.includes('매각허가결정일'))) need('매각허가결정일', d.rules.approval);
   }
   if (d.creditors.some((c) => c.claims.some((q) => ['housingTenant', 'commercialTenant', 'jeonse'].includes(q.kind)))) {
@@ -138,7 +137,7 @@ export function claimGuide(c: AuctionClaimV2, d: AuctionCaseV2, catalog: Catalog
           ...(!seizure.split || seizure.timely ? ['collectionAmount','collectionRequestDate'] : []),
           'seizureKind',
         );
-        if (classifyTax(c.kind, v('taxItem'), d.rules?.date || '', catalog) === 'candidate') requireFacts('propertyTax');
+        if (classifyTax(c.kind, v('taxItem'), resolveRuleDate(d).date, catalog) === 'candidate') requireFacts('propertyTax');
         if (Number(v('surcharge')) > 0) requireFacts('surchargeClaimed');
         if (['first', 'join'].includes(v('seizureKind'))) requireFacts('seizureDate');
         break;

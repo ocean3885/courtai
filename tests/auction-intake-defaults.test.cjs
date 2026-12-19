@@ -2,7 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const load = require('./load-ts.cjs')();
 
-const { prepareCaseForReview, supportedClaimKinds } = load('src/app/auction-distribution/intakeDefaults.ts');
+const { prepareCaseForReview, resolveRuleDate, supportedClaimKinds } = load('src/app/auction-distribution/intakeDefaults.ts');
 const { newIntake } = load('src/lib/auction/intake.ts');
 const { reviewDistribution } = load('src/lib/auction/review.ts');
 const { practice } = load('src/lib/auction/examples.ts');
@@ -457,7 +457,69 @@ test('당해세 후보는 물건 귀속을 확인하고 증빙되지 않은 상�
   check(data, /공유지분/);
   data.coOwned = 'no';
   data.rules.date = data.rules.source = '';
+  check(data, 500000n);
+  data.distributionDate = data.salePaymentDate = data.rules.approval = data.demandDeadline = data.firstRegistrationDate = '';
   check(data, /적용 기준일/);
+});
+
+test('resolveRuleDate는 경매 일정 우선순위로 기준일을 자동 산출하고 수동 지정을 우선한다', () => {
+  const base = {
+    ...newIntake(),
+    firstRegistrationDate: '2024-01-10',
+    demandDeadline: '2024-04-10',
+    salePaymentDate: '2024-06-10',
+    distributionDate: '2024-07-10',
+    salePrice: '100000000',
+    coOwned: 'no',
+    ownerName: '소유자',
+    creditors: [
+      makeCreditor(
+        'c1',
+        '세무서',
+        'localTax',
+        {
+          taxItem: '재산세',
+          propertyTax: 'yes',
+          taxPrincipal: '500000',
+          statutoryDate: '2023-01-01',
+          collectionRequestDate: '2024-02-01',
+          taxpayer: '소유자',
+          taxScope: 'current',
+          securedTax: 'no',
+          seizureKind: 'none',
+          collectionAmount: '500000',
+        },
+      ),
+    ],
+  };
+  base.rules.approval = '2024-05-10';
+  base.rules.date = '';
+  base.rules.source = '';
+
+  assert.deepEqual(resolveRuleDate(base), { date: '2024-07-10', source: 'distributionDate', label: '배당기일 자동' });
+  const prepared = prepareCaseForReview(base);
+  assert.equal(prepared.rules.date, '2024-07-10');
+  assert.equal(prepared.rules.source, '자동 기준일 적용');
+  const reviewed = reviewDistribution(prepared);
+  assert.deepEqual(reviewed.issues, []);
+
+  const manual = { ...base, rules: { ...base.rules, date: '2023-12-31' } };
+  assert.deepEqual(resolveRuleDate(manual), { date: '2023-12-31', source: 'manual', label: '직접 지정' });
+
+  const noDist = { ...base, distributionDate: '' };
+  assert.deepEqual(resolveRuleDate(noDist), { date: '2024-06-10', source: 'salePaymentDate', label: '매각대금 지급일 자동' });
+
+  const noPay = { ...noDist, salePaymentDate: '' };
+  assert.deepEqual(resolveRuleDate(noPay), { date: '2024-05-10', source: 'approval', label: '매각허가결정일 자동' });
+
+  const noApproval = { ...noPay, rules: { ...noPay.rules, approval: '' } };
+  assert.deepEqual(resolveRuleDate(noApproval), { date: '2024-04-10', source: 'demandDeadline', label: '배당요구 종기 자동' });
+
+  const noDemand = { ...noApproval, demandDeadline: '' };
+  assert.deepEqual(resolveRuleDate(noDemand), { date: '2024-01-10', source: 'firstRegistrationDate', label: '개시결정 등기일 자동' });
+
+  const noDates = { ...noDemand, firstRegistrationDate: '' };
+  assert.deepEqual(resolveRuleDate(noDates), { date: '', source: 'none', label: '미입력' });
 });
 test('임금 증빙과 공과금 우선권은 추정하지 않는다', () => {
   const wage = single('wage', { lastThreeMonths: '2000000' }, { demandDate: '2024-02-01' });

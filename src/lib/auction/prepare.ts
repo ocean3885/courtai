@@ -37,12 +37,48 @@ function prepareClaim(claim: AuctionClaimV2) {
   return next;
 }
 
+export type RuleDateResolution = {
+  date: string;
+  source:
+    | 'manual'
+    | 'distributionDate'
+    | 'salePaymentDate'
+    | 'approval'
+    | 'demandDeadline'
+    | 'firstRegistrationDate'
+    | 'none';
+  label: string;
+};
+
+export function resolveRuleDate(data: AuctionCaseV2): RuleDateResolution {
+  const candidates: Array<[RuleDateResolution['source'], string | undefined, string]> = [
+    ['manual', data.rules?.date, '직접 지정'],
+    ['distributionDate', data.distributionDate, '배당기일 자동'],
+    ['salePaymentDate', data.salePaymentDate, '매각대금 지급일 자동'],
+    ['approval', data.rules?.approval, '매각허가결정일 자동'],
+    ['demandDeadline', data.demandDeadline, '배당요구 종기 자동'],
+    ['firstRegistrationDate', data.firstRegistrationDate, '개시결정 등기일 자동'],
+  ];
+  for (const [source, raw, label] of candidates) {
+    const date = raw?.trim() || '';
+    if (date) return { date, source, label };
+  }
+  return { date: '', source: 'none', label: '미입력' };
+}
+
 export function prepareCaseForReview(data: AuctionCaseV2): AuctionCaseV2 {
   if (data.editor !== 'unified') return data;
+  const baseRules = data.rules ?? newRules();
+  const resolved = resolveRuleDate(data);
+  const rules = {
+    ...baseRules,
+    date: resolved.date,
+    source: baseRules.source?.trim() || (resolved.date ? '자동 기준일 적용' : ''),
+  };
   return {
     ...data,
-    rules: data.rules ?? newRules(),
-    location: data.location.trim() || zones.find(([id]) => id === data.rules?.zone)?.[1] || '',
+    rules,
+    location: data.location.trim() || zones.find(([id]) => id === rules.zone)?.[1] || '',
     otherProceeds: data.otherProceeds || '0',
     enforcementCost: data.enforcementCost || '0',
     creditors: data.creditors.map((c) => ({ ...c, claims: c.claims.map(prepareClaim) })),

@@ -11,6 +11,7 @@ import { findParentMortgage } from '@/lib/auction/derivative';
 import { intakeSave, readIntakeRecord, newIntake, type StoredReport } from '@/lib/auction/intake';
 import { CaseBasis, CaseFacts, TaxRows, useCaseReview } from './CaseBasis';
 
+import { resolveRuleDate } from '@/lib/auction/prepare';
 import { supportedClaimKinds } from './intakeDefaults';
 import { useEffect, useState, useRef } from 'react';
 import { ClaimBasis } from './ClaimBasis';
@@ -129,7 +130,7 @@ export default function AuctionDistributionIntake() {
   const preparedClaim = preparedCreditor?.claims[currentClaimIdx];
   const activeRow = result.detailed?.find(row => row.claim === preparedClaim);
   const count = data.creditors.reduce((n, c) => n + c.claims.length, 0);
-  const effectiveDate = data.rules?.date || '';
+  const effectiveDate = resolveRuleDate(data).date;
   const selectedZone = data.rules?.zone || region(data.location, effectiveDate, review.catalog) || '';
   const zoneOptions = [
     { value: '', label: '선택하세요' },
@@ -818,20 +819,10 @@ export default function AuctionDistributionIntake() {
                 {(data.coOwned === 'yes' || data.shareDetails) && <Field label="공유지분 내역" value={data.shareDetails}
                   onChange={(v) => updateCase('shareDetails', v)} />}
                 <Field label="경매신청 채권자" value={data.applicantName} onChange={(v) => updateCase('applicantName', v)} />
-                {data.rules && <>
+                {data.rules && (
                   <Field label="매각허가결정일" type="date" value={data.rules.approval}
                     onChange={(approval) => updateCase('rules', {...data.rules!, approval})} />
-                  <div><Field label="법령 적용 기준일"  type="date" value={data.rules.date}
-                    onChange={(date) => updateCase('rules', {...data.rules!, date})} />
-                    {data.distributionDate && !data.rules.date && <button type="button" className="text-xs text-teal-800 underline"
-                      onClick={()=>updateCase('rules',{...data.rules!,date:data.distributionDate})}>배당기일 {data.distributionDate} 불러오기</button>}
-                  </div>
-                  <div className="sm:col-span-2">
-                    <Field label="법령·경과규정 확인 근거" placeholder="예) 적용한 법령 조문 및 부칙, 확인한 자료" value={data.rules.source}
-                      onChange={(source) => updateCase('rules', {...data.rules!, source})} />
-                    <p className="mt-1 text-xs text-[#4b6086]">배당기일을 불러온 경우에도 적용 법령과 부칙에 맞는 날짜인지 확인하세요.</p>
-                  </div>
-                </>}
+                )}
               </div>
               <CaseBasis data={data} updateCase={updateCase} review={review} frozen={frozen} section="rules" />
             </section>

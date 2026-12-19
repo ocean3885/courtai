@@ -12,7 +12,7 @@ import {
   type Rules,
 } from '@/lib/auction/rules';
 import { baseline, taxList, type Catalog, type TaxKind } from '@/lib/auction/standards';
-import { useMemo, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import {
   type AuctionCaseV2,
   type AuctionClaimV2,
@@ -25,7 +25,7 @@ import {
 import { invalidAmount } from './inputGuide';
 import { Field, FactField, MoneyInput, secondaryButton } from './IntakeFields';
 import { splitEssentialAndAdvanced } from './claimGroups';
-import { prepareCaseForReview } from './intakeDefaults';
+import { prepareCaseForReview, resolveRuleDate } from './intakeDefaults';
 import type { StoredReport } from '@/lib/auction/intake';
 export function useCaseReview(data: AuctionCaseV2) {
   const prepared = useMemo(() => prepareCaseForReview(data), [data]);
@@ -47,6 +47,7 @@ export function CaseBasis({
   section?: 'notices' | 'rules' | 'arrears' | 'all';
 }) {
   const { catalog } = review;
+  const [overrideOpen, setOverrideOpen] = useState(false);
   const rules = data.rules;
   const example = rules?.sample || data.exampleNumber;
   const arrears = rules?.arrears || [];
@@ -56,7 +57,9 @@ export function CaseBasis({
   function editArrears(i: number, update: Partial<(typeof arrears)[number]>) {
     updateRules({ arrears: arrears.map((r, k) => (k === i ? { ...r, ...update } : r)) });
   }
-  const effectiveDate = rules?.date || '';
+  const resolved = resolveRuleDate(data);
+  const autoResolved = resolveRuleDate({ ...data, rules: rules ? { ...rules, date: '' } : undefined });
+  const effectiveDate = resolved.date;
   const zone = rules?.zone || region(data.location, effectiveDate, catalog);
   const basis = rules && limits(zone, effectiveDate, data.buildingType === 'housing', catalog);
 
@@ -101,7 +104,7 @@ export function CaseBasis({
         (() => {
           const hasHousingTenant = data.buildingType === 'housing' || !!data.housingValue || data.creditors.some((c) => c.claims.some((q) => q.kind === 'housingTenant'));
           const showBasisBanner = Boolean(data.buildingType && data.buildingType !== 'other');
-          if (!hasHousingTenant && !showBasisBanner) return null;
+          const toggleLabel = overrideOpen ? '닫기' : rules.date ? '기준일 변경' : '직접 지정';
           return (
             <div className="space-y-2.5 border-t border-[#dce2e8] pt-2.5 text-[13px]">
               {hasHousingTenant && (
@@ -126,21 +129,70 @@ export function CaseBasis({
                   </div>
                 </div>
               )}
-              {showBasisBanner && (
-                <p className="rounded-[3px] border border-[#b9d9d7] bg-[#e2f2f1]/60 px-3 py-1.5 text-[13px] font-medium text-[#0d5c59]">
-                  {basis
-                    ? [
-                        basis.zone + ' 제' + basis.band + '지역',
-                        basis.since + ' 시행표',
-                        basis.law,
-                        '소액 상한 ' + formatWon(basis.threshold),
-                        '최우선 한도 ' + formatWon(basis.limit),
-                        basis.scope ? '상가 적용 한도 ' + formatWon(basis.scope) : '',
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')
-                    : '소재지와 법령 적용 기준일을 확인하세요. 해당 지역과 날짜의 소액임차인 보호 기준이 필요합니다.'}
-                </p>
+              {showBasisBanner ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-[3px] border border-[#b9d9d7] bg-[#e2f2f1]/60 px-3 py-1.5 text-[13px] font-medium text-[#0d5c59]">
+                  <p>
+                    {basis
+                      ? `${[
+                          basis.zone + ' 제' + basis.band + '지역',
+                          basis.since + ' 시행표',
+                          basis.law,
+                          '소액 상한 ' + formatWon(basis.threshold),
+                          '최우선 한도 ' + formatWon(basis.limit),
+                          basis.scope ? '상가 적용 한도 ' + formatWon(basis.scope) : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')} · 기준일 ${resolved.date} (${resolved.label})`
+                      : `소재지와 경매 일정(배당기일 등)을 입력하면 소액임차인 보호 기준이 자동 적용됩니다.${resolved.date ? ` (기준일 ${resolved.date}, ${resolved.label})` : ''}`}
+                  </p>
+                  <button
+                    type="button"
+                    className="shrink-0 min-h-0! text-xs font-semibold text-[#137975] underline underline-offset-2"
+                    onClick={() => setOverrideOpen((open) => !open)}
+                  >
+                    {toggleLabel}
+                  </button>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-[3px] border border-[#dce2e8] bg-[#f4f6f8] px-3 py-1.5 text-xs text-[#4b6086]">
+                  <p>
+                    시행령 적용 기준일:{' '}
+                    {resolved.date ? `${resolved.date} (${resolved.label})` : '경매 일정(배당기일 등) 입력 시 자동 적용'}
+                  </p>
+                  <button
+                    type="button"
+                    className="shrink-0 min-h-0! text-xs font-semibold text-[#137975] underline underline-offset-2"
+                    onClick={() => setOverrideOpen((open) => !open)}
+                  >
+                    {toggleLabel}
+                  </button>
+                </div>
+              )}
+              {overrideOpen && (
+                <div className="space-y-2 rounded-[4px] border border-[#dce2e8] bg-[#f8fafc] p-2.5">
+                  <div className="flex flex-wrap items-end gap-2.5">
+                    <div className="w-full sm:w-64">
+                      <Field
+                        label="시행령 적용 기준일 (예외 시 직접 지정)"
+                        type="date"
+                        value={rules.date}
+                        onChange={(date) => updateRules({ date })}
+                      />
+                    </div>
+                    {rules.date && (
+                      <button
+                        type="button"
+                        className={`${secondaryButton} min-h-0! py-1.5! text-xs!`}
+                        onClick={() => updateRules({ date: data.editor === 'unified' ? '' : autoResolved.date })}
+                      >
+                        {autoResolved.date ? `자동 적용(${autoResolved.date})으로 되돌리기` : '입력 지우기'}
+                      </button>
+                    )}
+                  </div>
+                  <p className="text-xs text-[#4b6086]">
+                    비워 두면 배당기일 등 경매 일정으로 자동 적용됩니다. 개정 시행령 부칙·경과규정으로 다른 기준일을 적용해야 할 때만 입력하세요.
+                  </p>
+                </div>
               )}
             </div>
           );
@@ -242,7 +294,8 @@ export function TaxRows({
   onDeleteClaim?: (claimId: string) => void;
 }) {
   const rules = data.rules;
-  const itemsFor = taxOptions(catalog, rules);
+  const effectiveDate = resolveRuleDate(data).date;
+  const itemsFor = taxOptions(catalog, rules ? { ...rules, date: effectiveDate } : undefined);
   const taxClaims = creditor.claims.filter((c) => c.kind === 'nationalTax' || c.kind === 'localTax');
   return (
     <>
@@ -291,7 +344,7 @@ export function TaxRows({
                               })
                             }
                           >
-                            <option value="">{rules.date ? '세목 선택' : '적용 기준일 입력 필요'}</option>
+                            <option value="">{effectiveDate ? '세목 선택' : '경매 일정 입력 필요'}</option>
                             {itemsFor(c.kind, c.facts.taxItem?.value).map((item) => (
                               <option key={item}>{item}</option>
                             ))}
@@ -354,7 +407,7 @@ export function TaxRows({
                               classifyTax(
                                 c.kind,
                                 c.facts.taxItem?.value || '',
-                                rules.date,
+                                effectiveDate,
                                 catalog,
                               )
                             ]
@@ -400,7 +453,7 @@ export function CaseFacts({
   leadingEssential?: ReactNode;
 }) {
   const rules = data.rules;
-  const effectiveDate = rules?.date || '';
+  const effectiveDate = resolveRuleDate(data).date;
   const itemsFor = taxOptions(catalog, rules ? { ...rules, date: effectiveDate } : undefined);
   const rawFields =
     fieldsOverride ??
@@ -464,7 +517,7 @@ export function CaseFacts({
             ...definition,
             type: 'choice' as const,
             options: [
-              { value: '', label: effectiveDate ? '세목 선택' : '적용 기준일 입력 필요' },
+              { value: '', label: effectiveDate ? '세목 선택' : '경매 일정 입력 필요' },
               ...itemsFor(claim.kind, claim.facts.taxItem?.value).map((value) => ({ value, label: value })),
             ],
           }
