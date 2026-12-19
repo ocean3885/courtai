@@ -77,6 +77,30 @@ export function DistributionReport({ data, result, showDraft, edit, navigate }: 
         <ul className="space-y-1 border-l-2 border-amber-500 pl-3 text-xs text-amber-900">
           {reviews.map((r,i) => <li key={i}>{r.reasons.filter(s => /공탁|제외|미산입|1\/2/.test(s)).map(s => <p key={s}>{r.name} · {s}</p>)}</li>)}
         </ul>}
+      <details className="rounded border border-[#dce2e8] bg-white px-3 py-2">
+        <summary className="cursor-pointer font-semibold text-[#17365d]">권리별 참가 근거와 배당 내역</summary>
+        <div className="mt-2 divide-y divide-[#dce2e8]">
+          {reviews.map(r => {
+            const parts = draft.rows.filter(p => p.claimKey === r.key);
+            const paid = parts.reduce((total,p) => total+p.paid,0n);
+            const automatic = r.entry.registered && !r.entry.application && !r.excluded;
+            return <article key={r.key} className="py-2 leading-6">
+              <div className="flex flex-wrap justify-between gap-x-3 font-semibold text-[#17365d]">
+                <button type="button" className="text-left text-[#137975] underline" onClick={() => edit(r.creditorIndex,r.key)}>
+                  {r.name} · {r.title}
+                </button>
+                <span className="tabular-nums">{r.excluded ? '배당 제외' : parts.length ?
+                  '인정 '+formatWon(r.admitted)+' · 배당 '+formatWon(paid) : '원 담보권 배당액에서 분배'}</span>
+              </div>
+              <p>{automatic && '당연배당 · '}{[r.entry.basis,r.entry.explanation,r.entry.record].filter(Boolean).join(' · ')}</p>
+              {r.excluded && <p className="text-amber-900">{r.reasons[0]}</p>}
+              {parts.map((p,i) => <p className="text-xs leading-5 text-[#4b6086]" key={i}>
+                {p.priority}순위 · {p.label} · {formatWon(p.paid)}{p.settlement==='deposit' && ' 공탁'}
+              </p>)}
+            </article>;
+          })}
+        </div>
+      </details>
       <button type="button" className="text-[13px] font-semibold text-[#137975] underline auction-no-print" onClick={() => navigate(2)}>참가·제외 사유 및 채권액 산정 근거 보기</button>
     </Analysis> : <>
       <div className="divide-y divide-[#dce2e8] rounded-[4px] border border-[#dce2e8] bg-white">
@@ -86,6 +110,10 @@ export function DistributionReport({ data, result, showDraft, edit, navigate }: 
           <div className="space-y-1">
             <strong className={r.issues.length ? 'text-amber-800' : r.excluded ? 'text-[#4b6086]' : 'text-[#0d5c59]'}>
               {r.issues.length ? '검토 필요' : r.excluded ? '배당 제외' : '배당 참가'}</strong>
+            <p className="text-xs text-[#17365d]">
+              {r.entry.registered && !r.entry.application && !r.issues.length && !r.excluded && '당연배당 · '}
+              {[r.entry.basis,r.entry.explanation].filter(Boolean).join(' · ')}
+            </p>
             {r.issues.map((s,j) => <p key={j} className="text-xs text-amber-900">{s}</p>)}
             {r.reasons.map(s => <p key={s} className="text-xs text-[#4b6086]">{s}</p>)}
           </div>

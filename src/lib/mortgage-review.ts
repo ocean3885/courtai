@@ -1,3 +1,4 @@
+import { receiptOrder } from './unsecured-review';
 import type { AuctionCaseV2, AuctionClaimV2 } from './auction-distribution-v2';
 import { linkedDerivatives } from './auction/derivative';
 import { mortgageValue } from './mortgage-fields';
@@ -29,15 +30,9 @@ function participation(data: AuctionCaseV2, c: AuctionClaimV2) {
     return decision('candidate', '종기 내 이 담보권으로 경매신청');
   }
   if (c.participationRoute === 'auction') return review('경매신청 여부와 참가 경로가 일치하지 않습니다.');
-  let prior = date < start;
-  if (date === start) {
-    const a = v('registrationReceipt'),
-      b = v('openingReceipt');
-    if (!/^\d{1,15}$/.test(a) || !/^\d{1,15}$/.test(b) || BigInt(a) === BigInt(b))
-      return review('같은 날 등기되어 두 접수번호의 선후 확인이 필요합니다.');
-    prior = BigInt(a) < BigInt(b);
-  }
-  if (prior) return decision('candidate', '개시결정 등기 전 설정 · 매각 소멸');
+  const order = receiptOrder(date, v('registrationReceipt'), start, v('openingReceipt'));
+  if (!order) return review('같은 날 등기되어 두 접수번호의 선후 확인이 필요합니다.');
+  if (order < 0) return decision('candidate', '개시결정 등기 전 설정 · 매각 소멸');
   if (v('demandFiled') === 'no')
     return c.demandDate || c.participationRoute === 'other'
       ? review('미제출 표시와 요구일 또는 별도 참가 근거를 대조하세요.')

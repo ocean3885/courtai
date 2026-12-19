@@ -1,3 +1,4 @@
+import { participation } from '@/lib/auction/participation';
 import type { AuctionCaseV2, AuctionClaimV2, Fact } from '@/lib/auction-distribution-v2';
 import { visibleMortgageFields, mortgageValue } from '@/lib/mortgage-fields';
 import type { ClaimRow } from '@/lib/auction/claims';
@@ -36,6 +37,7 @@ export default function MortgageReview({
   updateClaim?: (patch: Partial<AuctionClaimV2>) => void;
 }) {
   const reviewClaim = preparedClaim ?? claim;
+  const entry = participation(data, reviewClaim);
   const maximum = mortgageValue(reviewClaim, 'mortgageType') === 'maximum';
   const fields = visibleMortgageFields(reviewClaim, data.firstRegistrationDate, r?.excess);
 
@@ -80,6 +82,14 @@ export default function MortgageReview({
         {updateClaim && (claim.facts.statementFiled?.value === 'yes' || claim.laterStatementDate) &&
           <Field label="채권계산서 제출일" type="date" value={claim.laterStatementDate}
             onChange={(laterStatementDate) => updateClaim({laterStatementDate})} />}
+        {updateClaim && (isOwnAuction || claim.auctionApplicationDate) && (
+          <Field label={isOwnAuction ? '경매신청일' : '이전 신청일 (계산 제외)'} type="date"
+            value={claim.auctionApplicationDate} onChange={(auctionApplicationDate) => updateClaim({auctionApplicationDate})} />
+        )}
+        {updateClaim && (claim.demandDate || entry.optional || claim.facts.demandFiled?.value !== 'no') && (
+          <Field label={entry.optional ? '배당요구일 (선택)' : '후행 등기 배당요구일'} type="date"
+            value={claim.demandDate} onChange={(demandDate) => updateClaim({demandDate})} />
+        )}
         {updateClaim && isOwnAuction && claim.facts.scope?.value === 'fixed' &&
           <Field label="최초 신청액" type="money" value={claim.initialRequestedAmount}
             onChange={(initialRequestedAmount) => updateClaim({initialRequestedAmount})} />}
@@ -94,22 +104,6 @@ export default function MortgageReview({
             경매신청·후행등기·위약금·최고액 초과분 (예외 설정)
           </summary>
           <div className="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-            {updateClaim && isOwnAuction && (
-              <Field
-                label="경매신청일"
-                type="date"
-                value={claim.auctionApplicationDate}
-                onChange={(value) => updateClaim({ auctionApplicationDate: value })}
-              />
-            )}
-            {updateClaim && !isOwnAuction && (
-              <Field
-                label="후행 등기 배당요구일"
-                type="date"
-                value={claim.demandDate}
-                onChange={(value) => updateClaim({ demandDate: value })}
-              />
-            )}
             {exceptionFields.map((definition) => (
               <FactField
                 key={definition.key}
@@ -142,7 +136,7 @@ export default function MortgageReview({
           순위 기준 등기일 {r.priorityDate || '미입력'} · 접수번호 {r.receipt || '미입력'}
           {maximum && <> · 피담보채권 확정일 {r.fixedDate ? r.fixedDate + ' · ' + r.fixedReason : '확인 필요'}</>}
         </p>
-        <dl className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+        <dl className="grid grid-cols-1 gap-2.5 min-[400px]:grid-cols-2 lg:grid-cols-4">
           {Object.entries({
             '입력 채권 합계': r.actual,
             '담보 범위 내 채권액 (최고액 적용 전)': r.collateral,

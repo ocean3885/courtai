@@ -3,6 +3,7 @@
 import './workspace.css';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { useLinkedCase } from './useLinkedCase';
+import { applications, participation } from '@/lib/auction/participation';
 import { practice } from '@/lib/auction/examples';
 import { DistributionReport } from './DistributionReport';
 import { LessonList, LessonReview } from './Practice';
@@ -122,6 +123,7 @@ export default function AuctionDistributionIntake() {
   const [showListFilter, setShowListFilter] = useState(false);
   const [showCalcInfo, setShowCalcInfo] = useState(false);
 
+  const applicants = applications(data);
   const active = data.creditors.find((c) => c.id === selected) ?? data.creditors[0];
   const activeCreditorIndex = active ? data.creditors.indexOf(active) : -1;
   const currentClaimIdx = active ? Math.min(activeClaimIdx, Math.max(0, active.claims.length - 1)) : 0;
@@ -354,6 +356,10 @@ export default function AuctionDistributionIntake() {
       }
       return;
     }
+    if (claim.kind === 'mortgage' && key === 'ownAuction' && patch.value !== undefined) {
+      updateClaim(creditorId, claim.id, { facts, participationRoute: patch.value === 'yes' ? 'auction' : '' });
+      return;
+    }
     updateClaim(creditorId, claim.id, { facts });
   }
   function changeKind(creditorId: string, claim: AuctionClaimV2, nextKind: ClaimKindV2) {
@@ -558,7 +564,7 @@ export default function AuctionDistributionIntake() {
       <style>{'@media print { @page { size: A4 landscape; margin: 10mm; } }'}</style>
 
       {/* 상단 2단 sticky 툴바 + 폴더형 3단계 탭 */}
-      <div className="auction-no-print sticky top-14 z-20 mb-3 overflow-hidden rounded-[4px] border border-[#dce2e8] bg-white/95 backdrop-blur">
+      <div className="auction-no-print md:sticky md:top-14 z-20 mb-3 overflow-hidden rounded-[4px] border border-[#dce2e8] bg-white/95 backdrop-blur">
         <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <h1 className="whitespace-nowrap border-l-4 border-[#137975] pl-2 text-[18px] font-bold tracking-tight text-[#17365d]">
@@ -608,44 +614,44 @@ export default function AuctionDistributionIntake() {
 
         {/* 좌측 정렬 폴더형 3단계 탭 */}
         <div
-          className="flex flex-wrap items-end gap-1 border-t border-[#dce2e8] bg-[#f4f6f8] px-3 pt-1.5"
+          className="grid grid-cols-3 items-stretch gap-1 border-t sm:flex sm:flex-wrap sm:items-end border-[#dce2e8] bg-[#f4f6f8] px-1 pt-1.5 sm:px-3"
           aria-label="경매배당 작업 단계"
         >
           <button
             type="button"
             aria-current={step === 'case' ? 'step' : undefined}
             onClick={() => setStep('case')}
-            className={`whitespace-nowrap rounded-t-[3px]! rounded-b-none! border px-4 py-1 text-[13px] transition-colors ${
+            className={`min-w-0 rounded-t-[3px]! rounded-b-none! border px-1 py-1 sm:whitespace-nowrap sm:px-4 text-[13px] transition-colors ${
               step === 'case'
                 ? '-mb-px border-[#4b6086] border-b-white bg-white font-bold text-[#17365d] shadow-[inset_0_2px_0_0_#137975]'
                 : 'border-[#dce2e8] border-b-transparent bg-[#edf1f5] font-normal text-[#4b6086] hover:bg-white hover:text-[#17365d]'
             }`}
           >
-            ① 사건·기준 설정
+            ① 사건<span className="max-sm:sr-only">·기준 설정</span>
           </button>
           <button
             type="button"
             aria-current={step === 'creditors' ? 'step' : undefined}
             onClick={() => setStep('creditors')}
-            className={`whitespace-nowrap rounded-t-[3px]! rounded-b-none! border px-4 py-1 text-[13px] transition-colors ${
+            className={`min-w-0 rounded-t-[3px]! rounded-b-none! border px-1 py-1 sm:whitespace-nowrap sm:px-4 text-[13px] transition-colors ${
               step === 'creditors'
                 ? '-mb-px border-[#4b6086] border-b-white bg-white font-bold text-[#17365d] shadow-[inset_0_2px_0_0_#137975]'
                 : 'border-[#dce2e8] border-b-transparent bg-[#edf1f5] font-normal text-[#4b6086] hover:bg-white hover:text-[#17365d]'
             }`}
           >
-            ② 채권자·권리 입력 ({data.creditors.length})
+            ② 채권자<span className="max-sm:sr-only">·권리 입력</span> ({data.creditors.length})
           </button>
           <button
             type="button"
             aria-current={step === 'report' ? 'step' : undefined}
             onClick={() => setStep('report')}
-            className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-t-[3px]! rounded-b-none! border px-4 py-1 text-[13px] transition-colors ${
+            className={`inline-flex flex-wrap items-center justify-center gap-1 min-w-0 rounded-t-[3px]! rounded-b-none! border px-1 py-1 sm:whitespace-nowrap sm:px-4 text-[13px] transition-colors ${
               step === 'report'
                 ? '-mb-px border-[#4b6086] border-b-white bg-white font-bold text-[#17365d] shadow-[inset_0_2px_0_0_#137975]'
                 : 'border-[#dce2e8] border-b-transparent bg-[#edf1f5] font-normal text-[#4b6086] hover:bg-white hover:text-[#17365d]'
             }`}
           >
-            <span>③ 배당표·분석 결과</span>
+            <span>③ 배당표<span className="max-sm:sr-only">·분석 결과</span></span>
             {reviewIssuesCount > 0 ? (
               <span className="rounded-[2px] border border-amber-300 bg-amber-50 px-1.5 text-[11px] font-semibold text-amber-800">
                 검토 {reviewIssuesCount}건
@@ -705,6 +711,12 @@ export default function AuctionDistributionIntake() {
       </div>}
       <fieldset disabled={switching} className="min-w-0 space-y-3" key={draftKey}>
         {/* STEP 1: 사건·기준 설정 */}
+        {applicants.mismatch && (
+          <div role="status" className="rounded border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
+            경매신청 채권자와 신청 권리의 명의가 일치하지 않습니다. 사건정보의 이름과 각 권리의 신청 여부를 확인하세요.
+            <button type="button" className="ml-2 underline" onClick={() => jumpCase('경매신청 채권자')}>사건정보 확인</button>
+          </div>
+        )}
         {step === 'case' && (
           <MissingLabels.Provider value={caseMissing}>
           <div id="case-fields" className="max-w-5xl space-y-3">
@@ -818,11 +830,25 @@ export default function AuctionDistributionIntake() {
                   onChange={(v) => updateCase('coOwned', v as AuctionCaseV2['coOwned'])} />
                 {(data.coOwned === 'yes' || data.shareDetails) && <Field label="공유지분 내역" value={data.shareDetails}
                   onChange={(v) => updateCase('shareDetails', v)} />}
-                <Field label="경매신청 채권자" value={data.applicantName} onChange={(v) => updateCase('applicantName', v)} />
+                <Field label="경매신청 채권자" maxLength={500} value={data.applicantName} onChange={(v) => updateCase('applicantName', v)} />
                 {data.rules && (
                   <Field label="매각허가결정일" type="date" value={data.rules.approval}
                     onChange={(approval) => updateCase('rules', {...data.rules!, approval})} />
                 )}
+              </div>
+              <div className="space-y-1 text-xs leading-5 text-[#4b6086]">
+                <p>신청 채권자가 여러 명이면 쉼표로 구분하세요. 신청에 사용한 권리는 채권자별로 지정하세요.</p>
+                {applicants.entries.map(({owner,claim,index}) => (
+                  <button type="button" key={JSON.stringify([owner.id,claim.id])}
+                    className="mr-3 text-[#137975] underline" onClick={() => { resetFilters(); jump(owner.id,index); }}>
+                    {owner.name || '이름 미입력'} · {index+1}. {claimKinds[claim.kind]} · {claim.auctionApplicationDate || '신청일 미입력'} 수정
+                  </button>
+                ))}
+                {applicants.entries.length>0 && !data.applicantName.trim() &&
+                  <button type="button" className="text-[#137975] underline" onClick={() =>
+                    updateCase('applicantName', [...new Set(applicants.entries.map(e=>e.owner.name.trim()).filter(Boolean))].join(', '))}>
+                    신청 권리에서 이름 가져오기
+                  </button>}
               </div>
               <CaseBasis data={data} updateCase={updateCase} review={review} frozen={frozen} section="rules" />
             </section>
@@ -887,15 +913,22 @@ export default function AuctionDistributionIntake() {
               activeIssues?.some(issue=>issue.includes('식별번호')) ||
               (active?.name.trim() && data.creditors.some(c=>c!==active&&c.name.trim()===active.name.trim()));
             const canShowCalcInfo = Boolean(activeClaim && (detailedKind(activeClaim.kind) || unified));
+            const entry = activeReview?.entry ?? (activeClaim && participation(prepared, activeClaim));
+            const demandField = active && activeClaim && entry && (
+              <Field label={entry.optional ? '배당요구일 (선택)' : activeClaim.kind === 'provisional' ? '가압류 배당요구일' : '배당요구일'}
+                type="date" value={activeClaim.demandDate}
+                onChange={(demandDate) => updateClaim(active.id, activeClaim.id, { demandDate })} />
+            );
             const leadingEssential =
               active && activeClaim ? (
                 <>
+                  {activeClaim.kind === 'provisional' &&
+                    (activeClaim.demandDate || activeClaim.facts.demandFiled?.value !== 'no') && demandField}
+                  {!unified && activeClaim.kind === 'mortgage' && demandField}
+                  {!unified && ['mortgage','provisional'].includes(activeClaim.kind) && (entry?.application || activeClaim.auctionApplicationDate) &&
+                    <Field label="경매신청일" type="date" value={activeClaim.auctionApplicationDate}
+                      onChange={auctionApplicationDate => updateClaim(active.id,activeClaim.id,{auctionApplicationDate})} />}
                   {unified && activeClaim.kind === 'provisional' && <>
-                    {(activeClaim.demandDate || (activeClaim.facts.registrationDate?.value || '') >= data.firstRegistrationDate &&
-                      activeClaim.facts.demandFiled?.value !== 'no') && (
-                      <Field label="가압류 배당요구일" type="date" value={activeClaim.demandDate}
-                        onChange={(demandDate) => updateClaim(active.id, activeClaim.id, { demandDate })} />
-                    )}
                     {(activeClaim.facts.reported?.value !== 'no' || activeClaim.claimedPrincipal || activeClaim.claimedInterest || activeClaim.claimedCosts) && <>
                       <Field label="실제 신고 원금" type="money" value={activeClaim.claimedPrincipal}
                         onChange={(claimedPrincipal) => updateClaim(active.id, activeClaim.id, { claimedPrincipal })} />
@@ -919,37 +952,9 @@ export default function AuctionDistributionIntake() {
                     <Field label={activeClaim.kind === 'wage' ? '증빙 제출일' : '집행권원 보완서류 제출일'} type="date"
                       value={activeClaim.evidenceSubmittedDate}
                       onChange={(evidenceSubmittedDate) => updateClaim(active.id, activeClaim.id, { evidenceSubmittedDate })} />}
-                  {(activeClaim.kind === 'housingTenant' ||
-                    activeClaim.kind === 'commercialTenant' ||
-                    activeClaim.kind === 'jeonse') && (
-                    <Field
-                      label="배당요구일"
-                      type="date"
-                      value={activeClaim.demandDate}
-                      onChange={(value) =>
-                        updateClaim(active.id, activeClaim.id, {
-                          demandDate: value,
-                          participationRoute: value ? 'demand' : activeClaim.participationRoute,
-                        })
-                      }
-                    />
-                  )}
-
+                  {['housingTenant','commercialTenant','jeonse','wage','general'].includes(activeClaim.kind) && demandField}
                   {activeClaim.kind === 'wage' && (
                     <>
-                      {activeClaim.participationRoute !== 'registration' && (
-                        <Field
-                          label="배당요구일"
-                          type="date"
-                          value={activeClaim.demandDate}
-                          onChange={(value) =>
-                            updateClaim(active.id, activeClaim.id, {
-                              demandDate: value,
-                              participationRoute: 'demand',
-                            })
-                          }
-                        />
-                      )}
                       <div className="flex items-end pb-1">
                         <label className="flex cursor-pointer items-center gap-1.5 rounded-[3px] border border-[#dce2e8] bg-[#f8fafb] px-2.5 py-1.5 text-xs font-medium text-[#17365d]">
                           <input
@@ -982,27 +987,9 @@ export default function AuctionDistributionIntake() {
                           })
                         }
                       />
-                      {activeClaim.participationRoute === 'auction' ? (
-                        <Field
-                          label="경매신청일"
-                          type="date"
-                          value={activeClaim.auctionApplicationDate}
-                          onChange={(value) =>
-                            updateClaim(active.id, activeClaim.id, { auctionApplicationDate: value })
-                          }
-                        />
-                      ) : (
-                        <Field
-                          label="배당요구일"
-                          type="date"
-                          value={activeClaim.demandDate}
-                          onChange={(value) =>
-                            updateClaim(active.id, activeClaim.id, {
-                              demandDate: value,
-                              participationRoute: 'demand',
-                            })
-                          }
-                        />
+                      {(activeClaim.participationRoute === 'auction' || activeClaim.auctionApplicationDate) && (
+                        <Field label={entry?.application ? '경매신청일' : '이전 신청일 (계산 제외)'} type="date" value={activeClaim.auctionApplicationDate}
+                          onChange={(auctionApplicationDate) => updateClaim(active.id, activeClaim.id, { auctionApplicationDate })} />
                       )}
                       <Field
                         label="신고 원금"
@@ -1068,7 +1055,7 @@ export default function AuctionDistributionIntake() {
                     </div>
                   </div>
                 ) : (
-                <div className="grid items-start gap-3 xl:grid-cols-[270px_minmax(0,1fr)]">
+                <div className="grid grid-cols-1 items-start gap-3 xl:grid-cols-[270px_minmax(0,1fr)]">
                   {/* 좌측 채권자 사이드 패널 */}
                   <aside className="space-y-2 rounded-[4px] border border-[#dce2e8] bg-[#f4f6f8] p-2.5 text-[13px] xl:sticky xl:top-40">
                     <div className="space-y-1.5 border-b border-[#dce2e8] pb-2">
@@ -1219,7 +1206,7 @@ export default function AuctionDistributionIntake() {
                       <article className="space-y-2.5" aria-label={`${activeCreditorIndex + 1}번째 채권자`}>
                         {/* 통합 채권자·권리 헤더 바 */}
                         <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[#dce2e8] bg-[#f4f6f8] px-3 py-2">
-                          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                          <div className="flex min-w-0 basis-full flex-wrap items-center gap-2 lg:flex-1">
                             <span className="rounded-[3px] bg-[#e2f2f1] px-2 py-0.5 text-xs font-bold text-[#0d5c59]">
                               채권자 {activeCreditorIndex + 1}
                             </span>
@@ -1231,14 +1218,14 @@ export default function AuctionDistributionIntake() {
                               maxLength={200}
                               value={active.name}
                               onChange={(e) => updateCreditor(active.id, { name: e.target.value })}
-                              className={`${inputClass} min-w-[180px] max-w-xs flex-1 font-medium`}
+                              className={`${inputClass} flex-1 basis-40 font-medium sm:max-w-xs`}
                             />
                             {active.claims.length === 1 && activeClaim && (
                               <select
                                 aria-label="권리 종류"
                                 value={activeClaim.kind}
                                 onChange={(e) => changeKind(active.id, activeClaim, e.target.value as ClaimKindV2)}
-                                className={`${inputClass} w-auto! text-[13px]! font-medium`}
+                                className={`${inputClass} sm:w-auto! text-[13px]! font-medium`}
                               >
                                 {(supportedClaimKinds.includes(activeClaim.kind)
                                   ? supportedClaimKinds
@@ -1251,7 +1238,7 @@ export default function AuctionDistributionIntake() {
                               </select>
                             )}
                           </div>
-                          <div className="flex flex-wrap items-center gap-1.5">
+                          <div className="flex w-full flex-wrap items-center gap-1.5 lg:w-auto">
                             {missingLabels.length > 0 && (
                               <button
                                 type="button"
@@ -1278,7 +1265,7 @@ export default function AuctionDistributionIntake() {
                               onChange={(e) => {
                                 if (e.target.value) addClaim(active, e.target.value as ClaimKindV2);
                               }}
-                              className={`${inputClass} w-auto! text-xs! font-medium`}
+                              className={`${inputClass} sm:w-auto! text-xs! font-medium`}
                             >
                               <option value="">+ 이 채권자에 권리 추가</option>
                               {supportedClaimKinds.map((value) => (
@@ -1379,13 +1366,13 @@ export default function AuctionDistributionIntake() {
                             >
                               {active.claims.length > 1 && (
                                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#dce2e8] pb-2.5">
-                                  <div className="flex items-center gap-2">
+                                  <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
                                     <span className="text-xs font-medium text-[#4b6086]">권리 #{currentClaimIdx + 1}</span>
                                     <select
                                       aria-label="권리 종류"
                                       value={activeClaim.kind}
                                       onChange={(e) => changeKind(active.id, activeClaim, e.target.value as ClaimKindV2)}
-                                      className={`${inputClass} w-auto! text-[13px]! font-medium`}
+                                      className={`${inputClass} sm:w-auto! text-[13px]! font-medium`}
                                     >
                                       {(supportedClaimKinds.includes(activeClaim.kind)
                                         ? supportedClaimKinds
@@ -1415,6 +1402,13 @@ export default function AuctionDistributionIntake() {
                               )}
 
                               <MissingLabels.Provider value={missingLabels}>
+                              {entry && <div className="rounded border border-[#b9d9d7] bg-[#f1f9f8] px-3 py-2 text-xs leading-5 text-[#17365d]">
+                                <strong>{entry.registered && !entry.application && activeReview && !activeReview.issues.length && !activeReview.excluded ? '당연배당 · ' : '참가 근거 · '}{entry.basis}</strong>
+                                {entry.explanation && <span> · {entry.explanation}</span>}
+                                {entry.record && <p>{entry.record}</p>}
+                                {entry.optional && !entry.publicDebt && <p>실제 배당요구를 한 경우에만 요구일을 입력하세요. {entry.late && '종기 후 요구만으로 기존 인정 범위가 늘어나지 않습니다.'}</p>}
+                                {!entry.optional && entry.basis === '배당요구' && <p>배당요구 종기 {data.demandDeadline || '미입력'} · 종기 내 요구 여부를 확인하세요.</p>}
+                              </div>}
                               {!!missingLabels.length && <div className="flex flex-wrap gap-x-3 gap-y-1 rounded border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">
                                 <strong>미입력 항목</strong>
                                 {missingLabels.map(label=><button key={label} type="button" className="underline"

@@ -1,3 +1,4 @@
+import { participation } from '@/lib/auction/participation';
 import { resolveRuleDate } from '@/lib/auction/prepare';
 import { seizureContext } from '@/lib/auction/seizure';
 import { intakeFields, guidedFields, type AuctionCaseV2, type AuctionClaimV2 } from '@/lib/auction-distribution-v2';
@@ -101,8 +102,7 @@ export function claimGuide(c: AuctionClaimV2, d: AuctionCaseV2, catalog: Catalog
       case 'housingTenant':
       case 'commercialTenant': {
         const hasLeaseReg = Boolean(v('leaseRegistrationDate'));
-        const earlyLeaseReg = hasLeaseReg && Boolean(d.firstRegistrationDate) && v('leaseRegistrationDate') < d.firstRegistrationDate;
-        if (!earlyLeaseReg) need('배당요구일', c.demandDate);
+        if (!participation(d,c).earlyLease) need('배당요구일', c.demandDate);
         requireFacts('depositAmount');
         if (hasLeaseReg) {
           requireFacts('leaseExtinguished');

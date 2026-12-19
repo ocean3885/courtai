@@ -69,7 +69,7 @@ export function visibleMortgageFields(claim: AuctionClaimV2, opening: string, ex
   return mortgageFields.filter(({ key }) => {
     switch (key) {
       case 'demandFiled':
-        return !applicant && !!opening && v('registrationDate') >= opening;
+        return !!v(key) || (!applicant && !!opening && v('registrationDate') >= opening);
       case 'openingReceipt':
         return !!opening && v('registrationDate') === opening;
       case 'registeredPrincipal':

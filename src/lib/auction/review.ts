@@ -1,3 +1,4 @@
+import { participation } from './participation';
 import { findParentMortgage, linkedDerivatives, derivativeKindLabel, type DerivativeKind } from './derivative';
 import { verifyDistribution } from './integrity';
 import { seizureContext, reviewSeizure } from './seizure';
@@ -13,7 +14,7 @@ import { rankAndAllocate, type Comparison, type Part, type PartKind } from './pr
 
 type Review = {
   key: string; creditorIndex: number; name: string; title: string; issues: string[]; reasons: string[];
-  excluded: boolean; reported: bigint; admitted: bigint;
+  entry: ReturnType<typeof participation>; excluded: boolean; reported: bigint; admitted: bigint;
 };
 type Tenant = {
   review: Review;
@@ -64,7 +65,8 @@ function addReviewedClaim(data:AuctionCaseV2,row:ClaimRow,review:Review,parts:Pa
       slice.kind==='wageTop'?'firstWage':slice.kind==='wageOther'?'wage':'general';
     const label=slice.kind==='excess'?'최고액 초과분':kind==='mortgage'?'담보권':kind==='provisional'?'가압류':
       kind==='firstWage'?'최우선 임금':kind==='wage'?'일반 임금':'일반채권';
-    const date=slice.rankDate||claim.demandDate;
+    // Optional filings must not change rank dates or the tie-break for leftover won.
+    const date=slice.rankDate || (review.entry.optional ? '' : claim.demandDate);
     if((kind==='mortgage'||kind==='provisional')&&!slice.rankDate){review.issues.push('등기일 확인 필요');continue;}
     review.reasons.push([label,slice.reason,slice.settlement==='deposit'?'공탁':'지급'].filter(Boolean).join(' · '));
     const last=parts.at(-1);
@@ -203,18 +205,19 @@ function examine(
     issues.push('첫 개시결정 등기 전 교부청구입니다. 청구 대상 사건과 참가 근거를 확인하세요.');
   const splitArrears = publicDebt && seizureContext(data,claim).split;
   const leaseReg = tenant ? fact('leaseRegistrationDate', false) : '';
-  const earlyLeaseReg = Boolean(leaseReg && first && leaseReg < first);
+  const earlyLeaseReg = review.entry.earlyLease;
   const early = registration && first && registration < first;
-  const applied = auctionApplicationDate && deadline && auctionApplicationDate <= deadline;
-  if (kind === 'mortgage' && auctionApplicationDate && registration > auctionApplicationDate)
+  const entryApplication = review.entry.application ? auctionApplicationDate : '';
+  const applied = entryApplication && deadline && entryApplication <= deadline;
+  if (kind === 'mortgage' && entryApplication && registration > entryApplication)
     issues.push('담보권 설정일이 경매신청일보다 늦습니다.');
-  if (auctionApplicationDate && deadline && auctionApplicationDate > deadline)
+  if (entryApplication && deadline && entryApplication > deadline)
     issues.push('종기 이후 경매신청의 참가 경로를 확인하세요.');
   if (claim.participationRoute === 'demand' && !request && !splitArrears && !(earlyLeaseReg && data.editor === 'unified'))
     issues.push('배당요구일 또는 교부청구일을 입력하세요.');
   if (registration && registration === first) issues.push('개시결정과 같은 날의 접수 순서를 확인하세요.');
   if (claim.participationRoute === 'auction' && !applied) issues.push('종기 내 경매신청일을 확인하세요.');
-  if (claim.participationRoute === 'registration' && !early) issues.push('선행 등기일을 확인하세요.');
+  if (claim.participationRoute === 'registration' && !early && !earlyLeaseReg) issues.push('선행 등기일을 확인하세요.');
   if (auctionApplicationDate && (tenant || publicDebt)) issues.push('이 권리의 경매신청 경로는 개별 검토가 필요합니다.');
   if (leaseReg && data.editor !== 'unified') issues.push('임차권등기 전후의 권리관계를 검토하세요.');
   if (leaseReg && data.editor === 'unified') {
@@ -312,8 +315,8 @@ function examine(
     let amount = reported;
     if (kind === 'mortgage' || kind === 'general') {
       const own = kind === 'mortgage' && fact('ownAuction') === 'yes';
-      if (kind === 'mortgage' && own !== Boolean(auctionApplicationDate)) issues.push('경매신청 여부와 신청일을 확인하세요.');
-      const limit = fact('requestLimit', kind === 'general' || !!auctionApplicationDate || own || !!claim.initialRequestedAmount);
+      if (kind === 'mortgage' && own !== Boolean(entryApplication)) issues.push('경매신청 여부와 신청일을 확인하세요.');
+      const limit = fact('requestLimit', kind === 'general' || !!entryApplication || own || !!claim.initialRequestedAmount);
       if (limit && claim.initialRequestedAmount && money(limit) > money(claim.initialRequestedAmount)
           && !facts.requestLimit.source.trim())
         issues.push('최초 신청액을 넘는 인정 상한의 근거를 출처에 기록하세요.');
@@ -632,8 +635,15 @@ export function reviewDistribution(data: AuctionCaseV2, catalog:Catalog=baseline
     if (!creditor.claims.length || !creditor.name.trim()) issues.push(name + '의 이름과 권리를 입력하세요.');
     creditor.claims.forEach((claim,i) => {
       const review: Review = { key: JSON.stringify([creditor.id,claim.id]), creditorIndex, name, title: (i+1) + '. ' + claimKinds[claim.kind],
-        issues: [], reasons: [], excluded: false, reported: 0n, admitted: 0n };
+        entry: participation(data,claim), issues: [], reasons: [], excluded: false, reported: 0n, admitted: 0n };
       reviews.push(review);
+      const {entry} = review;
+      if (entry.optional && !entry.publicDebt && claim.demandDate && data.distributionDate && claim.demandDate > data.distributionDate)
+        review.issues.push('배당기일 이후의 배당요구일입니다. 실제 제출일을 확인하세요.');
+      if (entry.optional && claim.demandDate && claim.facts.demandFiled?.value === 'no')
+        review.issues.push('배당요구 미제출 표시와 실제 요구일을 대조하세요.');
+      if (entry.optional && !entry.publicDebt && entry.late)
+        review.reasons.push('종기 후 요구는 기존 참가 근거와 별개입니다. 이 요구만으로 청구 범위를 늘리지 않습니다.');
       if (claim.demandDate && data.firstRegistrationDate && claim.demandDate < data.firstRegistrationDate)
         review.issues.push('첫 개시결정 등기 전 배당요구입니다. 대상 사건과 별도 참가 근거를 확인하세요.');
       if (claim.kind === 'wage' && data.ownerName.trim() && claim.facts.employerName?.value.trim() &&
@@ -645,6 +655,7 @@ export function reviewDistribution(data: AuctionCaseV2, catalog:Catalog=baseline
       if(row?.duplicate)review.issues.push('중복 채권 가능성 · 같은 채무인지 확인하고 채권 식별번호를 입력하세요.');
       else if(row && usesClaimReview(claim.kind))addReviewedClaim(data,row,review,parts);
       else examine(data, claim, review, parts, tenants, catalog, pendingDerivatives);
+      if (entry.record) review.reasons.push(entry.record);
     });
   });
   for (const item of pendingDerivatives) {

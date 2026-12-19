@@ -251,5 +251,18 @@ export function practice(number: Example) {
       lastThreeMonths:'3000000',lastThreeYearsRetirement:'0',injuryCompensation:'0',otherWages:'0',delayDamages:'0',
       subrogatedAmount:'3000000',subrogatedBy:'근로복지공단' }).demandDate = '2024-12-05';
   }
+  if (number === 121 || number === 122 || number === 123) {
+    // Exercise assumption: the sole mortgagee filed for the outstanding principal.
+    const applicant = data.creditors.find(c => c.claims[0].kind === 'mortgage')!;
+    const mortgage = applicant.claims[0];
+    data.applicantName = applicant.name;
+    mortgage.participationRoute = 'auction';
+    mortgage.auctionApplicationDate = '2024-10-04';
+    mortgage.laterStatementAmount = mortgage.claimedPrincipal;
+    Object.assign(mortgage.facts, {
+      ownAuction: verified('yes'), scope: verified('principal'),
+      requestedPrincipal: verified(mortgage.claimedPrincipal),
+    });
+  }
   return data;
 }

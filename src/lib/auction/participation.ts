@@ -1,0 +1,79 @@
+import type { AuctionCaseV2, AuctionClaimV2 } from '../auction-distribution-v2';
+import { receiptOrder } from '../unsecured-review';
+import { seizureContext } from './seizure';
+
+export function isApplication(c: AuctionClaimV2) {
+  if (c.kind === 'mortgage') {
+    const own = c.facts.ownAuction;
+    return own?.status === 'verified' && own.value === 'yes';
+  }
+  return (c.kind === 'general' || c.kind === 'provisional') && c.participationRoute === 'auction';
+}
+
+// An application belongs to an individual right. Names are only a cross-check.
+export function applications(data: AuctionCaseV2) {
+  const entries = data.creditors.flatMap((owner) =>
+    owner.claims.flatMap((claim, index) => (isApplication(claim) ? [{ owner, claim, index }] : [])),
+  );
+  const normalize = (name: string) => name.normalize('NFKC').replace(/\s/g, '');
+  const listed = data.applicantName
+    .split(/[,，;\n]/)
+    .map(normalize)
+    .filter(Boolean);
+  const names = new Set(entries.map(({ owner }) => normalize(owner.name)).filter(Boolean));
+  const mismatch =
+    listed.length > 0 && (listed.some((name) => !names.has(name)) || [...names].some((name) => !listed.includes(name)));
+  return { entries, mismatch };
+}
+
+export function participation(data: AuctionCaseV2, c: AuctionClaimV2) {
+  const v = (key: string) => (c.facts[key]?.status === 'verified' ? c.facts[key].value.trim() : '');
+  const first = data.firstRegistrationDate;
+  const prior = (date: string) => !!date && !!first && date < first;
+  const lease = c.kind === 'housingTenant' || c.kind === 'commercialTenant';
+  const earlyLease = lease && data.editor === 'unified' && prior(v('leaseRegistrationDate'));
+  const publicDebt = ['nationalTax', 'localTax', 'publicCharge'].includes(c.kind);
+  const application = isApplication(c);
+  const order = receiptOrder(v('registrationDate'), v('registrationReceipt'), first, v('openingReceipt'));
+  const secured = c.kind === 'mortgage' || c.kind === 'provisional';
+  const registered =
+    earlyLease ||
+    (secured && order === -1) ||
+    (c.kind === 'wage' && c.participationRoute === 'registration' && prior(v('registrationDate')));
+  const seizure = publicDebt && seizureContext(data, c).split && prior(v('seizureDate'));
+  let basis = '배당요구';
+  let optional = false;
+  if (c.kind === 'pledgeSubrogation') basis = '원 담보권 배당액에서 분배';
+  else if (c.kind === 'securityRegistration') basis = '담보가등기 채권신고';
+  else if (publicDebt) {
+    basis = seizure ? '개시 전 압류 · 체납 증빙 확인' : '교부청구';
+    optional = seizure;
+  } else if (application) {
+    basis = '경매신청';
+    optional = true;
+  } else if (registered) {
+    const reason = lease
+      ? '임차권등기'
+      : c.kind === 'mortgage'
+        ? '담보권 설정'
+        : c.kind === 'wage'
+          ? '임금 가압류'
+          : '가압류';
+    basis = '개시결정 전 ' + reason;
+    optional = true;
+  } else if (secured && !order) basis = '등기 선후 확인';
+  else if (c.kind === 'wage' && c.participationRoute === 'registration') basis = '임금 가압류 확인';
+  const date = publicDebt ? v('collectionRequestDate') : c.kind === 'securityRegistration' ? v('reportDate') : c.demandDate;
+  const label = publicDebt ? '교부청구일' : c.kind === 'securityRegistration' ? '채권신고일' : '배당요구일';
+  const deadline = c.kind === 'securityRegistration' ? v('reportDeadline') || data.demandDeadline : data.demandDeadline;
+  const late = !!date && !!deadline && date > deadline;
+  const timing = !date || !deadline ? '' : date < first ? '개시 전' : late ? '종기 후' : '종기 내';
+  const record =
+    c.kind === 'pledgeSubrogation' ? '' : label + ' ' + (date || '미입력') + (timing ? ' (' + timing + ')' : '');
+  const explanation = application
+    ? '신청일 ' + (c.auctionApplicationDate || '미입력')
+    : earlyLease
+      ? '임차권등기일 ' + v('leaseRegistrationDate')
+      : '';
+  return { basis, record, explanation, optional, earlyLease, application, registered, publicDebt, late };
+}

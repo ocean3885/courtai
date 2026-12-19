@@ -14,9 +14,13 @@
     font-family: Arial, "Malgun Gothic", "Noto Sans CJK KR", sans-serif;
     font-variant-numeric: tabular-nums;
     word-break: keep-all;
+    overflow-wrap: anywhere;
+    min-width: 0;
   }
 
   .auction-workspace :is(input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), select, textarea) {
+    min-width: 0;
+    max-width: 100%;
     min-height: var(--control);
     border-radius: 3px;
     border-color: #bdc6d0;
@@ -26,6 +30,8 @@
   }
 
   .auction-workspace button {
+    min-width: 0;
+    max-width: 100%;
     min-height: var(--control);
     flex-shrink: 0;
     border-radius: 3px;

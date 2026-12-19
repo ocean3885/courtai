@@ -1,3 +1,4 @@
+import { isApplication } from './participation';
 import type { AuctionCaseV2, AuctionClaimV2 } from '../auction-distribution-v2';
 
 export const ruleVersion = '배당 길라잡이 2026 · 2.0';
@@ -42,7 +43,8 @@ export function timeline(data: AuctionCaseV2) {
       const f = claim.facts[key];
       if (f?.value) entries.push([f.value,c.name + ' · ' + label + (f.status === 'verified' ? '' : ' (미확인)')]);
     }
-    entries.push([claim.demandDate,c.name+' · 배당요구'],[claim.auctionApplicationDate,c.name+' · 경매신청']);
+    entries.push([claim.demandDate,c.name+' · 배당요구']);
+    if (isApplication(claim)) entries.push([claim.auctionApplicationDate,c.name+' · 경매신청']);
     for (const e of claim.events) entries.push([e.date,c.name+' · '+e.note]);
   }
   return entries.filter((e): e is string[] => !!e[0]).sort((a,b) => a[0].localeCompare(b[0]));

@@ -317,8 +317,8 @@ export function TaxRows({
           </div>
           <p className="text-xs text-[#4b6086]">빈칸에 복사하면 같은 기관의 다른 세목에 납세자와 교부청구일만 채웁니다. 세목별로 내용이 같은지 확인하세요.</p>
           <div className="overflow-auto">
-            <table className="ad-table whitespace-nowrap text-left">
-              <thead>
+            <table className="ad-table text-left max-md:block md:whitespace-nowrap">
+              <thead className="max-md:sr-only">
                 <tr>
                   {['세목', '법정기일', '본세', '가산금', '압류일', '교부청구일', '분류', ...(onDeleteClaim ? [''] : [])].map(
                     (h, idx) => (
@@ -327,14 +327,15 @@ export function TaxRows({
                   )}
                 </tr>
               </thead>
-              <tbody>
+              <tbody className="max-md:block max-md:space-y-3">
                 {creditor.claims.map(
                   (c, i) =>
                     (c.kind === 'nationalTax' || c.kind === 'localTax') && (
-                      <tr key={c.id}>
+                      <tr key={c.id} className="max-md:grid max-md:grid-cols-1">
                         <td>
+                          <span className="block font-semibold md:hidden">{i + 1}번 세목</span>
                           <select
-                            className="rounded-[3px] border border-[#bdc6d0] bg-white px-1.5 text-[13px]"
+                            className="max-md:w-full rounded-[3px] border border-[#bdc6d0] bg-white px-1.5 text-[13px]"
                             aria-label={i + 1 + '번 세목'}
                             value={c.facts.taxItem?.value || ''}
                             onChange={(e) =>
@@ -377,15 +378,16 @@ export function TaxRows({
                           const money = k === 'taxPrincipal' || k === 'surcharge';
                           return (
                             <td key={k}>
+                              <span className="block md:hidden">{claimFields[c.kind].find(f => f.key === k)?.label}</span>
                               {money ? (
-                                <div className="w-36 whitespace-normal">
+                                <div className="w-full whitespace-normal md:w-36">
                                   <MoneyInput ariaLabel={i + 1 + '번 ' + claimFields[c.kind].find(f=>f.key===k)?.label}
                                     value={c.facts[k]?.value || ''}
                                     onChange={(value)=>updateFact(creditor.id,c,k,{value})} />
                                 </div>
                               ) : (
                                 <input aria-label={i + 1 + '번 ' + claimFields[c.kind].find(f=>f.key===k)?.label}
-                                  className="w-32 rounded-[3px] border border-[#bdc6d0] bg-white px-1.5 text-[13px]"
+                                  className="w-full md:w-32 rounded-[3px] border border-[#bdc6d0] bg-white px-1.5 text-[13px]"
                                   type="date" value={c.facts[k]?.value || ''}
                                   onChange={e=>updateFact(creditor.id,c,k,{value:e.target.value})} />
                               )}
@@ -393,6 +395,7 @@ export function TaxRows({
                           );
                         })}
                         <td className="text-xs font-medium text-[#17365d]">
+                          <span className="md:hidden">분류 </span>
                           {
                             {
                               unknown: '검토',
@@ -567,12 +570,6 @@ export function CaseFacts({
       )}
       {advanced.length > 0 && (
         <details
-          open={
-            Boolean(
-              (claim.kind === 'housingTenant' || claim.kind === 'commercialTenant') &&
-                claim.facts.leaseRegistrationDate?.value,
-            ) || undefined
-          }
           className="rounded-[4px] border border-[#dce2e8] bg-[#f8fafb] px-3 py-2"
         >
           <summary className="cursor-pointer text-xs font-medium text-[#4b6086]">
