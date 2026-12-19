@@ -75,12 +75,6 @@ const navigation: (NavGroup | NavItem)[] = [
         isAdminOnly: true,
       },
       {
-        name: '경매배당 기준 관리',
-        href: '/admin/auction-standards',
-        icon: 'auction',
-        isAdminOnly: true,
-      },
-      {
         name: '문의 확인',
         href: '/admin/inquiries',
         icon: 'mail',

@@ -1,9 +1,25 @@
+'use client';
+
+import { useState } from 'react';
 import { claimKinds, type ClaimKindV2 } from '@/lib/auction-distribution-v2';
 import type { ClaimRow as Row } from '@/lib/auction/claims';
 import type { TaxRule } from '@/lib/tax-review';
 import { formatWon as won } from '@/lib/auction-distribution';
 
 import { guides } from '@/lib/auction/guides';
+import {
+  active,
+  baseline,
+  categories,
+  catalogLabel,
+  entryId,
+  firstDate,
+  keyLabel,
+  previousDay,
+  type Entry,
+} from '@/lib/auction/standards';
+import { monthlyRentMultiplier } from '@/lib/auction/standards/commercial';
+import { substitutionFrom, taxGroups } from '@/lib/auction/standards/tax';
 
 export function CalculationInfo({
   kind,
@@ -153,15 +169,84 @@ const groups: { title: string; kinds: ClaimKindV2[] }[] = [
 
 const unsupported = (Object.keys(claimKinds) as ClaimKindV2[]).filter((kind) => !guides[kind]);
 
-export function CalculationGuide({ rules }: { rules: TaxRule[] }) {
+function formatShortWon(amount: bigint): string {
+  if (amount === 0n || amount % 10000n !== 0n) return won(amount);
+  const man = amount / 10000n;
+  const eok = man / 10000n;
+  const remMan = man % 10000n;
+  if (eok > 0n && remMan > 0n) return `${eok.toLocaleString('ko-KR')}억 ${remMan.toLocaleString('ko-KR')}만`;
+  if (eok > 0n) return `${eok.toLocaleString('ko-KR')}억`;
+  return `${remMan.toLocaleString('ko-KR')}만`;
+}
+
+function revisionValue(e: Entry) {
+  if (e.kind === 'region') return '주택 ' + e.housing + '지역 · 상가 ' + e.commercial + '지역';
+  if (e.kind === 'nationalTax' || e.kind === 'localTax')
+    return e.classification === 'candidate' ? '당해세 후보' : '일반조세';
+  return [e.threshold, e.limit, e.scope]
+    .filter(Boolean)
+    .map((v) => formatShortWon(BigInt(v)))
+    .join(' / ');
+}
+
+export function CalculationGuide({
+  rules,
+  defaultShowRevisions = false,
+}: {
+  rules: TaxRule[];
+  defaultShowRevisions?: boolean;
+}) {
+  const [showRevisions, setShowRevisions] = useState(defaultShowRevisions);
+  const housingRows = baseline.entries.filter((r) => r.kind === 'housing');
+  const commercialRows = baseline.entries
+    .filter((r) => r.kind === 'commercial')
+    .sort((a, b) => Number(a.key) - Number(b.key));
+  const currentRegions = baseline.entries.filter((r) => r.kind === 'region' && !r.until);
+  const priorRegions = baseline.entries.filter((r) => r.kind === 'region' && Boolean(r.until));
+  const regionNamesFor = (field: 'housing' | 'commercial', band: string) =>
+    currentRegions
+      .filter((r) => r[field] === band)
+      .map((r) => keyLabel(r))
+      .join(' · ');
+
+  const housingPeriods = [
+    ...new Map(housingRows.map((r) => [`${r.since}~${r.until}`, { since: r.since, until: r.until }])).values(),
+  ].sort((a, b) => (a.since < b.since ? 1 : -1));
+  const housingBands = ['1', '2', '3', '4'];
+
+  const priorRegionGroups = new Map<string, string[]>();
+  for (const r of priorRegions) {
+    const names = priorRegionGroups.get(r.housing) ?? [];
+    names.push(keyLabel(r));
+    priorRegionGroups.set(r.housing, names);
+  }
+  const priorCutoff = priorRegions[0]?.until;
+  const priorNote =
+    priorCutoff && priorRegionGroups.size > 0
+      ? `${priorCutoff} 이전 주택 급지: ${[...priorRegionGroups.entries()]
+          .sort(([a], [b]) => Number(a) - Number(b))
+          .map(([band, names]) => `${names.join('·')} 제${band}지역`)
+          .join(', ')}`
+      : '';
+
+  const datedEntries = baseline.entries.filter((e) => e.since !== firstDate);
+  const revisionDates = [
+    ...new Set([...datedEntries.map((e) => e.since), ...Object.values(substitutionFrom)]),
+  ].sort().reverse();
+  const navItems: [string, string][] = [
+    ['전체 요약', 'auction-guide-0'],
+    ...groups.map(({ title }, index): [string, string] => [title, `auction-guide-${index + 1}`]),
+    ['보호 기준표', 'auction-guide-standards'],
+  ];
+
   return (
     <div className="break-keep text-[14px] leading-6 text-[#17365d]">
       <div className="sticky top-0 z-10 flex flex-wrap gap-1 border-b border-[#dce2e8] bg-white px-3 py-2">
-        {['전체 요약', ...groups.map(({ title }) => title)].map((label, index) => (
+        {navItems.map(([label, targetId]) => (
           <button
-            key={label}
+            key={targetId}
             type="button"
-            onClick={() => document.getElementById(`auction-guide-${index}`)?.scrollIntoView({ block: 'start' })}
+            onClick={() => document.getElementById(targetId)?.scrollIntoView({ block: 'start' })}
             className="grow rounded bg-[#edf3f7] px-2 py-1 text-[13px] font-semibold hover:bg-[#dce9f2] focus-visible:outline-[#0d5c59]"
           >
             {label}
@@ -205,6 +290,189 @@ export function CalculationGuide({ rules }: { rules: TaxRule[] }) {
             </div>
           </section>
         ))}
+
+        <section id="auction-guide-standards" className="scroll-mt-32 space-y-5 pt-6 sm:scroll-mt-24">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#17365d] pb-2">
+            <h4 className="text-base font-bold">보호 기준표</h4>
+            <span className="rounded-[3px] border border-[#b9d9d7] bg-[#e2f2f1] px-2 py-0.5 text-xs font-semibold text-[#0d5c59]">
+              {catalogLabel(baseline)}
+            </span>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h5 className="text-[14px] font-bold text-[#0d5c59]">주택 보호 기준</h5>
+              <span className="text-xs text-[#4b6086]">표기: 소액 상한 / 최우선변제 한도</span>
+            </div>
+            <div className="overflow-x-auto rounded-[4px] border border-[#dce2e8]">
+              <table className="w-full min-w-[640px] text-left text-[13px] tabular-nums" aria-label="주택 보호 기준">
+                <thead className="bg-[#f4f6f8] text-[#17365d]">
+                  <tr>
+                    <th className="w-[34%] px-3 py-2 font-semibold">권역 (해당 지역)</th>
+                    {housingPeriods.map((period) => (
+                      <th
+                        key={period.since}
+                        className={`px-3 py-2 text-right font-semibold whitespace-nowrap ${
+                          !period.until ? 'bg-[#e2f2f1]/60 text-[#0d5c59]' : ''
+                        }`}
+                      >
+                        {period.since} ~ {period.until || '현재'}
+                        {!period.until && (
+                          <span className="ml-1.5 rounded-[2px] bg-[#137975] px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                            현행
+                          </span>
+                        )}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#e7edf2]">
+                  {housingBands.map((band) => (
+                    <tr key={band}>
+                      <th scope="row" className="px-3 py-2 align-top">
+                        <span className="font-semibold text-[#17365d]">제{band}지역</span>
+                        <span className="mt-0.5 block text-xs font-normal leading-4 text-[#4b6086]">
+                          {regionNamesFor('housing', band)}
+                        </span>
+                      </th>
+                      {housingPeriods.map((period) => {
+                        const row = housingRows.find((r) => r.key === band && r.since === period.since);
+                        return (
+                          <td
+                            key={period.since}
+                            className={`px-3 py-2 text-right align-middle whitespace-nowrap ${
+                              !period.until ? 'bg-[#e2f2f1]/35 font-semibold text-[#0d5c59]' : 'text-[#17365d]'
+                            }`}
+                          >
+                            {row
+                              ? `${formatShortWon(BigInt(row.threshold))} / ${formatShortWon(BigInt(row.limit))}`
+                              : '—'}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="text-xs leading-5 text-[#4b6086]">
+              {[priorNote, housingRows[0]?.law ? `근거: ${housingRows[0].law}` : ''].filter(Boolean).join(' · ')}
+            </p>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h5 className="text-[14px] font-bold text-[#0d5c59]">상가 보호 기준</h5>
+              <span className="text-xs text-[#4b6086]">
+                {commercialRows[0]?.since} 시행 · 환산보증금 = 보증금 + 월 차임 × {String(monthlyRentMultiplier)}
+              </span>
+            </div>
+            <div className="overflow-x-auto rounded-[4px] border border-[#dce2e8]">
+              <table className="w-full min-w-[580px] text-left text-[13px] tabular-nums" aria-label="상가 보호 기준">
+                <thead className="bg-[#f4f6f8] text-[#17365d]">
+                  <tr>
+                    <th className="w-[46%] px-3 py-2 font-semibold">권역 (해당 지역)</th>
+                    <th className="px-3 py-2 text-right font-semibold whitespace-nowrap">환산보증금 적용 상한</th>
+                    <th className="px-3 py-2 text-right font-semibold whitespace-nowrap">소액 상한</th>
+                    <th className="px-3 py-2 text-right font-semibold whitespace-nowrap text-[#0d5c59]">최우선변제 한도</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#e7edf2]">
+                  {commercialRows.map((row) => (
+                    <tr key={entryId(row)}>
+                      <th scope="row" className="px-3 py-2 align-top">
+                        <span className="font-semibold text-[#17365d]">제{row.key}지역</span>
+                        <span className="mt-0.5 block text-xs font-normal leading-4 text-[#4b6086]">
+                          {regionNamesFor('commercial', row.key)}
+                        </span>
+                      </th>
+                      <td className="px-3 py-2 text-right align-middle whitespace-nowrap">
+                        {row.scope ? formatShortWon(BigInt(row.scope)) : '—'}
+                      </td>
+                      <td className="px-3 py-2 text-right align-middle whitespace-nowrap">
+                        {formatShortWon(BigInt(row.threshold))}
+                      </td>
+                      <td className="px-3 py-2 text-right align-middle whitespace-nowrap font-semibold text-[#0d5c59]">
+                        {formatShortWon(BigInt(row.limit))}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {commercialRows[0]?.law && (
+              <p className="text-xs leading-5 text-[#4b6086]">근거: {commercialRows[0].law}</p>
+            )}
+          </div>
+
+          <div className="grid gap-2.5 sm:grid-cols-2">
+            <div className="space-y-1 rounded-[4px] border border-[#dce2e8] bg-[#f8fafc] px-3.5 py-2.5 text-xs leading-5 text-[#4b6086]">
+              <p className="font-semibold text-[#17365d]">당해세 → 주택보증금 대신 변제 특례</p>
+              <p>
+                주택 임차인의 확정일자(또는 주거용 전세권 설정등기일)보다 법정기일이 늦은 당해세 배당액에 한해, 미변제 보증금 한도 내에서 임차인이 대신 변제받습니다.
+              </p>
+              <p className="tabular-nums text-[#17365d]">
+                적용 기준 (매각허가결정일): 국세 <strong className="text-[#0d5c59]">{substitutionFrom.nationalTax}</strong> 이후 · 지방세{' '}
+                <strong className="text-[#0d5c59]">{substitutionFrom.localTax}</strong> 이후
+              </p>
+            </div>
+            <div className="space-y-1 rounded-[4px] border border-[#dce2e8] bg-[#f8fafc] px-3.5 py-2.5 text-xs leading-5 text-[#4b6086]">
+              <p className="font-semibold text-[#17365d]">세목 선택 안내</p>
+              <p>
+                당해세 후보 — 국세: {taxGroups.nationalTax.candidates.join('·')} / 지방세:{' '}
+                {taxGroups.localTax.candidates.join('·')}
+              </p>
+              <p>
+                목록에 없는 세부 세목(종합소득세·양도소득세·근로소득세·등록면허세 등)은 해당 일반 세목(소득세·일반 국세·일반 지방세)을 선택해 입력하세요.
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <button
+              type="button"
+              aria-expanded={showRevisions}
+              onClick={() => setShowRevisions((v) => !v)}
+              className="rounded-[4px] border border-[#dce2e8] bg-white px-3 py-1.5 text-xs font-semibold text-[#137975] hover:bg-[#f1f9f8]"
+            >
+              {showRevisions ? '시행일별 세부 개정 이력 접기 ▴' : '시행일별 세부 개정 이력 보기 ▾'}
+            </button>
+            {showRevisions && (
+              <div className="space-y-2">
+                <p className="text-xs text-[#4b6086]">
+                  금액은 소액 상한 / 최우선변제 한도 / 상가 적용 상한 순입니다. 최초 수록일 이전 기준은 별도 확인이 필요합니다.
+                </p>
+                {revisionDates.map((date) => {
+                  const items = datedEntries.filter((e) => e.since === date);
+                  const categoryTitles = [...new Set(items.map((e) => categories[e.kind]))];
+                  const subLabels = Object.entries(substitutionFrom)
+                    .filter(([, from]) => from === date)
+                    .map(
+                      ([k]) =>
+                        `${k === 'nationalTax' ? '국세' : '지방세'} 당해세 → 주택보증금 대신 변제 특례 적용 시작 (매각허가결정일 기준)`,
+                    );
+                  const header = [date, ...categoryTitles, ...subLabels].filter(Boolean).join(' · ');
+                  return (
+                    <div key={date} className="rounded-[4px] border border-[#dce2e8] bg-[#f8fafc] px-3 py-2 text-xs leading-5">
+                      <p className="font-semibold text-[#17365d]">{header}</p>
+                      {items.map((e) => {
+                        const before = baseline.entries.find(
+                          (r) => r.kind === e.kind && r.key === e.key && active(r, previousDay(date)),
+                        );
+                        return (
+                          <p key={entryId(e)} className="mt-1 text-[#4b6086] tabular-nums">
+                            {categories[e.kind]} · {keyLabel(e)} · {before ? `${revisionValue(before)} → ` : '최초 수록 · '}
+                            {revisionValue(e)}
+                          </p>
+                        );
+                      })}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </section>
       </div>
     </div>
   );

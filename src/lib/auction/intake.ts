@@ -39,6 +39,18 @@ export function readIntakeRecord(value: unknown): IntakeRecord | undefined {
   if (validateGuidedCase(value) && !value.rules) return { data: { ...value, editor: 'guided' } };
 }
 
+export function stripSample(data: AuctionCaseV2): AuctionCaseV2 {
+  if (!data.rules?.sample && data.exampleNumber === undefined) return data;
+  const next: AuctionCaseV2 = { ...data };
+  delete next.exampleNumber;
+  if (next.rules?.sample !== undefined) {
+    const rest = { ...next.rules };
+    delete rest.sample;
+    next.rules = rest;
+  }
+  return next;
+}
+
 export function newIntake(): AuctionCaseV2 {
   return { ...emptyAuctionCaseV2(), editor: 'unified', rules: newRules() };
 }

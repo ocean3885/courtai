@@ -4,7 +4,7 @@ const load = require('./load-ts.cjs')();
 const { practice } = load('src/lib/auction/examples.ts');
 const { prepareSave } = load('src/lib/auction/storage.ts');
 const { emptyAuctionClaimV2 } = load('src/lib/auction-distribution-v2.ts');
-const { intakeSave, readIntakeRecord, newIntake } = load('src/lib/auction/intake.ts');
+const { intakeSave, readIntakeRecord, newIntake, stripSample } = load('src/lib/auction/intake.ts');
 
 const { lessonOrder } = load('src/lib/auction/rules.ts');
 
@@ -83,4 +83,25 @@ test('연습 목록과 원본 비교에서 잉여금, 공탁, 보류 해소를 �
   const view = render(LessonReview, {id:120,result});
   assert.match(view,/보류/);
   assert.match(view,/70,000,000원/);
+});
+
+test('stripSample는 연습 사례 표시를 원본 변경 없이 제거하고 저장 왕복 후 배당액을 유지한다', () => {
+  const fresh = newIntake();
+  assert.equal(stripSample(fresh), fresh);
+
+  const original = practice(4);
+  const stripped = stripSample(original);
+  assert.equal(original.rules.sample, 4);
+  assert.equal(stripped.rules.sample, undefined);
+  assert.equal(stripped.exampleNumber, undefined);
+
+  const withExampleNumber = { ...stripped, exampleNumber: 3 };
+  assert.equal(stripSample(withExampleNumber).exampleNumber, undefined);
+
+  const payload = intakeSave(stripped, 1);
+  const row = prepareSave(payload);
+  const opened = readIntakeRecord(JSON.parse(JSON.stringify(row)));
+  assert.equal(opened.data.rules.sample, undefined);
+  assert.equal(opened.data.exampleNumber, undefined);
+  assert.equal(opened.report.draft.distributed, '400000000');
 });

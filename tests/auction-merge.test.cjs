@@ -33,8 +33,9 @@ test('이전 V2 사건과 새 편집기별 저장본을 원래 형식으로 유�
 test('서로 다른 편집기의 항목이 섞인 입력은 V2와 V3 모두 거부한다', () => {
   const data = practice(3);
   assert.ok(prepareSave({version:3, input:data}).snapshot.draft);
-  data.creditors[0].claims[0].debtKey = '별도 채무';
-  assert.ok(!validateAuctionCaseV2(data));
-  assert.equal(prepareSave({version:3,input:data}), undefined);
+  const legacy = exampleCase(3);
+  legacy.creditors[0].claims[0].debtKey = '별도 채무';
+  assert.ok(!validateAuctionCaseV2(legacy));
+  assert.equal(prepareSave({version:3,input:legacy}), undefined);
   assert.ok(!validateAuctionCaseV2({...emptyAuctionCaseV2(),editor:'unknown'}));
 });

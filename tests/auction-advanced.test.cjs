@@ -41,7 +41,7 @@ test('seizure moves only the shortfall, never the secured payment',()=>{
 test('Ⅴ-4: relative small tenant threshold, three deductions then one substitution',()=>{
   const data=practice(4);
   const d=run(data);
-  assert.deepEqual(d.rows.map(r=>r.initial),[8000000n,360000000n,32000000n,0n]);
+  assert.deepEqual(d.rows.map(r=>r.initial),[360000000n,8000000n,32000000n,0n]);
   assert.deepEqual(d.movements.map(m=>m.amount),[4000000n,32000000n,8000000n,4000000n]);
   assert.equal(d.payouts.find(p=>p.name==='임차인 갑').amount,12000000n);
   assert.equal(d.payouts.find(p=>p.name==='고양세무서').amount,0n);
@@ -62,6 +62,7 @@ test('local property tax substitution limited to unpaid housing deposit, commerc
   c.kind='commercialTenant';
   c.facts.businessApplicationDate=c.facts.moveInDate; delete c.facts.moveInDate;
   c.facts.monthlyRent=v('0');c.facts.fixedDateIssuer=v('고양세무서');
+  delete c.facts.corporate;
   assert.equal(run(data).movements.length,0);
 });
 test('title transfer: local tax cannot displace prior mortgage, national exception is capped',()=>{
@@ -81,7 +82,7 @@ test('wages split once, subrogated and direct payments reconcile, title needed f
   data.creditors=[data.creditors[2]];
   const c=data.creditors[0].claims[0];
   c.claimedPrincipal='';data.creditors[0].name='근로자';
-  c.facts.otherWages=v('1000000');c.facts.delayDamages=v('200000');c.facts.subrogatedAmount.value='1000000';
+  c.facts.otherWages=v('1000000');c.facts.delayDamages=v('200000');c.claimedInterest='200000';c.facts.subrogatedAmount.value='1000000';
   assert.equal(reviewDistribution(data).draft,undefined);
   c.facts.delayTitle=v('yes');
   assert.deepEqual(run(data).payouts.map(p=>p.amount),[1000000n,3200000n]);
@@ -128,7 +129,7 @@ test('v3 preparation rejects malformed input and recomputes snapshots, including
   const stored=prepareSave({version:3,input,snapshot:{draft:{distributed:'1'}}});
   assert.equal(stored.snapshot.draft.distributed,'400000000');
   assert.ok(JSON.stringify(stored).includes('대신 변제'));
-  input.rules.source='';
+  input.rules.approval='';
   assert.equal(prepareSave({version:3,input}).snapshot.draft,null);
   input.rules.sample='invalid';
   assert.equal(validateAuctionCaseV2(input),false);

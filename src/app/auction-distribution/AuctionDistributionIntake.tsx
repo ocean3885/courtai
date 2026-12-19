@@ -9,7 +9,7 @@ import { DistributionReport } from './DistributionReport';
 import { LessonList, LessonReview } from './Practice';
 import { lessonNumber, newRules, region, zones, type Example } from '@/lib/auction/rules';
 import { findParentMortgage } from '@/lib/auction/derivative';
-import { intakeSave, readIntakeRecord, newIntake, type StoredReport } from '@/lib/auction/intake';
+import { intakeSave, readIntakeRecord, newIntake, stripSample, type StoredReport } from '@/lib/auction/intake';
 import { CaseBasis, CaseFacts, TaxRows, useCaseReview } from './CaseBasis';
 
 import { resolveRuleDate } from '@/lib/auction/prepare';
@@ -435,7 +435,7 @@ export default function AuctionDistributionIntake() {
       if (!response.ok) throw new Error(body.error || '사건을 불러오지 못했습니다.');
       const opened = readIntakeRecord(body.data);
       if (!opened) throw new Error('저장 형식이나 자료를 확인하세요. 현재 입력은 유지됩니다.');
-      replaceDraft(opened.data);
+      replaceDraft(stripSample(opened.data));
       setFrozen(opened.report ?? null);
       setSavedRevision(opened.report ? (opened.report.catalogRevision ?? 1) : null);
       setRecordId(id);
@@ -452,7 +452,8 @@ export default function AuctionDistributionIntake() {
 
   async function saveCase() {
     if (moneyError) return;
-    const payload = intakeSave(data, catalog.revision);
+    const toSave = stripSample(data);
+    const payload = intakeSave(toSave, catalog.revision);
     if (!payload) {
       setFailed(true);
       const invalid = document.querySelector<HTMLElement>('input[aria-invalid="true"]');
@@ -477,11 +478,12 @@ export default function AuctionDistributionIntake() {
       });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || '저장하지 못했습니다.');
-      setSavedRevision(data.rules ? catalog.revision : null);
+      setSavedRevision(toSave.rules ? catalog.revision : null);
       setFrozen(null);
 
       setRecordId(body.id);
-      setSnapshot(data);
+      setData((current) => (current === data ? toSave : stripSample(current)));
+      setSnapshot(toSave);
       setFailed(false);
       const now = new Date();
       setLastSaved(now.toLocaleTimeString('ko-KR'));
@@ -489,10 +491,10 @@ export default function AuctionDistributionIntake() {
       setSavedCases((current) => [
         {
           id: body.id,
-          title: data.caseNumber.trim() || data.location.trim() || data.propertyLabel.trim() || '경매배당 사건',
-          court: data.court,
+          title: toSave.caseNumber.trim() || toSave.location.trim() || toSave.propertyLabel.trim() || '경매배당 사건',
+          court: toSave.court,
           version: String(payload.version),
-          editor: data.editor ?? 'guided',
+          editor: toSave.editor ?? 'guided',
           updated_at: now.toISOString(),
         },
         ...current.filter((item) => item.id !== body.id),
@@ -912,7 +914,7 @@ export default function AuctionDistributionIntake() {
             const showDebtKey=activeClaim?.debtKey || (active?.claims.length ?? 0)>1 ||
               activeIssues?.some(issue=>issue.includes('식별번호')) ||
               (active?.name.trim() && data.creditors.some(c=>c!==active&&c.name.trim()===active.name.trim()));
-            const canShowCalcInfo = Boolean(activeClaim && (detailedKind(activeClaim.kind) || unified));
+            const canShowCalcInfo = Boolean(activeClaim);
             const entry = activeReview?.entry ?? (activeClaim && participation(prepared, activeClaim));
             const demandField = active && activeClaim && entry && (
               <Field label={entry.optional ? '배당요구일 (선택)' : activeClaim.kind === 'provisional' ? '가압류 배당요구일' : '배당요구일'}

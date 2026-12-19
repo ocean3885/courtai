@@ -54,23 +54,29 @@ test('보류와 확정된 0원 배당을 구분하고 잘못된 금액 입력은
   assert.doesNotMatch(invalid,/13,000,000원/);
 });
 
-test('관리자와 입력 화면은 같은 채권 12종의 근거를 사용하고 개정 전후와 23개 사례를 표시한다',()=>{
-  const Admin=load('src/app/admin/auction-standards/Standards.tsx').default;
-  const admin=render(React.createElement(Admin));
+test('계산 기준 모달은 채권 12종의 근거와 보호 기준표·개정 전후를 함께 표시한다',()=>{
+  const { CalculationGuide } = load('src/app/auction-distribution/CalculationInfo.tsx');
+  const guide=render(React.createElement(CalculationGuide,{rules:[]}));
   assert.equal(supportedClaimKinds.length,12);
   for(const kind of supportedClaimKinds) {
     assert.ok(guides[kind]);
     const input=render(React.createElement(CalculationInfo,{kind}));
     assert.ok(input.includes(guides[kind].entry));
-    assert.ok(admin.includes(guides[kind].entry),claimKinds[kind]);
-    assert.ok(admin.includes(guides[kind].basis));
+    assert.ok(guide.includes(guides[kind].entry),claimKinds[kind]);
     const expanded=render(React.createElement(CalculationInfo,{kind,expanded:true}));
     assert.doesNotMatch(expanded,/<details|길라잡이|교재|대법원|[0-9]쪽/);
     assert.ok(expanded.includes(guides[kind].amount));
   }
-  assert.match(admin,/150,000,000원 \/ 50,000,000원 → 165,000,000원 \/ 55,000,000원/);
-  assert.match(admin,/예상 결과 일치 23\/23건/);
-  assert.ok(admin.includes('경매배당 기준표 v'+baseline.revision));
+  assert.ok(guide.includes('주택 보호 기준'));
+  assert.ok(guide.includes('상가 보호 기준'));
+  assert.ok(guide.includes('1억 6,500만 / 5,500만'));
+  assert.ok(guide.includes('1억 5,000만 / 5,000만'));
+  assert.ok(guide.includes('9억'));
+  assert.ok(guide.includes('2,200만'));
+  assert.ok(guide.includes('과밀억제권역'));
+  assert.ok(guide.includes('경매배당 기준표 v'+baseline.revision));
+  const withRevisions=render(React.createElement(CalculationGuide,{rules:[],defaultShowRevisions:true}));
+  assert.match(withRevisions,/1억 5,000만 \/ 5,000만 → 1억 6,500만 \/ 5,500만/);
 });
 
 test('통합 입력에서 권리별 분석은 담보권을 한 번만 검토하고 다른 권리를 미지원으로 중복 판정하지 않는다',()=>{

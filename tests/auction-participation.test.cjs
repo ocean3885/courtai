@@ -18,6 +18,7 @@ const amounts = (data) => review(data).draft?.rows.map((p) => p.paid);
 for (const id of lessonOrder) {
   test('연습 ' + lessonNumber(id) + ' 신청 권리와 필수 항목, 배당 결과 대조', () => {
     const data = prepareCaseForReview(practice(id));
+    assert.equal(data.editor, 'unified');
     const { entries, mismatch } = applications(data);
     assert.equal(mismatch, false);
     assert.equal(entries.length, 1);

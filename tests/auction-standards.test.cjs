@@ -86,20 +86,7 @@ test('publishing rejects conflicting intervals, invalid dates, amounts and stale
   assert.throws(()=>revise(modified(capChange),capChange),err=>err.status===409);
 });
 
-test('admin endpoints reject guests, non-admins and cross-site writes',async()=>{
-  let user=null;
-  const api=loader({'@/lib/auth':{getUserFromRequest:async()=>user}})('src/app/api/admin/auction-standards/route.ts');
-  const req=new Request('http://localhost/',{headers:{'sec-fetch-site':'cross-site','content-type':'application/json'}});
-  for(const method of [api.GET,api.POST]) {
-    user=null;
-    assert.equal((await method(req)).status,401);
-    user={role:'USER'};
-    assert.equal((await method(req)).status,403);
-  }
-  user={role:'ADMIN'};
-  assert.equal((await api.POST(req)).status,405);
-  assert.equal((await api.POST(new Request('http://localhost/',{method:'POST'}))).status,405);
-  assert.deepEqual(await (await api.GET(req)).json(),{catalog:baseline,readOnly:true});
+test('공개 기준표 엔드포인트는 내장 기준표를 그대로 반환한다',async()=>{
   assert.deepEqual(await load('src/app/api/auction-standards/route.ts').GET().json(),baseline);
 });
 
@@ -153,15 +140,15 @@ test('시행일 미확인 세목은 제외하고 지방세의 세부 항목만 �
   for (const item of ['지역자원시설세(소방분)','지방교육세(재산세분)']) assert.equal(classifyTax('localTax',item),'candidate');
 });
 
-test('관리자 조회 화면과 입력 화면은 DB 조회 없이 같은 배당 기준을 사용한다', () => {
+test('계산 기준 모달과 입력 화면은 DB 조회 없이 같은 배당 기준을 사용한다', () => {
   const React = require('react');
   const render = require('react-dom/server').renderToStaticMarkup;
   const ui = loader({'@/lib/db':{}, './workspace.css':{}});
-  const Admin = ui('src/app/admin/auction-standards/Standards.tsx').default;
+  const { CalculationGuide } = ui('src/app/auction-distribution/CalculationInfo.tsx');
   const { useCaseReview } = ui('src/app/auction-distribution/CaseBasis.tsx');
-  const admin = render(React.createElement(Admin));
-  assert.match(admin, /조회 전용/);
-  assert.doesNotMatch(admin, /<input|<button|0001-01-01/);
+  const guide = render(React.createElement(CalculationGuide, { rules: [] }));
+  assert.ok(guide.includes('경매배당 기준표 v' + baseline.revision));
+  assert.doesNotMatch(guide, /<input|0001-01-01/);
   const data = practice(3);
   function Check() {
     const review = useCaseReview(data);
