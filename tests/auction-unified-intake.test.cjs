@@ -58,7 +58,7 @@ test('불완전한 계산 저장본과 잘못된 금액은 입력을 교체하�
   assert.equal(readIntakeRecord({ version: 1 }), undefined);
 });
 
-test('연습 목록과 원본 비교에서 잉여금, 공탁, 보류 해소를 구분한다', () => {
+test('연습 해설은 원본 기준으로 계산 과정을 설명하고 변경 결과는 배당표에만 반영한다', () => {
   const { LessonList, LessonReview } = load('src/app/auction-distribution/Practice.tsx');
   const { reviewDistribution } = load('src/lib/auction/review.ts');
   const render = (component, props) => require('react-dom/server').renderToStaticMarkup(
@@ -68,8 +68,13 @@ test('연습 목록과 원본 비교에서 잉여금, 공탁, 보류 해소를 �
   assert.equal((list.match(/<button/g) || []).length, 23);
   for (const id of lessonOrder) {
     const result = reviewDistribution(practice(id));
-    const view = render(LessonReview, { id, result });
+    const view = render(LessonReview, { id });
     assert.match(view, /원본 해설/);
+    assert.doesNotMatch(view, /<table|현재 입력|원본 다시 불러오기/);
+    assert.match(view, /배당 결과|입력 예시 결과/);
+    if (id === 5) assert.match(view, /150 \+ 50 − 150 = 50/);
+    else assert.match(view, /판단 근거[\s\S]*(계산 과정|입력 방법)/);
+    if (id === 6) assert.match(view, /375만원 − 75만원 = 300만원/);
     if (id === 104) assert.equal(result.draft.remainder, 28000000n);
     if (id === 112) assert.equal(result.draft.deposit, 10000000n);
     if (id === 120) assert.match(view, /보류/);
@@ -80,9 +85,10 @@ test('연습 목록과 원본 비교에서 잉여금, 공탁, 보류 해소를 �
   });
   const result = reviewDistribution(data);
   assert.deepEqual(result.draft.rows.map(r=>r.paid), [70000000n,30000000n]);
-  const view = render(LessonReview, {id:120,result});
+  const view = render(LessonReview, {id:120});
   assert.match(view,/보류/);
-  assert.match(view,/70,000,000원/);
+  assert.match(view,/입력 예시 결과/);
+  assert.doesNotMatch(view,/70,000,000원/);
 });
 
 test('stripSample는 연습 사례 표시를 원본 변경 없이 제거하고 저장 왕복 후 배당액을 유지한다', () => {

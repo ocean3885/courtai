@@ -1746,7 +1746,7 @@ export default function AuctionDistributionIntake() {
                 </button>
               )}
               {example && !showReasons && (
-                <LessonReview id={example} result={result} busy={busy} reset={() => openExample(example)} />
+                <LessonReview id={example} />
               )}
               <DistributionReport
                 data={prepared}
