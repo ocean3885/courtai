@@ -59,83 +59,91 @@ export default function ChangePasswordPage() {
     };
 
     return (
-        <MainLayout>
-            <div className="max-w-md mx-auto py-12 px-4">
-                <div className="bg-white p-8 rounded-2xl shadow-lg border border-gray-100">
-                    <h2 className="text-2xl font-bold text-gray-900 mb-6 text-center">비밀번호 변경</h2>
+        <MainLayout wide>
+            <div className="mx-auto w-full max-w-lg px-4 py-6 text-[#17365d] md:px-7">
+                <div className="mb-4 border-b border-[#dce2e8] pb-3">
+                    <h1 className="border-l-4 border-[#137975] pl-2.5 text-xl font-bold text-[#17365d]">
+                        비밀번호 변경
+                    </h1>
+                    <p className="mt-1 text-[13px] text-[#4b6086]">
+                        계정 보안을 위해 현재 비밀번호를 확인한 뒤 새 비밀번호를 설정합니다.
+                    </p>
+                </div>
 
+                <div className="rounded-[4px] border border-[#dce2e8] border-t-2 border-t-[#4b6086] bg-white p-5">
                     {error && (
-                        <div className="mb-4 p-3 bg-red-50 border border-red-200 text-red-600 text-sm rounded-lg">
+                        <div role="alert" className="mb-4 rounded-[3px] border border-red-300 bg-[#fff6f5] px-3 py-2 text-[13px] text-[#b42318]">
                             {error}
                         </div>
                     )}
 
                     {success && (
-                        <div className="mb-4 p-3 bg-green-50 border border-green-200 text-green-600 text-sm rounded-lg">
+                        <div role="status" className="mb-4 rounded-[3px] border border-[#b9d9d7] bg-[#e2f2f1] px-3 py-2 text-[13px] text-[#0d5c59]">
                             {success}
                         </div>
                     )}
 
                     <form onSubmit={handleSubmit} className="space-y-4">
                         <div>
-                            <label className="block text-sm font-medium text-gray-700 mb-1">
+                            <label htmlFor="current-password" className="mb-1 block text-[13px] font-semibold text-[#4b6086]">
                                 현재 비밀번호
                             </label>
                             <input
+                                id="current-password"
                                 type="password"
                                 value={currentPassword}
                                 onChange={(e) => setCurrentPassword(e.target.value)}
                                 required
-                                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all"
+                                className="block h-9 w-full rounded-[3px] border border-[#bdc6d0] bg-white px-2.5 text-sm text-[#17365d] outline-none transition focus:border-[#137975] focus:ring-2 focus:ring-[#e2f2f1]"
                             />
                         </div>
 
                         <div>
-                            <label className="block text-sm font-medium text-gray-700 mb-1">
+                            <label htmlFor="new-password" className="mb-1 block text-[13px] font-semibold text-[#4b6086]">
                                 새 비밀번호
                             </label>
                             <input
+                                id="new-password"
                                 type="password"
                                 value={newPassword}
                                 onChange={(e) => setNewPassword(e.target.value)}
+                                placeholder="8자 이상"
                                 required
-                                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all"
+                                className="block h-9 w-full rounded-[3px] border border-[#bdc6d0] bg-white px-2.5 text-sm text-[#17365d] outline-none transition focus:border-[#137975] focus:ring-2 focus:ring-[#e2f2f1]"
                             />
                         </div>
 
                         <div>
-                            <label className="block text-sm font-medium text-gray-700 mb-1">
+                            <label htmlFor="confirm-password" className="mb-1 block text-[13px] font-semibold text-[#4b6086]">
                                 새 비밀번호 확인
                             </label>
                             <input
+                                id="confirm-password"
                                 type="password"
                                 value={confirmPassword}
                                 onChange={(e) => setConfirmPassword(e.target.value)}
                                 required
-                                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all"
+                                className="block h-9 w-full rounded-[3px] border border-[#bdc6d0] bg-white px-2.5 text-sm text-[#17365d] outline-none transition focus:border-[#137975] focus:ring-2 focus:ring-[#e2f2f1]"
                             />
                         </div>
 
-                        <div className="pt-2">
+                        <div className="flex items-center gap-2 pt-2">
+                            <button
+                                type="button"
+                                onClick={() => router.back()}
+                                className="h-9 flex-1 rounded-[3px] border border-[#bdc6d0] bg-white px-4 text-[13px] font-semibold text-[#17365d] transition-colors hover:border-[#137975] hover:bg-[#f4f6f8]"
+                            >
+                                취소
+                            </button>
                             <button
                                 type="submit"
                                 disabled={isLoading}
-                                className={`w-full py-3 px-4 bg-blue-600 text-white font-bold rounded-lg hover:bg-blue-700 transition-colors shadow-md ${isLoading ? 'opacity-50 cursor-not-allowed' : ''
-                                    }`}
+                                className="h-9 flex-[2] rounded-[3px] bg-[#137975] px-4 text-[13.5px] font-semibold text-white transition-colors hover:bg-[#0d605e] disabled:cursor-not-allowed disabled:opacity-50"
                             >
                                 {isLoading ? '변경 중...' : '비밀번호 변경'}
                             </button>
                         </div>
                     </form>
-
-                    <div className="mt-6 text-center">
-                        <button
-                            onClick={() => router.back()}
-                            className="text-sm text-gray-500 hover:text-gray-700 hover:underline"
-                        >
-                            이전으로 돌아가기
-                        </button>
-                    </div>
                 </div>
             </div>
         </MainLayout>

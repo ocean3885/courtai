@@ -2,9 +2,26 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useAuth } from '@/components/auth/AuthProvider';
 import { MainLayout } from '@/components/layout';
 
-type RecentCase = { id: number; title: string; updated_at: string; documents: { id: number }[] };
+type RecentWorkCategory = 'rehab' | 'litigation' | 'auction';
+
+type RecentWorkItem = {
+  key: string;
+  category: RecentWorkCategory;
+  title: string;
+  meta: string;
+  updatedAt: string;
+  href: string;
+  cta: string;
+};
+
+const CATEGORY_BADGE: Record<RecentWorkCategory, { label: string; className: string }> = {
+  rehab: { label: '개인회생', className: 'border-[#b9d9d7] bg-[#e2f2f1] text-[#0d5c59]' },
+  litigation: { label: '소송비용액확정', className: 'border-[#cbd5e1] bg-[#eef2f6] text-[#17365d]' },
+  auction: { label: '경매배당', className: 'border-[#d6d3d1] bg-[#f5f5f4] text-[#44403c]' },
+};
 
 const services = [
   {
@@ -42,19 +59,101 @@ const services = [
 ] as const;
 
 export default function HomePage() {
-  const [cases, setCases] = useState<RecentCase[]>([]);
-  const [status, setStatus] = useState<'loading' | 'guest' | 'ready' | 'error'>('loading');
+  const { user } = useAuth();
+  const [recentItems, setRecentItems] = useState<RecentWorkItem[]>([]);
+  const [fetchStatus, setFetchStatus] = useState<'loading' | 'ready' | 'error' | 'guest'>('loading');
+
   useEffect(() => {
+    if (!user) return;
     let cancelled = false;
-    fetch('/api/creditors').then(async response => {
+
+    Promise.allSettled([
+      fetch('/api/creditors'),
+      fetch('/api/litigation-costs'),
+      fetch('/api/auction-distributions'),
+    ]).then(async ([rehabRes, litRes, aucRes]) => {
       if (cancelled) return;
-      if (response.status === 401) { setStatus('guest'); return; }
-      if (!response.ok) throw new Error('목록 조회 실패');
-      const data = await response.json();
-      if (!cancelled) { setCases(data); setStatus('ready'); }
-    }).catch(() => { if (!cancelled) setStatus('error'); });
+
+      const responses = [rehabRes, litRes, aucRes];
+      if (responses.every(r => r.status === 'fulfilled' && r.value.status === 401)) {
+        setFetchStatus('guest');
+        return;
+      }
+
+      const items: RecentWorkItem[] = [];
+      let succeeded = 0;
+
+      if (rehabRes.status === 'fulfilled' && rehabRes.value.ok) {
+        succeeded++;
+        const data = await rehabRes.value.json();
+        if (Array.isArray(data)) {
+          for (const row of data) {
+            items.push({
+              key: `rehab-${row.id}`,
+              category: 'rehab',
+              title: row.title,
+              meta: `문서 ${Array.isArray(row.documents) ? row.documents.length : 0}건`,
+              updatedAt: row.updated_at,
+              href: `/case-input?id=${row.id}`,
+              cta: '이어서 작성',
+            });
+          }
+        }
+      }
+
+      if (litRes.status === 'fulfilled' && litRes.value.ok) {
+        succeeded++;
+        const data = await litRes.value.json();
+        if (Array.isArray(data)) {
+          for (const row of data) {
+            items.push({
+              key: `litigation-${row.id}`,
+              category: 'litigation',
+              title: row.title,
+              meta: [row.court, row.case_number].filter(Boolean).join(' · '),
+              updatedAt: row.updated_at,
+              href: '/litigation-costs',
+              cta: '열기',
+            });
+          }
+        }
+      }
+
+      if (aucRes.status === 'fulfilled' && aucRes.value.ok) {
+        succeeded++;
+        const data = await aucRes.value.json();
+        if (Array.isArray(data)) {
+          for (const row of data) {
+            items.push({
+              key: `auction-${row.id}`,
+              category: 'auction',
+              title: row.title,
+              meta: [row.court, row.case_number].filter(Boolean).join(' · '),
+              updatedAt: row.updated_at,
+              href: '/auction-distribution',
+              cta: '열기',
+            });
+          }
+        }
+      }
+
+      if (cancelled) return;
+      if (succeeded === 0) {
+        setFetchStatus('error');
+        return;
+      }
+
+      items.sort((a, b) => (new Date(b.updatedAt).getTime() || 0) - (new Date(a.updatedAt).getTime() || 0));
+      setRecentItems(items);
+      setFetchStatus('ready');
+    }).catch(() => {
+      if (!cancelled) setFetchStatus('error');
+    });
+
     return () => { cancelled = true; };
-  }, []);
+  }, [user]);
+
+  const status = !user ? 'guest' : fetchStatus;
 
   return (
     <MainLayout wide>
@@ -124,29 +223,38 @@ export default function HomePage() {
               </p>
             )}
             {status === 'ready' && (
-              cases.length ? (
+              recentItems.length ? (
                 <ul className="divide-y divide-[#dce2e8]">
-                  {cases.slice(0, 5).map(item => (
-                    <li key={item.id} className="-mx-2 flex flex-wrap items-center justify-between gap-3 rounded-[3px] px-2 py-2.5 transition-colors hover:bg-[#f0f8f8]">
-                      <div>
-                        <Link href={`/case-input?id=${item.id}`} className="font-semibold text-[#17365d] hover:text-[#137975] hover:underline">
-                          {item.title}
+                  {recentItems.slice(0, 5).map(item => {
+                    const badge = CATEGORY_BADGE[item.category];
+                    return (
+                      <li key={item.key} className="-mx-2 flex flex-wrap items-center justify-between gap-3 rounded-[3px] px-2 py-2.5 transition-colors hover:bg-[#f0f8f8]">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className={`inline-flex shrink-0 items-center rounded-[3px] border px-2 py-0.5 text-[11px] font-semibold ${badge.className}`}>
+                              {badge.label}
+                            </span>
+                            <Link href={item.href} className="font-semibold text-[#17365d] hover:text-[#137975] hover:underline">
+                              {item.title}
+                            </Link>
+                          </div>
+                          <p className="mt-0.5 text-xs text-[#4b6086]">
+                            {new Date(item.updatedAt).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' })}
+                            {item.meta ? ` · ${item.meta}` : ''}
+                          </p>
+                        </div>
+                        <Link
+                          href={item.href}
+                          className="rounded-[3px] border border-[#bdc6d0] bg-white px-3 py-1 text-xs font-semibold text-[#17365d] transition-colors hover:border-[#137975] hover:bg-[#e2f2f1] hover:text-[#0d605e]"
+                        >
+                          {item.cta}
                         </Link>
-                        <p className="mt-0.5 text-xs text-[#4b6086]">
-                          {new Date(item.updated_at).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' })} · 문서 {item.documents.length}건
-                        </p>
-                      </div>
-                      <Link
-                        href={`/case-input?id=${item.id}`}
-                        className="rounded-[3px] border border-[#bdc6d0] bg-white px-3 py-1 text-xs font-semibold text-[#17365d] transition-colors hover:border-[#137975] hover:bg-[#e2f2f1] hover:text-[#0d605e]"
-                      >
-                        이어서 작성
-                      </Link>
-                    </li>
-                  ))}
+                      </li>
+                    );
+                  })}
                 </ul>
               ) : (
-                <p className="py-1 text-[#4b6086]">저장된 사건이 없습니다. 새 서류 작성을 시작해주세요.</p>
+                <p className="py-1 text-[#4b6086]">저장된 작업이 없습니다. 새 서류 작성을 시작해주세요.</p>
               )
             )}
           </div>

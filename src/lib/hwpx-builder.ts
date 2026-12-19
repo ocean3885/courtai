@@ -86,6 +86,8 @@ export type HwpxTableSpec = {
   outMargin?: { left: number; right: number; top: number; bottom: number };
   treatAsChar?: boolean;
   pageBreak?: 'CELL' | 'TABLE' | 'NONE';
+  paraPr?: number;
+  pageBreakBefore?: boolean;
 };
 
 export type HwpxBlock =
@@ -225,12 +227,14 @@ export function buildHwpxTableXml(table: HwpxTableSpec, tableId: number): string
   const treatAsChar = table.treatAsChar ?? rowCnt <= 1;
   const tablePageBreak = table.pageBreak ?? 'CELL';
   const outMargin = table.outMargin ?? { left: 0, right: 0, top: 140, bottom: 140 };
+  const hostParaPr = table.paraPr ?? PARA_PR.LEFT;
+  const zOrder = Math.max(0, tableId - 1001);
 
-  return `<hp:p id="0" paraPrIDRef="${PARA_PR.LEFT}" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0">` +
+  return `<hp:p id="0" paraPrIDRef="${hostParaPr}" styleIDRef="0" pageBreak="${table.pageBreakBefore ? 1 : 0}" columnBreak="0" merged="0">` +
     `<hp:run charPrIDRef="${CHAR_PR.BODY}">` +
-    `<hp:tbl id="${tableId}" zOrder="0" numberingType="TABLE" textWrap="TOP_AND_BOTTOM" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" pageBreak="${tablePageBreak}" repeatHeader="${table.repeatHeader ? 1 : 0}" rowCnt="${rowCnt}" colCnt="${colCnt}" cellSpacing="0" borderFillIDRef="${defaultBorderFill}" noAdjust="0">` +
+    `<hp:tbl id="${tableId}" zOrder="${zOrder}" numberingType="TABLE" textWrap="TOP_AND_BOTTOM" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" pageBreak="${tablePageBreak}" repeatHeader="${table.repeatHeader ? 1 : 0}" rowCnt="${rowCnt}" colCnt="${colCnt}" cellSpacing="0" borderFillIDRef="${defaultBorderFill}" noAdjust="0">` +
     `<hp:sz width="${totalWidth}" widthRelTo="ABSOLUTE" height="${totalHeight}" heightRelTo="ABSOLUTE" protect="0"/>` +
-    `<hp:pos treatAsChar="${treatAsChar ? 1 : 0}" affectLSpacing="0" flowWithText="1" allowOverlap="0" holdAnchorAndSO="0" vertRelTo="PARA" horzRelTo="COLUMN" vertAlign="TOP" horzAlign="LEFT" vertOffset="0" horzOffset="0"/>` +
+    `<hp:pos treatAsChar="${treatAsChar ? 1 : 0}" affectLSpacing="0" flowWithText="1" allowOverlap="0" holdAnchorAndSO="${treatAsChar ? 0 : 1}" vertRelTo="PARA" horzRelTo="COLUMN" vertAlign="TOP" horzAlign="LEFT" vertOffset="0" horzOffset="0"/>` +
     `<hp:outMargin left="${outMargin.left}" right="${outMargin.right}" top="${outMargin.top}" bottom="${outMargin.bottom}"/>` +
     `<hp:inMargin left="${margin.left}" right="${margin.right}" top="${margin.top}" bottom="${margin.bottom}"/>` +
     rowsXml +

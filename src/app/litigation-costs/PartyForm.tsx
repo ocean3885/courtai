@@ -122,6 +122,24 @@ const stageCheckbox =
 const natural = (v: string) => (/^\d{1,16}$/.test(v) ? BigInt(v) : null);
 const won = (v: bigint) => v.toLocaleString('ko-KR') + '원';
 
+function partyGroupRank(p: Party): number {
+  if (p.group === '신청인') return 0;
+  if (p.group === '신청외' && isApplicantSideParty(p)) return 1;
+  if (p.group === '피신청인') return 2;
+  return 3;
+}
+
+function insertPartyInGroupOrder(list: Party[], party: Party): Party[] {
+  const rank = partyGroupRank(party);
+  const idx = list.findIndex(item => partyGroupRank(item) > rank);
+  if (idx === -1) return [...list, party];
+  return [...list.slice(0, idx), party, ...list.slice(idx)];
+}
+
+function sortPartiesByGroup(list: Party[]): Party[] {
+  return [...list].sort((a, b) => partyGroupRank(a) - partyGroupRank(b));
+}
+
 function PartyDirectory({ parties, stages, label, add, remove, rename, number, visit, applyBatch }: {
   parties: Party[]; stages: Stage[]; label: (p: Party) => string;
   add: (group: Group, side: PartySide) => string; remove: (p: Party) => void;
@@ -170,7 +188,8 @@ function PartyDirectory({ parties, stages, label, add, remove, rename, number, v
     focusId.current = result.last;
     setFeedback(result.count + '명 입력 완료');
   }
-  const matches = parties.filter(p => label(p).includes(query.trim()));
+  const orderedParties = sortPartiesByGroup(parties);
+  const matches = orderedParties.filter(p => label(p).includes(query.trim()));
   const party = matches.find(p => p.id === selected) || matches[0];
   const first = stages.find((s, i) => stageLevel(s, i) === '1심');
   const list = useRef<HTMLDivElement>(null);
@@ -207,7 +226,7 @@ function PartyDirectory({ parties, stages, label, add, remove, rename, number, v
         <strong>당사자 일괄 입력 · {parties.length}명</strong>
         <div className="flex flex-wrap gap-1">{actions}</div>
       </div>
-      <PartyGrid parties={parties} first={first} label={label} rename={rename} number={number} paste={paste}
+      <PartyGrid parties={orderedParties} first={first} label={label} rename={rename} number={number} paste={paste}
         remove={remove} edit={p => { select(p.id); setBulk(false); setFeedback(''); focusId.current = p.id; }} />
     </> : <div className="lc-directory">
     <div>
@@ -933,7 +952,7 @@ export default function PartyForm({
     const party = { id, group, side: resolvedSide, name: '' } satisfies Party;
     const number = partyNumber(party, parties.concat(party));
     setNotice('');
-    setParties((old) => [...old, party]);
+    setParties((old) => insertPartyInGroupOrder(old, party));
     setStages((old) =>
       old.map((s, i) => {
         if (stageLevel(s, i) !== '1심') return s;
@@ -1072,7 +1091,7 @@ export default function PartyForm({
     const individualValuesEnabled = hasCounterValue ? s.useCounterIndividualValues === true : s.useIndividualValues !== false;
     const suggestion = individualValuesEnabled && !sideBundles.length
       ? suggestAmounts(s, claim, sidePeople, stageClaimValueWithExpansion(s, claim)) : undefined;
-    const columnLayout = 'grid-cols-1';
+    const columnLayout = 'grid-cols-1 sm:grid-cols-[minmax(0,1fr)_minmax(140px,190px)]';
     const compactControl =
       'block w-full min-w-0 rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-2 focus:outline-blue-600';
 
@@ -1099,45 +1118,43 @@ export default function PartyForm({
 
     return (
       <div className="min-w-0 space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className={`text-sm font-bold ${isAppSide ? 'text-blue-950' : 'text-slate-900'}`}>
-            {sideTitle} ({sidePeople.length}명)
-          </span>
-          {individualValuesEnabled && sidePeople.length > 1 && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <div className="flex items-center gap-1">
-                {(['합산', '흡수', '기타'] as const).map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    aria-pressed={currentRelation === m}
-                    onClick={() => patchStage(s.id, { [relationKey]: m })}
-                    className={`rounded border px-2 py-0.5 text-xs font-medium ${
-                      currentRelation === m
-                        ? isAppSide
-                          ? 'border-blue-600 bg-blue-700 text-white'
-                          : 'border-slate-800 bg-slate-900 text-white'
-                        : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-100'
-                    }`}
-                  >
-                    {m}
-                  </button>
-                ))}
+        {sidePeople.length !== 1 && (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className={`text-sm font-bold ${isAppSide ? 'text-blue-950' : 'text-slate-900'}`}>
+              {sideTitle} ({sidePeople.length}명)
+            </span>
+            {individualValuesEnabled && sidePeople.length > 1 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <div className="flex items-center gap-1" title="합산·흡수·기타는 당사자별·관계별 소가와 전체 소가의 관계를 기록합니다.">
+                  {(['합산', '흡수', '기타'] as const).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      aria-pressed={currentRelation === m}
+                      onClick={() => patchStage(s.id, { [relationKey]: m })}
+                      className={`rounded border px-2 py-0.5 text-xs font-medium ${
+                        currentRelation === m
+                          ? isAppSide
+                            ? 'border-blue-600 bg-blue-700 text-white'
+                            : 'border-slate-800 bg-slate-900 text-white'
+                          : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      {m}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={addCommonBundle}
+                  className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+                >
+                  {hasCounterValue ? '+ 반소 공통소가 묶기' : '+ 공통소가 묶기'}
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={addCommonBundle}
-                className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
-              >
-                {hasCounterValue ? '+ 반소 공통소가 묶기' : '+ 공통소가 묶기'}
-              </button>
-            </div>
-          )}
-        </div>
-
-        {individualValuesEnabled && sidePeople.length > 1 && <p className="text-xs text-slate-500">
-          합산·흡수·기타는 당사자별·관계별 소가와 전체 소가의 관계를 기록합니다.
-        </p>}
+            )}
+          </div>
+        )}
         {suggestion && <div className="lc-fill-values">
           <button type="button" className={button}
             aria-label={claim + ' ' + sideTitle + ' ' + suggestion.action}
@@ -1161,11 +1178,14 @@ export default function PartyForm({
             singleBundle ? `공통소가 묶음${singleBundle.amount && natural(singleBundle.amount) !== null ? ` (${won(natural(singleBundle.amount)!)})` : ''}` : '',
           ].filter(Boolean);
           return (
-            <div className="space-y-2 rounded-lg border border-slate-200 bg-white p-3 text-xs text-slate-600">
-              <p className="text-sm font-bold text-slate-900">{label(singleParty)}</p>
-              <p>단독 당사자(안분 불필요) — 상대방 측 당사자별 소가만 입력하면 자동으로 배분됩니다.</p>
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 rounded-lg border border-slate-200 bg-white/80 px-2.5 py-1.5 text-xs text-slate-600">
+              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                <span className={`font-bold ${isAppSide ? 'text-blue-950' : 'text-slate-900'}`}>{sideTitle}</span>
+                <span className="font-semibold text-slate-900">{label(singleParty)}</span>
+                <span>· 단독 당사자(안분 불필요)</span>
+              </div>
               {hasLegacySingleValue && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-200 bg-slate-50 px-2.5 py-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <span>보관된 입력: {legacySummaryParts.join(' · ')}</span>
                   <button
                     type="button"
@@ -1341,33 +1361,35 @@ export default function PartyForm({
     const counterDefendantCandidates = s.mainValueTarget
       ? people.filter(p => isApplicantSideParty(p) === (s.mainValueTarget === '신청인측')) : [];
     return s.counter ? (
-    <section aria-label="반소 설정" className="space-y-3 rounded-lg border border-blue-200 bg-blue-50/40 p-3">
-      <p className="text-sm text-slate-800" aria-live="polite">
-        <span className="font-semibold">반소 원고 측</span>{' '}
-        {s.mainValueTarget ? valueTargetLabels[counterTarget] : '본소 원고 측을 선택하세요.'}
-      </p>
-      <div className={sLevel === '1심' ? 'lc-stage-fields' : 'flex flex-wrap items-center gap-3'}>
-        {sLevel === '1심' && <>
-          <Field
-            label="반소 사건번호"
-            value={s.counterNumber || ''}
-            change={(counterNumber) => patchStage(s.id, { counterNumber })}
-          />
-          <Field
-            claimValue
-            label={s.appealValues ? '반소 항소심 소가 (원)' : '반소 전체 소가 (원)'}
-            value={displayedCounterValue}
-            change={s.appealValues ? undefined : (counterValue) => patchStage(s.id, { counterValue })}
-          />
-        </>}
-        {(people.length > 2 || s.partialCounter) && (
-          <label className={`${stageCheckbox} border-slate-300 bg-white text-slate-700`}>
-            <input type="checkbox" className="h-4 w-4 accent-blue-700" checked={Boolean(s.partialCounter)}
-              onChange={(e) => patchStage(s.id, { partialCounter: e.currentTarget.checked
-                ? { counterPlaintiffIds: [], counterDefendantIds: [] } : undefined })} />
-            일부반소
-          </label>
-        )}
+    <section aria-label="반소 설정" className={sLevel === '1심' ? 'space-y-3 rounded-lg border border-blue-200 bg-blue-50/40 p-3' : 'space-y-2 rounded-lg border border-slate-200 bg-white/80 px-3 py-2'}>
+      <div className={sLevel === '1심' ? 'space-y-3' : 'flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5'}>
+        <p className="text-sm text-slate-800" aria-live="polite">
+          <span className="font-semibold">반소 원고 측</span>{' '}
+          {s.mainValueTarget ? valueTargetLabels[counterTarget] : '본소 원고 측을 선택하세요.'}
+        </p>
+        <div className={sLevel === '1심' ? 'lc-stage-fields' : 'flex flex-wrap items-center gap-2'}>
+          {sLevel === '1심' && <>
+            <Field
+              label="반소 사건번호"
+              value={s.counterNumber || ''}
+              change={(counterNumber) => patchStage(s.id, { counterNumber })}
+            />
+            <Field
+              claimValue
+              label={s.appealValues ? '반소 항소심 소가 (원)' : '반소 전체 소가 (원)'}
+              value={displayedCounterValue}
+              change={s.appealValues ? undefined : (counterValue) => patchStage(s.id, { counterValue })}
+            />
+          </>}
+          {(people.length > 2 || s.partialCounter) && (
+            <label className={`${stageCheckbox} border-slate-300 bg-white text-slate-700`}>
+              <input type="checkbox" className="h-4 w-4 accent-blue-700" checked={Boolean(s.partialCounter)}
+                onChange={(e) => patchStage(s.id, { partialCounter: e.currentTarget.checked
+                  ? { counterPlaintiffIds: [], counterDefendantIds: [] } : undefined })} />
+              일부반소
+            </label>
+          )}
+        </div>
       </div>
       {s.partialCounter && <div className="space-y-3 rounded-lg border border-blue-200 bg-white p-3">
         {s.mainValueTarget ? <>
@@ -1400,16 +1422,15 @@ export default function PartyForm({
     if (!s.counter) return null;
     const emphasizeBasis = level !== '항소심';
     return (
-      <fieldset className="min-w-0 space-y-3 rounded-lg border border-blue-200 bg-white p-3.5">
+      <fieldset className="min-w-0 space-y-2 rounded-lg border border-blue-200 bg-white px-3 py-2.5">
         <legend className="px-1 text-sm font-semibold text-slate-900">보수 산정 시 본소·반소 소가 적용</legend>
-        <p className="text-xs text-slate-600">본소·반소를 함께 대리한 양측 보수에 적용합니다. 대리 범위가 다르면 각 보수 항목에서 지정하세요.</p>
-        <div className="grid gap-2 sm:grid-cols-3">
+        <div className="flex flex-wrap items-center gap-2">
           {(['합산', '흡수', '직접 입력'] as const).map((mode) => (
             <label
               key={mode}
-              className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-blue-600 ${
+              className={`inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-sm transition-colors focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-blue-600 ${
                 s.counterFeeMode === mode
-                  ? 'border-blue-600 bg-blue-50 text-blue-950'
+                  ? 'border-blue-600 bg-blue-50 font-semibold text-blue-950'
                   : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
               }`}
             >
@@ -1419,13 +1440,11 @@ export default function PartyForm({
                 value={mode}
                 checked={s.counterFeeMode === mode}
                 onChange={() => patchStage(s.id, { counterFeeMode: mode })}
-                className="mt-0.5 h-4 w-4 shrink-0 accent-blue-700"
+                className="h-4 w-4 shrink-0 accent-blue-700"
               />
-              <span className="min-w-0">
-                <span className="block text-sm font-semibold">{mode}</span>
-                <span className="mt-0.5 block text-xs">
-                  {mode === '합산' ? '본소 + 반소' : mode === '흡수' ? '본소·반소 중 큰 소가' : '부분 흡수 등 직접 산정'}
-                </span>
+              <span>{mode}</span>
+              <span className="text-xs font-normal text-slate-500">
+                ({mode === '합산' ? '본소+반소' : mode === '흡수' ? '큰 소가' : '직접 산정'})
               </span>
             </label>
           ))}
@@ -1438,7 +1457,7 @@ export default function PartyForm({
             change={(counterCombinedValue) => patchStage(s.id, { counterCombinedValue })}
           />
         )}
-        <div className={`rounded-lg border p-3 text-sm text-slate-800 ${emphasizeBasis ? 'border-blue-200 bg-blue-50/50' : 'border-slate-200 bg-slate-50'}`}
+        <div className={`rounded-lg border px-3 py-1.5 text-xs text-slate-800 ${emphasizeBasis ? 'border-blue-200 bg-blue-50/50' : 'border-slate-200 bg-slate-50'}`}
           role="status" aria-live="polite" aria-atomic="true">
           {(() => {
             if (s.counterFeeMode !== '직접 입력' && reviewScopeValues(s) && appealValueIssues(s, parties).length)
@@ -1456,35 +1475,22 @@ export default function PartyForm({
                   !s.counterFeeMode ? '합산, 흡수 또는 직접 입력을 선택하세요.' : '',
                 ].filter(Boolean);
             if (basis === null || !s.counterFeeMode) {
-              return <div className="space-y-1 text-slate-600">{issues.map((issue) => <p key={issue}>{issue}</p>)}</div>;
+              return <div className="space-y-0.5 text-slate-600">{issues.map((issue) => <p key={issue}>{issue}</p>)}</div>;
             }
-            const calculation = s.counterFeeMode === '직접 입력'
-              ? '직접 입력한 본소·반소 전체 소가 적용'
-              : s.counterFeeMode === '합산'
-                ? `본소 ${won(main!)} + 반소 ${won(counter!)}`
-                : `본소 ${won(main!)} · 반소 ${won(counter!)} 중 큰 금액`;
             return (
-              <div className="space-y-3">
-                <p className="break-words text-xs leading-relaxed text-slate-600">
-                  {calculation}{!emphasizeBasis && ` = ${won(basis)}`}
-                </p>
-                <dl className="grid gap-3 border-t border-slate-200 pt-3 sm:grid-cols-2">
-                  <div className="min-w-0">
-                    <dt className="text-xs text-slate-600">보수 산정에 적용할 소가</dt>
-                    <dd className={`mt-1 break-words tabular-nums ${emphasizeBasis ? 'text-lg font-bold text-blue-950' : 'font-semibold text-slate-900'}`}>
-                      {won(basis)}
-                    </dd>
-                  </div>
-                  <div className="min-w-0">
-                    <dt className="text-xs text-slate-600">일반 본안 보수 한도</dt>
-                    <dd className="mt-1 break-words font-bold tabular-nums text-blue-900">{won(ordinaryFeeLimit(basis))}</dd>
-                  </div>
-                </dl>
+              <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                <span className="inline-flex items-baseline gap-1.5">
+                  <span>보수 산정에 적용할 소가</span>
+                  <strong className={`tabular-nums ${emphasizeBasis ? 'text-sm text-blue-950' : 'text-slate-900'}`}>{won(basis)}</strong>
+                </span>
+                <span className="inline-flex items-baseline gap-1.5">
+                  <span>일반 본안 보수 한도</span>
+                  <strong className="tabular-nums text-blue-900">{won(ordinaryFeeLimit(basis))}</strong>
+                </span>
               </div>
             );
           })()}
         </div>
-        <p className="text-xs leading-relaxed text-slate-500">인지대 입력액과 당사자별 소가·전체 소가의 구분은 바뀌지 않습니다.</p>
       </fieldset>
     );
   }
@@ -2556,12 +2562,6 @@ export default function PartyForm({
             </span>
             {summary.issues.length > 0 && <button type="button" className="lc-warning" aria-controls="lc-issues" aria-expanded={showIssues}
               onClick={() => setShowIssues(!showIssues)}>입력 확인 {summary.issues.length}건</button>}
-            <button type="button" className={button} disabled={caseOperationPending} onClick={startNewCase}>신규</button>
-            <button type="button" className={button} disabled={caseOperationPending} onClick={() => void saveCurrentCase()}>저장</button>
-            <button type="button" className="lc-primary" onClick={() => goToStep('cost-results')}>계산</button>
-            <button type="button" className={button} disabled={!summary.ready}
-              title={summary.ready ? '계산서 미리보기 · PDF 인쇄 · HWPX 저장' : '비용과 부담주문을 확인하세요.'}
-              onClick={() => { goToStep('cost-results'); setPreview(true); }}>계산서 출력</button>
           </div>
         </div>
       </div>

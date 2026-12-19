@@ -306,6 +306,8 @@
   .lc-workspace .lc-print > div { max-width: min(97vw, 1300px); }
   .lc-print .no-print { padding: 6px 12px; }
   .lc-paper #cost-statement-printable { zoom: var(--lc-zoom); width: 210mm; overflow-wrap: normal; }
+  .lc-paper #cost-statement-printable h1 { font-size: 26px; line-height: 1.35; }
+  .lc-paper #cost-statement-printable h2 { font-size: 16px; line-height: 1.45; }
   .lc-paper #cost-statement-printable table :is(td, th) { border-color: #000; }
   .lc-paper #cost-statement-printable thead :is(td, th) { background: #f8fafc; color: #0f172a; border-color: #000; }
   .lc-paper #cost-statement-printable tbody tr:hover { background: transparent; }

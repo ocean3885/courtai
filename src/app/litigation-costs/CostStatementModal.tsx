@@ -398,7 +398,7 @@ export function CostStatementModal({
           >
             {/* 1. 문서 제목 */}
             <div className="mb-8 text-center">
-              <h1 className="pl-[0.25em] text-xl font-bold tracking-[0.25em] text-black sm:pl-[0.5em] sm:text-2xl sm:tracking-[0.5em]">
+              <h1 className="pl-[0.25em] text-2xl font-bold tracking-[0.25em] text-black sm:pl-[0.5em] sm:text-[26px] sm:tracking-[0.5em]">
                 소 송 비 용 계 산 서
               </h1>
             </div>

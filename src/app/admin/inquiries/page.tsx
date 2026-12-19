@@ -7,6 +7,7 @@ interface Inquiry {
     id: number;
     user_id: number | null;
     user_name: string | null;
+    reply_email: string | null;
     title: string;
     content: string;
     created_at: string;
@@ -47,9 +48,9 @@ export default function AdminInquiriesPage() {
 
     if (isLoading) {
         return (
-            <MainLayout>
-                <div className="flex justify-center items-center py-20">
-                    <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
+            <MainLayout wide>
+                <div className="flex items-center justify-center py-20">
+                    <div className="h-10 w-10 animate-spin rounded-full border-b-2 border-[#137975]"></div>
                 </div>
             </MainLayout>
         );
@@ -57,109 +58,116 @@ export default function AdminInquiriesPage() {
 
     return (
         <MainLayout wide>
-            <div className="max-w-7xl mx-auto px-4 py-8">
-                <div className="mb-8 overflow-hidden rounded-2xl bg-white shadow-sm border border-gray-100">
-                    <div className="p-8 border-b border-gray-100 flex justify-between items-center bg-gray-50/50">
-                        <div>
-                            <h1 className="text-2xl font-bold text-gray-900">문의 확인</h1>
-                            <p className="text-gray-500 text-sm mt-1">사용자들이 남긴 문의 사항을 확인하고 관리합니다.</p>
-                        </div>
-                        <div className="bg-blue-100 text-blue-700 px-4 py-2 rounded-full text-sm font-bold">
-                            총 {inquiries.length}건
-                        </div>
+            <div className="case-workspace w-full max-w-5xl space-y-4 px-4 py-5 text-[#17365d] md:px-7">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#dce2e8] pb-3">
+                    <div>
+                        <h1 className="border-l-4 border-[#137975] pl-2.5 text-xl font-bold text-[#17365d]">문의 확인</h1>
+                        <p className="mt-1 text-[13px] text-[#4b6086]">사용자들이 남긴 문의 사항을 확인합니다.</p>
                     </div>
+                    <span className="rounded-[3px] border border-[#b9d9d7] bg-[#e2f2f1] px-3 py-1 text-[13px] font-bold text-[#0d5c59] tabular-nums">
+                        총 {inquiries.length}건
+                    </span>
+                </div>
 
-                    {error && (
-                        <div className="p-8 text-center text-red-500 font-medium">
-                            {error}
-                        </div>
-                    )}
+                {error && (
+                    <div role="alert" className="rounded-[4px] border border-red-300 bg-[#fff6f5] px-4 py-3 text-[13px] text-[#b42318]">
+                        {error}
+                    </div>
+                )}
 
-                    <div className="p-8">
-                        {inquiries.length === 0 ? (
-                            <div className="text-center py-20 text-gray-500">
-                                접수된 문의가 없습니다.
-                            </div>
-                        ) : (
-                            <>
-                                <div className="space-y-6">
-                                    {currentInquiries.map((inquiry) => (
-                                        <div key={inquiry.id} className="bg-white rounded-2xl border border-gray-200 overflow-hidden shadow-sm hover:shadow-md transition-shadow">
-                                            <div className="p-6 border-b border-gray-100 bg-gray-50/30 flex justify-between items-start">
-                                                <div>
-                                                    <h3 className="text-lg font-bold text-gray-900">{inquiry.title}</h3>
-                                                    <div className="flex items-center gap-3 mt-2 text-sm text-gray-500">
-                                                        <span className="font-medium text-blue-600">
-                                                            {inquiry.user_name ? `${inquiry.user_name}님` : '비회원'}
-                                                        </span>
-                                                        <span className="w-1 h-1 bg-gray-300 rounded-full"></span>
-                                                        <span>{new Date(inquiry.created_at + (inquiry.created_at.includes('Z') ? '' : 'Z')).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' })}</span>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                            <div className="p-6 bg-white">
-                                                <pre className="whitespace-pre-wrap font-sans text-gray-700 leading-relaxed text-sm">
-                                                    {inquiry.content}
-                                                </pre>
-                                            </div>
+                {inquiries.length === 0 ? (
+                    <div className="rounded-[4px] border border-[#dce2e8] bg-white py-16 text-center text-sm text-[#4b6086]">
+                        접수된 문의가 없습니다.
+                    </div>
+                ) : (
+                    <>
+                        <div className="space-y-3">
+                            {currentInquiries.map((inquiry) => (
+                                <article key={inquiry.id} className="overflow-hidden rounded-[4px] border border-[#dce2e8] border-t-2 border-t-[#4b6086] bg-white">
+                                    <div className="border-b border-[#dce2e8] bg-[#f4f6f8] px-4 py-3">
+                                        <h2 className="text-[15px] font-bold text-[#17365d]">{inquiry.title}</h2>
+                                        <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[#4b6086]">
+                                            <span className="rounded-[3px] bg-[#e2f2f1] px-2 py-0.5 font-semibold text-[#0d5c59]">
+                                                {inquiry.user_name ? `${inquiry.user_name}님` : '비회원'}
+                                            </span>
+                                            {inquiry.reply_email && (
+                                                <a
+                                                    href={`mailto:${inquiry.reply_email}?subject=${encodeURIComponent(`[Court-Easy 답변] ${inquiry.title}`)}`}
+                                                    className="inline-flex items-center gap-1 rounded-[3px] border border-[#bdc6d0] bg-white px-2 py-0.5 font-medium text-[#17365d] transition-colors hover:border-[#137975] hover:text-[#0d5c59]"
+                                                    title="이메일로 답변 작성"
+                                                >
+                                                    회신: {inquiry.reply_email}
+                                                </a>
+                                            )}
+                                            <span className="tabular-nums">
+                                                {new Date(inquiry.created_at + (inquiry.created_at.includes('Z') ? '' : 'Z')).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' })}
+                                            </span>
                                         </div>
+                                    </div>
+                                    <div className="bg-white px-4 py-3.5">
+                                        <pre className="whitespace-pre-wrap font-sans text-[13.5px] leading-relaxed text-[#17365d]">
+                                            {inquiry.content}
+                                        </pre>
+                                    </div>
+                                </article>
+                            ))}
+                        </div>
+
+                        {/* 페이지네이션 UI */}
+                        {totalPages > 1 && (
+                            <div className="mt-4 flex items-center justify-center gap-1.5">
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setCurrentPage(prev => Math.max(1, prev - 1));
+                                        window.scrollTo(0, 0);
+                                    }}
+                                    disabled={currentPage === 1}
+                                    className={`rounded-[3px] px-3 text-[13px] font-medium ${currentPage === 1
+                                        ? 'cursor-not-allowed border border-[#dce2e8] bg-[#f3f5f7] text-[#94a3b8]'
+                                        : 'border border-[#bdc6d0] bg-white text-[#17365d] hover:border-[#137975] hover:bg-[#e2f2f1]/60'
+                                        }`}
+                                >
+                                    이전
+                                </button>
+
+                                <div className="flex gap-1">
+                                    {Array.from({ length: totalPages }, (_, i) => i + 1).map(page => (
+                                        <button
+                                            type="button"
+                                            key={page}
+                                            onClick={() => {
+                                                setCurrentPage(page);
+                                                window.scrollTo(0, 0);
+                                            }}
+                                            className={`min-w-8 rounded-[3px] px-2.5 text-[13px] font-semibold ${page === currentPage
+                                                ? 'border border-[#137975] bg-[#137975] text-white'
+                                                : 'border border-[#bdc6d0] bg-white text-[#17365d] hover:border-[#137975] hover:bg-[#e2f2f1]/60'
+                                                }`}
+                                        >
+                                            {page}
+                                        </button>
                                     ))}
                                 </div>
 
-                                {/* 페이지네이션 UI */}
-                                {totalPages > 1 && (
-                                    <div className="mt-10 flex justify-center items-center gap-2">
-                                        <button
-                                            onClick={() => {
-                                                setCurrentPage(prev => Math.max(1, prev - 1));
-                                                window.scrollTo(0, 0);
-                                            }}
-                                            disabled={currentPage === 1}
-                                            className={`px-4 py-2 rounded-xl transition-all ${currentPage === 1
-                                                    ? 'bg-gray-100 text-gray-400 cursor-not-allowed'
-                                                    : 'bg-white text-gray-700 border border-gray-200 hover:bg-gray-50 hover:border-blue-300'
-                                                }`}
-                                        >
-                                            이전
-                                        </button>
-
-                                        <div className="flex gap-1">
-                                            {Array.from({ length: totalPages }, (_, i) => i + 1).map(page => (
-                                                <button
-                                                    key={page}
-                                                    onClick={() => {
-                                                        setCurrentPage(page);
-                                                        window.scrollTo(0, 0);
-                                                    }}
-                                                    className={`w-10 h-10 rounded-xl font-bold transition-all ${page === currentPage
-                                                            ? 'bg-blue-600 text-white shadow-lg shadow-blue-200'
-                                                            : 'bg-white text-gray-600 border border-gray-200 hover:border-blue-300'
-                                                        }`}
-                                                >
-                                                    {page}
-                                                </button>
-                                            ))}
-                                        </div>
-
-                                        <button
-                                            onClick={() => {
-                                                setCurrentPage(prev => Math.min(totalPages, prev + 1));
-                                                window.scrollTo(0, 0);
-                                            }}
-                                            disabled={currentPage === totalPages}
-                                            className={`px-4 py-2 rounded-xl transition-all ${currentPage === totalPages
-                                                    ? 'bg-gray-100 text-gray-400 cursor-not-allowed'
-                                                    : 'bg-white text-gray-700 border border-gray-200 hover:bg-gray-50 hover:border-blue-300'
-                                                }`}
-                                        >
-                                            다음
-                                        </button>
-                                    </div>
-                                )}
-                            </>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setCurrentPage(prev => Math.min(totalPages, prev + 1));
+                                        window.scrollTo(0, 0);
+                                    }}
+                                    disabled={currentPage === totalPages}
+                                    className={`rounded-[3px] px-3 text-[13px] font-medium ${currentPage === totalPages
+                                        ? 'cursor-not-allowed border border-[#dce2e8] bg-[#f3f5f7] text-[#94a3b8]'
+                                        : 'border border-[#bdc6d0] bg-white text-[#17365d] hover:border-[#137975] hover:bg-[#e2f2f1]/60'
+                                        }`}
+                                >
+                                    다음
+                                </button>
+                            </div>
                         )}
-                    </div>
-                </div>
+                    </>
+                )}
             </div>
         </MainLayout>
     );

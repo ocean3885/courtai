@@ -1,8 +1,13 @@
 'use client';
 
-import React, { Suspense, useCallback, useState, useEffect } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { useAuth } from '@/components/auth/AuthProvider';
 import { MainLayout } from '@/components/layout';
+
+type WorkCategory = 'all' | 'rehab' | 'litigation' | 'auction';
+type SortOrder = 'updated_desc' | 'updated_asc' | 'title_asc';
 
 interface CaseDocument {
     id: number;
@@ -18,172 +23,531 @@ interface CreditorCase {
     documents: CaseDocument[];
 }
 
+interface LitigationCase {
+    id: number;
+    title: string;
+    court: string | null;
+    case_number: string | null;
+    application_date: string | null;
+    created_at: string;
+    updated_at: string;
+}
+
+interface AuctionCase {
+    id: number;
+    title: string;
+    court: string | null;
+    case_number: string | null;
+    updated_at: string;
+}
+
+interface WorkItem {
+    key: string;
+    category: Exclude<WorkCategory, 'all'>;
+    id: number;
+    title: string;
+    subtitle: string;
+    updatedAt: string;
+    createdAt?: string;
+    openHref: string;
+    openLabel: string;
+    documents?: CaseDocument[];
+}
+
+const CATEGORY_TABS: { key: WorkCategory; label: string }[] = [
+    { key: 'all', label: '전체' },
+    { key: 'rehab', label: '개인회생' },
+    { key: 'litigation', label: '소송비용액확정' },
+    { key: 'auction', label: '경매배당' },
+];
+
+const CATEGORY_META: Record<Exclude<WorkCategory, 'all'>, { label: string; badgeClass: string; deleteUrl: (id: number) => string }> = {
+    rehab: {
+        label: '개인회생',
+        badgeClass: 'border-[#b9d9d7] bg-[#e2f2f1] text-[#0d5c59]',
+        deleteUrl: (id) => `/api/creditors/${id}`,
+    },
+    litigation: {
+        label: '소송비용액확정',
+        badgeClass: 'border-[#cbd5e1] bg-[#eef2f6] text-[#17365d]',
+        deleteUrl: (id) => `/api/litigation-costs/${id}`,
+    },
+    auction: {
+        label: '경매배당',
+        badgeClass: 'border-[#d6d3d1] bg-[#f5f5f4] text-[#44403c]',
+        deleteUrl: (id) => `/api/auction-distributions/${id}`,
+    },
+};
+
 function CaseListContent() {
     const router = useRouter();
     const searchParams = useSearchParams();
-    const search = searchParams.get('q')?.trim().toLowerCase() || '';
+    const urlQuery = searchParams.get('q') || '';
+    const { user } = useAuth();
+
+    const [rehabCases, setRehabCases] = useState<CreditorCase[]>([]);
+    const [litigationCases, setLitigationCases] = useState<LitigationCase[]>([]);
+    const [auctionCases, setAuctionCases] = useState<AuctionCase[]>([]);
+    const [isLoading, setIsLoading] = useState(false);
     const [error, setError] = useState('');
-    const [cases, setCases] = useState<CreditorCase[]>([]);
-    const [isLoading, setIsLoading] = useState(true);
+    const [notice, setNotice] = useState('');
+    const [partialWarning, setPartialWarning] = useState('');
+    const [deletingKey, setDeletingKey] = useState<string | null>(null);
+
+    const [category, setCategory] = useState<WorkCategory>('all');
+    const [searchInput, setSearchInput] = useState(urlQuery);
+    const [sortOrder, setSortOrder] = useState<SortOrder>('updated_desc');
     const [currentPage, setCurrentPage] = useState(1);
     const itemsPerPage = 10;
 
-    const fetchCases = useCallback(async () => {
+    // Sync input when navigating from Header search bar
+    useEffect(() => {
+        setSearchInput(urlQuery);
+        setCurrentPage(1);
+    }, [urlQuery]);
+
+    const fetchAllWork = useCallback(async () => {
+        if (!user) return;
+        setIsLoading(true);
         setError('');
+        setPartialWarning('');
+
         try {
-            const res = await fetch('/api/creditors');
-            if (res.status === 401) { router.push('/auth/login'); return; }
-            if (!res.ok) throw new Error('사건 목록을 불러오지 못했습니다. 잠시 후 다시 시도해주세요.');
-            if (res.ok) {
-                const data = await res.json();
-                setCases(data);
+            const [rehabRes, litRes, aucRes] = await Promise.allSettled([
+                fetch('/api/creditors'),
+                fetch('/api/litigation-costs'),
+                fetch('/api/auction-distributions'),
+            ]);
+
+            const failed: string[] = [];
+
+            if (rehabRes.status === 'fulfilled' && rehabRes.value.ok) {
+                const data = await rehabRes.value.json();
+                setRehabCases(Array.isArray(data) ? data : []);
+            } else {
+                setRehabCases([]);
+                failed.push('개인회생');
             }
-        } catch (error) {
-            setError(error instanceof Error ? error.message : '서버와 통신하지 못했습니다.');
+
+            if (litRes.status === 'fulfilled' && litRes.value.ok) {
+                const data = await litRes.value.json();
+                setLitigationCases(Array.isArray(data) ? data : []);
+            } else {
+                setLitigationCases([]);
+                failed.push('소송비용액확정');
+            }
+
+            if (aucRes.status === 'fulfilled' && aucRes.value.ok) {
+                const data = await aucRes.value.json();
+                setAuctionCases(Array.isArray(data) ? data : []);
+            } else {
+                setAuctionCases([]);
+                failed.push('경매배당');
+            }
+
+            if (failed.length === 3) {
+                setError('작업 목록을 불러오지 못했습니다. 잠시 후 다시 시도해주세요.');
+            } else if (failed.length > 0) {
+                setPartialWarning(`일부 서비스(${failed.join(', ')}) 목록을 불러오지 못했습니다.`);
+            }
+        } catch (err) {
+            setError(err instanceof Error ? err.message : '서버와 통신하지 못했습니다.');
         } finally {
             setIsLoading(false);
         }
-    }, [router]);
+    }, [user]);
 
-    useEffect(() => { void fetchCases(); }, [fetchCases]);
+    useEffect(() => {
+        if (user) {
+            void fetchAllWork();
+        }
+    }, [user, fetchAllWork]);
 
-    const handleDelete = async (id: number, e: React.MouseEvent) => {
-        e.stopPropagation();
-        if (!confirm('정말 삭제하시겠습니까? 연결된 모든 문서도 함께 삭제됩니다.')) return;
+    const allItems = useMemo<WorkItem[]>(() => {
+        const rehab: WorkItem[] = rehabCases.map((c) => ({
+            key: `rehab-${c.id}`,
+            category: 'rehab',
+            id: c.id,
+            title: c.title,
+            subtitle: '',
+            updatedAt: c.updated_at,
+            createdAt: c.created_at,
+            openHref: `/case-input?id=${c.id}`,
+            openLabel: '수정',
+            documents: c.documents || [],
+        }));
+
+        const litigation: WorkItem[] = litigationCases.map((c) => ({
+            key: `litigation-${c.id}`,
+            category: 'litigation',
+            id: c.id,
+            title: c.title,
+            subtitle: [c.court, c.case_number].filter(Boolean).join(' · '),
+            updatedAt: c.updated_at,
+            createdAt: c.created_at,
+            openHref: '/litigation-costs',
+            openLabel: '열기',
+        }));
+
+        const auction: WorkItem[] = auctionCases.map((c) => ({
+            key: `auction-${c.id}`,
+            category: 'auction',
+            id: c.id,
+            title: c.title,
+            subtitle: [c.court, c.case_number].filter(Boolean).join(' · '),
+            updatedAt: c.updated_at,
+            openHref: '/auction-distribution',
+            openLabel: '열기',
+        }));
+
+        return [...rehab, ...litigation, ...auction];
+    }, [rehabCases, litigationCases, auctionCases]);
+
+    const categoryCounts = useMemo(() => ({
+        all: allItems.length,
+        rehab: rehabCases.length,
+        litigation: litigationCases.length,
+        auction: auctionCases.length,
+    }), [allItems.length, rehabCases.length, litigationCases.length, auctionCases.length]);
+
+    const normalizedQuery = searchInput.trim().toLowerCase();
+
+    const filteredItems = useMemo(() => {
+        const base = allItems.filter((item) => {
+            if (category !== 'all' && item.category !== category) return false;
+            if (!normalizedQuery) return true;
+            return (
+                item.title.toLowerCase().includes(normalizedQuery) ||
+                item.subtitle.toLowerCase().includes(normalizedQuery)
+            );
+        });
+
+        return [...base].sort((a, b) => {
+            if (sortOrder === 'title_asc') return a.title.localeCompare(b.title, 'ko');
+            const timeA = new Date(a.updatedAt).getTime() || 0;
+            const timeB = new Date(b.updatedAt).getTime() || 0;
+            return sortOrder === 'updated_asc' ? timeA - timeB : timeB - timeA;
+        });
+    }, [allItems, category, normalizedQuery, sortOrder]);
+
+    const totalPages = Math.ceil(filteredItems.length / itemsPerPage);
+    const page = Math.min(currentPage, Math.max(1, totalPages));
+    const currentItems = filteredItems.slice((page - 1) * itemsPerPage, page * itemsPerPage);
+
+    const handleSearchSubmit = (e: React.FormEvent) => {
+        e.preventDefault();
+        setCurrentPage(1);
+        const trimmed = searchInput.trim();
+        router.replace(trimmed ? `/case-list?q=${encodeURIComponent(trimmed)}` : '/case-list');
+    };
+
+    const handleClearSearch = () => {
+        setSearchInput('');
+        setCurrentPage(1);
+        router.replace('/case-list');
+    };
+
+    const handleDeleteItem = async (item: WorkItem) => {
+        const confirmMsg =
+            item.category === 'rehab'
+                ? '정말 삭제하시겠습니까? 연결된 모든 문서도 함께 삭제됩니다.'
+                : '정말 삭제하시겠습니까?';
+        if (!confirm(confirmMsg)) return;
+
+        setDeletingKey(item.key);
+        setError('');
+        setNotice('');
 
         try {
-            const res = await fetch(`/api/creditors/${id}`, { method: 'DELETE' });
+            const res = await fetch(CATEGORY_META[item.category].deleteUrl(item.id), { method: 'DELETE' });
             if (res.ok) {
-                fetchCases();
+                setNotice(`'${item.title}' 항목을 삭제했습니다.`);
+                await fetchAllWork();
             } else {
-                alert('삭제에 실패했습니다.');
+                const data = await res.json().catch(() => null);
+                setError(data?.error || '삭제에 실패했습니다.');
             }
-        } catch (error) {
-            console.error('Failed to delete case:', error);
-            alert('삭제 중 오류가 발생했습니다.');
+        } catch {
+            setError('삭제 중 오류가 발생했습니다.');
+        } finally {
+            setDeletingKey(null);
         }
     };
 
-    const handleDeleteDocument = async (docId: number, e: React.MouseEvent) => {
-        e.stopPropagation();
+    const handleDeleteDocument = async (docId: number, docTitle: string) => {
         if (!confirm('이 문서를 삭제하시겠습니까?')) return;
+
+        const key = `doc-${docId}`;
+        setDeletingKey(key);
+        setError('');
+        setNotice('');
 
         try {
             const res = await fetch(`/api/documents/${docId}`, { method: 'DELETE' });
             if (res.ok) {
-                fetchCases();
+                setNotice(`문서 '${docTitle}'을 삭제했습니다.`);
+                await fetchAllWork();
             } else {
-                alert('문서 삭제에 실패했습니다.');
+                const data = await res.json().catch(() => null);
+                setError(data?.error || '문서 삭제에 실패했습니다.');
             }
-        } catch (error) {
-            console.error('Failed to delete document:', error);
-            alert('문서 삭제 중 오류가 발생했습니다.');
+        } catch {
+            setError('문서 삭제 중 오류가 발생했습니다.');
+        } finally {
+            setDeletingKey(null);
         }
     };
 
-    // 페이지네이션 계산
-    const filteredCases = cases.filter(item => item.title.toLowerCase().includes(search));
-    const totalPages = Math.ceil(filteredCases.length / itemsPerPage);
-    const page = Math.min(currentPage, Math.max(1, totalPages));
-    const startIndex = (page - 1) * itemsPerPage;
-    const endIndex = startIndex + itemsPerPage;
-    const currentCases = filteredCases.slice(startIndex, endIndex);
+    if (!user) {
+        return (
+            <MainLayout wide>
+                <div className="case-workspace w-full max-w-5xl space-y-4 px-4 py-5 text-[#17365d] md:px-7">
+                    <div className="border-b border-[#dce2e8] pb-3">
+                        <h1 className="border-l-4 border-[#137975] pl-2.5 text-xl font-bold text-[#17365d]">최근 작업</h1>
+                        <p className="mt-1 text-[13px] text-[#4b6086]">저장한 개인회생·소송비용액확정·경매배당 작업을 한곳에서 관리합니다.</p>
+                    </div>
+                    <div className="rounded-[4px] border border-[#dce2e8] border-t-2 border-t-[#137975] bg-white px-5 py-12 text-center">
+                        <h2 className="text-base font-bold text-[#17365d]">로그인 후 확인할 수 있습니다</h2>
+                        <p className="mt-1.5 text-[13.5px] text-[#4b6086]">
+                            저장된 사건과 생성된 문서는 계정별로 안전하게 보관됩니다.
+                        </p>
+                        <div className="mt-5 flex flex-wrap justify-center gap-2">
+                            <Link
+                                href="/auth/login"
+                                className="inline-flex items-center rounded-[3px] bg-[#137975] px-4 py-1.5 text-[13px] font-semibold text-white transition-colors hover:bg-[#0d605e]"
+                            >
+                                로그인
+                            </Link>
+                            <Link
+                                href="/auth/signup"
+                                className="inline-flex items-center rounded-[3px] border border-[#bdc6d0] bg-white px-4 py-1.5 text-[13px] font-semibold text-[#17365d] transition-colors hover:border-[#137975] hover:bg-[#e2f2f1]/60"
+                            >
+                                회원가입
+                            </Link>
+                        </div>
+                    </div>
+                </div>
+            </MainLayout>
+        );
+    }
 
     if (isLoading) {
         return (
-            <MainLayout>
-                <div className="flex justify-center items-center py-20">
-                    <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
+            <MainLayout wide>
+                <div className="flex items-center justify-center py-20">
+                    <div className="h-10 w-10 animate-spin rounded-full border-b-2 border-[#137975]"></div>
                 </div>
             </MainLayout>
         );
     }
 
     return (
-        <MainLayout>
-            <div className="max-w-7xl mx-auto px-4 py-8">
-                <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <MainLayout wide>
+            <div className="case-workspace w-full max-w-5xl space-y-4 px-4 py-5 text-[#17365d] md:px-7">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#dce2e8] pb-3">
                     <div>
-                        <h1 className="text-3xl font-bold text-gray-900">내 사건 목록</h1>
-                        <p className="text-gray-600 mt-2">저장된 사건 정보를 확인하고 수정하세요</p>
+                        <h1 className="border-l-4 border-[#137975] pl-2.5 text-xl font-bold text-[#17365d]">최근 작업</h1>
+                        <p className="mt-1 text-[13px] text-[#4b6086]">저장된 개인회생·소송비용액확정·경매배당 자료를 한곳에서 확인하고 관리합니다.</p>
                     </div>
-                    <button
-                        onClick={() => router.push('/case-input')}
-                        className="min-h-11 shrink-0 whitespace-nowrap px-4 py-2 bg-blue-600 text-white hover:bg-blue-700 rounded-lg transition-colors flex items-center gap-2"
-                    >
-                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4" />
-                        </svg>
-                        새 사건 추가
-                    </button>
+                    <div className="flex flex-wrap gap-1.5">
+                        <Link
+                            href="/case-input"
+                            className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[3px] bg-[#137975] px-3 py-1.5 text-[13px] font-semibold text-white transition-colors hover:bg-[#0d605e]"
+                        >
+                            + 개인회생
+                        </Link>
+                        <Link
+                            href="/litigation-costs"
+                            className="inline-flex shrink-0 items-center whitespace-nowrap rounded-[3px] border border-[#bdc6d0] bg-white px-3 py-1.5 text-[13px] font-semibold text-[#17365d] transition-colors hover:border-[#137975] hover:bg-[#e2f2f1]/60"
+                        >
+                            소송비용
+                        </Link>
+                        <Link
+                            href="/auction-distribution"
+                            className="inline-flex shrink-0 items-center whitespace-nowrap rounded-[3px] border border-[#bdc6d0] bg-white px-3 py-1.5 text-[13px] font-semibold text-[#17365d] transition-colors hover:border-[#137975] hover:bg-[#e2f2f1]/60"
+                        >
+                            경매배당
+                        </Link>
+                    </div>
                 </div>
 
-                <form action="/case-list" method="get" role="search" className="mb-6 flex gap-2">
-                    <label htmlFor="case-list-query" className="sr-only">내 사건 검색</label>
-                    <input id="case-list-query" name="q" type="search" defaultValue={searchParams.get('q') || ''} placeholder="사건 제목으로 검색" className="min-h-11 min-w-0 flex-1 rounded-lg border border-slate-300 px-3 text-base focus:outline-2 focus:outline-blue-600" />
-                    <button type="submit" className="min-h-11 shrink-0 rounded-lg bg-blue-600 px-4 text-white">검색</button>
-                </form>
-                {error ? <div role="alert" className="rounded bg-red-50 p-5 text-red-700">{error}<button onClick={fetchCases} className="ml-4 underline">다시 시도</button></div> : filteredCases.length === 0 ? (
-                    <div className="text-center py-20 bg-gray-50 rounded-lg">
-                        <svg className="mx-auto h-12 w-12 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                        </svg>
-                        <h3 className="mt-2 text-sm font-medium text-gray-900">{search ? '검색 결과가 없습니다' : '저장된 사건이 없습니다'}</h3>
-                        <p className="mt-1 text-sm text-gray-500">새 사건을 추가하여 시작하세요</p>
-                        <div className="mt-6">
+                {/* 서비스 필터 탭 */}
+                <div className="flex flex-wrap items-end gap-1 border-b border-[#dce2e8]" role="tablist" aria-label="서비스별 작업 필터">
+                    {CATEGORY_TABS.map((tab) => {
+                        const active = category === tab.key;
+                        return (
                             <button
-                                onClick={() => router.push('/case-input')}
-                                className="inline-flex items-center px-4 py-2 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700"
+                                key={tab.key}
+                                type="button"
+                                role="tab"
+                                aria-selected={active}
+                                onClick={() => {
+                                    setCategory(tab.key);
+                                    setCurrentPage(1);
+                                }}
+                                className={`whitespace-nowrap rounded-t-[3px]! rounded-b-none! border px-3.5 py-1.5 text-[13px] transition-colors ${active
+                                    ? '-mb-px border-[#4b6086] border-b-white bg-white font-bold text-[#17365d] shadow-[inset_0_2px_0_0_#137975]'
+                                    : 'border-[#dce2e8] border-b-transparent bg-[#edf1f5] font-normal text-[#4b6086] hover:bg-white hover:text-[#17365d]'
+                                    }`}
                             >
-                                새 사건 추가
+                                {tab.label} ({categoryCounts[tab.key]})
                             </button>
-                        </div>
+                        );
+                    })}
+                </div>
+
+                {/* 검색 + 정렬 */}
+                <div className="flex flex-wrap items-center gap-2">
+                    <form onSubmit={handleSearchSubmit} role="search" className="flex min-w-[220px] flex-1 gap-1.5">
+                        <label htmlFor="case-list-query" className="sr-only">작업 제목 검색</label>
+                        <input
+                            id="case-list-query"
+                            name="q"
+                            type="search"
+                            value={searchInput}
+                            onChange={(e) => {
+                                setSearchInput(e.target.value);
+                                setCurrentPage(1);
+                            }}
+                            placeholder="제목 또는 사건번호로 검색"
+                            className="min-w-0 flex-1 rounded-[3px] border border-[#bdc6d0] bg-white px-3 text-sm text-[#17365d] outline-none transition placeholder:text-slate-400 focus:border-[#137975] focus:ring-2 focus:ring-[#e2f2f1]"
+                        />
+                        <button
+                            type="submit"
+                            className="shrink-0 rounded-[3px] bg-[#137975] px-3.5 text-[13px] font-semibold text-white transition-colors hover:bg-[#0d605e]"
+                        >
+                            검색
+                        </button>
+                        {(searchInput || urlQuery) && (
+                            <button
+                                type="button"
+                                onClick={handleClearSearch}
+                                className="shrink-0 rounded-[3px] border border-[#bdc6d0] bg-white px-3 text-[13px] font-medium text-[#4b6086] transition-colors hover:border-[#137975] hover:text-[#17365d]"
+                            >
+                                초기화
+                            </button>
+                        )}
+                    </form>
+
+                    <label className="flex shrink-0 items-center gap-1.5 text-xs font-semibold text-[#4b6086]">
+                        <span>정렬</span>
+                        <select
+                            value={sortOrder}
+                            onChange={(e) => {
+                                setSortOrder(e.target.value as SortOrder);
+                                setCurrentPage(1);
+                            }}
+                            className="rounded-[3px] border border-[#bdc6d0] bg-white px-2 text-[13px] font-normal text-[#17365d] outline-none focus:border-[#137975]"
+                        >
+                            <option value="updated_desc">최근 수정순</option>
+                            <option value="updated_asc">오래된 순</option>
+                            <option value="title_asc">제목순</option>
+                        </select>
+                    </label>
+                </div>
+
+                {/* 검색 요약 및 알림 */}
+                {normalizedQuery && (
+                    <p className="text-[13px] text-[#4b6086]" aria-live="polite">
+                        ‘<strong className="font-semibold text-[#17365d]">{searchInput.trim()}</strong>’ 검색 결과{' '}
+                        <strong className="font-semibold text-[#0d5c59] tabular-nums">{filteredItems.length}건</strong>
+                    </p>
+                )}
+
+                {partialWarning && (
+                    <div role="status" className="rounded-[4px] border border-amber-300 bg-amber-50 px-3.5 py-2 text-[13px] text-amber-900">
+                        {partialWarning}
+                    </div>
+                )}
+
+                {notice && (
+                    <div role="status" className="rounded-[4px] border border-[#b9d9d7] bg-[#e2f2f1] px-3.5 py-2 text-[13px] text-[#0d5c59]">
+                        {notice}
+                    </div>
+                )}
+
+                {error && (
+                    <div role="alert" className="rounded-[4px] border border-red-300 bg-[#fff6f5] px-4 py-3 text-[13.5px] text-[#b42318]">
+                        {error}
+                        <button type="button" onClick={() => void fetchAllWork()} className="ml-3 font-semibold underline">
+                            다시 시도
+                        </button>
+                    </div>
+                )}
+
+                {!error && filteredItems.length === 0 ? (
+                    <div className="rounded-[4px] border border-[#dce2e8] bg-white py-14 text-center">
+                        <h3 className="text-sm font-bold text-[#17365d]">
+                            {normalizedQuery ? '검색 결과가 없습니다' : '저장된 작업이 없습니다'}
+                        </h3>
+                        <p className="mt-1 text-[13px] text-[#4b6086]">
+                            {normalizedQuery
+                                ? '다른 검색어를 입력하거나 검색을 초기화해 보세요.'
+                                : '상단 버튼에서 새 작업을 시작해 저장할 수 있습니다.'}
+                        </p>
+                        {normalizedQuery && (
+                            <button
+                                type="button"
+                                onClick={handleClearSearch}
+                                className="mt-4 rounded-[3px] border border-[#bdc6d0] bg-white px-4 py-1.5 text-[13px] font-semibold text-[#17365d] hover:border-[#137975] hover:bg-[#e2f2f1]/60"
+                            >
+                                검색 초기화
+                            </button>
+                        )}
                     </div>
                 ) : (
                     <>
-                        <div className="space-y-4">
-                            {currentCases.map((caseItem) => {
-                                const hasDocuments = caseItem.documents && caseItem.documents.length > 0;
+                        <div className="space-y-2.5">
+                            {currentItems.map((item) => {
+                                const meta = CATEGORY_META[item.category];
+                                const hasDocuments = Boolean(item.documents && item.documents.length > 0);
+                                const isDeleting = deletingKey === item.key;
 
                                 return (
-                                    <div key={caseItem.id} className="bg-white shadow rounded-lg overflow-hidden border border-gray-200">
-                                        {/* 사건 헤더 */}
-                                        <div className="px-4 py-4 bg-blue-50 border-b border-blue-200">
-                                            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                                                <div className="flex items-center flex-1 min-w-0">
-                                                    <svg className="h-6 w-6 text-blue-600 mr-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                                                    </svg>
-                                                    <div className="flex-1 min-w-0">
-                                                        <div className="flex min-w-0 flex-wrap items-center gap-2">
-                                                            <p className="text-base font-bold text-gray-900 break-words">
-                                                                {caseItem.title}
-                                                            </p>
-                                                            {hasDocuments && (
-                                                                <span className="inline-flex shrink-0 whitespace-nowrap items-center px-2 py-0.5 rounded text-xs font-medium bg-blue-600 text-white">
-                                                                    문서 {caseItem.documents.length}
-                                                                </span>
-                                                            )}
-                                                        </div>
-                                                        <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-gray-600">
-                                                            <span>생성: {new Date(caseItem.created_at).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul' })}</span>
-                                                            <span>수정: {new Date(caseItem.updated_at).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul' })}</span>
-                                                        </div>
+                                    <div key={item.key} className="overflow-hidden rounded-[4px] border border-[#dce2e8] border-t-2 border-t-[#4b6086] bg-white">
+                                        <div className="border-b border-[#dce2e8] bg-[#f4f6f8] px-4 py-2.5">
+                                            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                                                <div className="min-w-0 flex-1">
+                                                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                                                        <span className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-[3px] border px-2 py-0.5 text-[11px] font-semibold ${meta.badgeClass}`}>
+                                                            {meta.label}
+                                                        </span>
+                                                        <Link
+                                                            href={item.openHref}
+                                                            className="break-words text-[15px] font-bold text-[#17365d] hover:text-[#137975] hover:underline"
+                                                        >
+                                                            {item.title}
+                                                        </Link>
+                                                        {hasDocuments && (
+                                                            <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-[3px] border border-[#b9d9d7] bg-[#e2f2f1] px-1.5 py-0.5 text-[11px] font-semibold text-[#0d5c59]">
+                                                                문서 {item.documents!.length}
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                    <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-[#4b6086]">
+                                                        {item.subtitle && <span>{item.subtitle}</span>}
+                                                        {item.createdAt && (
+                                                            <span>생성: {new Date(item.createdAt).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul' })}</span>
+                                                        )}
+                                                        <span>수정: {new Date(item.updatedAt).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' })}</span>
                                                     </div>
                                                 </div>
-                                                <div className="flex shrink-0 items-center justify-end gap-2 sm:ml-4">
-                                                    <button
-                                                        onClick={() => router.push(`/case-input?id=${caseItem.id}`)}
-                                                        className="min-h-11 whitespace-nowrap px-3 py-1.5 text-sm bg-blue-600 text-white hover:bg-blue-700 rounded transition-colors"
+                                                <div className="flex shrink-0 items-center justify-end gap-1.5 sm:ml-4">
+                                                    <Link
+                                                        href={item.openHref}
+                                                        className="inline-flex h-[29px] items-center whitespace-nowrap rounded-[3px] bg-[#137975] px-3 text-[13px] font-semibold text-white transition-colors hover:bg-[#0d605e]"
                                                     >
-                                                        수정
-                                                    </button>
+                                                        {item.openLabel}
+                                                    </Link>
                                                     <button
-                                                        onClick={(e) => handleDelete(caseItem.id, e)}
-                                                        className="flex min-h-11 min-w-11 items-center justify-center p-1.5 text-red-600 hover:bg-red-50 rounded transition-colors"
+                                                        type="button"
+                                                        disabled={isDeleting}
+                                                        onClick={() => void handleDeleteItem(item)}
+                                                        className="inline-flex items-center justify-center rounded-[3px] border border-[#dce2e8] bg-white px-2 text-[#4b6086] transition-colors hover:border-[#b42318]/40 hover:bg-[#fff6f5] hover:text-[#b42318] disabled:cursor-not-allowed disabled:opacity-40"
                                                         title="삭제"
+                                                        aria-label={`${item.title} 삭제`}
                                                     >
-                                                        <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                        <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
                                                         </svg>
                                                     </button>
@@ -191,46 +555,46 @@ function CaseListContent() {
                                             </div>
                                         </div>
 
-                                        {/* 문서 목록 */}
-                                        {hasDocuments && (
-                                            <div className="px-4 py-3">
-                                                <h4 className="text-sm font-medium text-gray-700 mb-2">생성된 문서</h4>
-                                                <div className="space-y-2">
-                                                    {caseItem.documents.map((doc) => (
-                                                        <div
-                                                            key={doc.id}
-                                                            className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between bg-gray-50 px-3 py-2 rounded border border-gray-200 hover:border-green-300 hover:bg-green-50 transition-colors"
-                                                        >
-                                                            <div className="flex items-center gap-2 flex-1 min-w-0">
-                                                                <svg className="h-4 w-4 text-green-600 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                                                                </svg>
-                                                                <div className="flex-1 min-w-0">
-                                                                    <p className="text-sm text-gray-900 break-words">{doc.title}</p>
-                                                                    <p className="text-xs text-gray-500">
+                                        {item.category === 'rehab' && hasDocuments && (
+                                            <div className="px-4 py-2.5">
+                                                <h4 className="mb-1.5 text-xs font-semibold text-[#4b6086]">생성된 문서</h4>
+                                                <div className="space-y-1.5">
+                                                    {item.documents!.map((doc) => {
+                                                        const isDocDeleting = deletingKey === `doc-${doc.id}`;
+                                                        return (
+                                                            <div
+                                                                key={doc.id}
+                                                                className="flex flex-col gap-2 rounded-[3px] border border-[#dce2e8] bg-[#fcfdfe] px-3 py-2 transition-colors hover:border-[#137975] hover:bg-[#f0f8f8] sm:flex-row sm:items-center sm:justify-between"
+                                                            >
+                                                                <div className="min-w-0 flex-1">
+                                                                    <p className="break-words text-[13.5px] font-medium text-[#17365d]">{doc.title}</p>
+                                                                    <p className="text-xs text-[#4b6086]">
                                                                         {new Date(doc.created_at).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' })}
                                                                     </p>
                                                                 </div>
+                                                                <div className="flex justify-end gap-1.5">
+                                                                    <Link
+                                                                        href={`/documents/${doc.id}`}
+                                                                        className="inline-flex h-[29px] shrink-0 items-center whitespace-nowrap rounded-[3px] border border-[#137975] bg-[#e2f2f1] px-3 text-[13px] font-semibold text-[#0d5c59] transition-colors hover:bg-[#d2eae8]"
+                                                                    >
+                                                                        보기
+                                                                    </Link>
+                                                                    <button
+                                                                        type="button"
+                                                                        disabled={isDocDeleting}
+                                                                        onClick={() => void handleDeleteDocument(doc.id, doc.title)}
+                                                                        className="inline-flex shrink-0 items-center justify-center rounded-[3px] border border-[#dce2e8] bg-white px-2 text-[#4b6086] transition-colors hover:border-[#b42318]/40 hover:bg-[#fff6f5] hover:text-[#b42318] disabled:cursor-not-allowed disabled:opacity-40"
+                                                                        title="문서 삭제"
+                                                                        aria-label={`${doc.title} 삭제`}
+                                                                    >
+                                                                        <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                                                        </svg>
+                                                                    </button>
+                                                                </div>
                                                             </div>
-                                                            <div className="flex justify-end gap-2">
-                                                                <button
-                                                                    onClick={() => router.push(`/documents/${doc.id}`)}
-                                                                    className="min-h-11 min-w-11 whitespace-nowrap px-3 py-1 text-sm bg-green-600 text-white hover:bg-green-700 rounded transition-colors flex-shrink-0"
-                                                                >
-                                                                    보기
-                                                                </button>
-                                                                <button
-                                                                    onClick={(e) => handleDeleteDocument(doc.id, e)}
-                                                                    className="flex min-h-11 min-w-11 items-center justify-center p-1 text-red-600 hover:bg-red-50 rounded transition-colors flex-shrink-0"
-                                                                    title="삭제"
-                                                                >
-                                                                    <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                                                                    </svg>
-                                                                </button>
-                                                            </div>
-                                                        </div>
-                                                    ))}
+                                                        );
+                                                    })}
                                                 </div>
                                             </div>
                                         )}
@@ -241,37 +605,40 @@ function CaseListContent() {
 
                         {/* 페이지네이션 */}
                         {totalPages > 1 && (
-                            <div className="mt-6 flex justify-center items-center gap-2">
+                            <div className="mt-4 flex items-center justify-center gap-1.5">
                                 <button
+                                    type="button"
                                     onClick={() => setCurrentPage(Math.max(1, page - 1))}
                                     disabled={page === 1}
-                                    className={`min-h-11 min-w-11 px-3 py-1 rounded ${page === 1
-                                        ? 'bg-gray-100 text-gray-400 cursor-not-allowed'
-                                        : 'bg-white text-gray-700 border border-gray-300 hover:bg-gray-50'
+                                    className={`rounded-[3px] px-3 text-[13px] font-medium ${page === 1
+                                        ? 'cursor-not-allowed border border-[#dce2e8] bg-[#f3f5f7] text-[#94a3b8]'
+                                        : 'border border-[#bdc6d0] bg-white text-[#17365d] hover:border-[#137975] hover:bg-[#e2f2f1]/60'
                                         }`}
                                 >
                                     이전
                                 </button>
 
-                                {Array.from({ length: totalPages }, (_, i) => i + 1).map(page => (
+                                {Array.from({ length: totalPages }, (_, i) => i + 1).map(pageNum => (
                                     <button
-                                        key={page}
-                                        onClick={() => setCurrentPage(page)}
-                                        className={`min-h-11 min-w-11 px-3 py-1 rounded ${page === Math.min(currentPage, totalPages)
-                                            ? 'bg-blue-600 text-white'
-                                            : 'bg-white text-gray-700 border border-gray-300 hover:bg-gray-50'
+                                        type="button"
+                                        key={pageNum}
+                                        onClick={() => setCurrentPage(pageNum)}
+                                        className={`min-w-8 rounded-[3px] px-2.5 text-[13px] font-semibold ${pageNum === page
+                                            ? 'border border-[#137975] bg-[#137975] text-white'
+                                            : 'border border-[#bdc6d0] bg-white text-[#17365d] hover:border-[#137975] hover:bg-[#e2f2f1]/60'
                                             }`}
                                     >
-                                        {page}
+                                        {pageNum}
                                     </button>
                                 ))}
 
                                 <button
+                                    type="button"
                                     onClick={() => setCurrentPage(Math.min(totalPages, page + 1))}
                                     disabled={page === totalPages}
-                                    className={`min-h-11 min-w-11 px-3 py-1 rounded ${page === totalPages
-                                        ? 'bg-gray-100 text-gray-400 cursor-not-allowed'
-                                        : 'bg-white text-gray-700 border border-gray-300 hover:bg-gray-50'
+                                    className={`rounded-[3px] px-3 text-[13px] font-medium ${page === totalPages
+                                        ? 'cursor-not-allowed border border-[#dce2e8] bg-[#f3f5f7] text-[#94a3b8]'
+                                        : 'border border-[#bdc6d0] bg-white text-[#17365d] hover:border-[#137975] hover:bg-[#e2f2f1]/60'
                                         }`}
                                 >
                                     다음
@@ -286,5 +653,9 @@ function CaseListContent() {
 }
 
 export default function CaseListPage() {
-  return <Suspense fallback={<p role="status">불러오는 중입니다.</p>}><CaseListContent /></Suspense>;
+    return (
+        <Suspense fallback={<p role="status" className="p-5 text-sm text-[#4b6086]">불러오는 중입니다.</p>}>
+            <CaseListContent />
+        </Suspense>
+    );
 }

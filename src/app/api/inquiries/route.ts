@@ -1,13 +1,29 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { getUserFromRequest } from '@/lib/auth';
+import { ensureInquiryReplyEmailColumn, isValidReplyEmail } from '@/lib/inquiries';
 
 export async function POST(request: NextRequest) {
     try {
-        const { title, content } = await request.json();
+        const body = await request.json();
+        const title = typeof body?.title === 'string' ? body.title.trim() : '';
+        const content = typeof body?.content === 'string' ? body.content.trim() : '';
+        const replyEmail = typeof body?.replyEmail === 'string' ? body.replyEmail.trim() : '';
 
-        if (typeof title !== 'string' || !title.trim() || title.length > 200 || typeof content !== 'string' || !content.trim() || content.length > 10000) {
-            return NextResponse.json({ error: '제목과 내용을 모두 입력해주세요.' }, { status: 400 });
+        if (!title) {
+            return NextResponse.json({ error: '제목을 입력해주세요.' }, { status: 400 });
+        }
+        if (title.length > 200) {
+            return NextResponse.json({ error: '제목은 200자 이하로 입력해주세요.' }, { status: 400 });
+        }
+        if (!content) {
+            return NextResponse.json({ error: '문의 내용을 입력해주세요.' }, { status: 400 });
+        }
+        if (content.length > 10000) {
+            return NextResponse.json({ error: '문의 내용은 10,000자 이하로 입력해주세요.' }, { status: 400 });
+        }
+        if (replyEmail && !isValidReplyEmail(replyEmail)) {
+            return NextResponse.json({ error: '올바른 이메일 주소를 입력해주세요.' }, { status: 400 });
         }
 
         // 사용자 정보 확인 (로그인한 경우)
@@ -22,7 +38,11 @@ export async function POST(request: NextRequest) {
             }
         }
 
-        await query('INSERT INTO inquiries (user_id, title, content) VALUES ($1, $2, $3)', [userId, title, content]);
+        await ensureInquiryReplyEmailColumn();
+        await query(
+            'INSERT INTO inquiries (user_id, title, content, reply_email) VALUES ($1, $2, $3, $4)',
+            [userId, title, content, replyEmail || null],
+        );
 
         return NextResponse.json({ message: '문의가 성공적으로 접수되었습니다.' }, { status: 201 });
     } catch (error) {

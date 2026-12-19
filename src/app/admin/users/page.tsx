@@ -19,8 +19,8 @@ const roleLabels: Record<Role, string> = {
 };
 
 const roleBadgeClasses: Record<Role, string> = {
-  ADMIN: 'bg-purple-100 text-purple-800',
-  USER: 'bg-green-100 text-green-800',
+  ADMIN: 'border border-[#4b6086]/30 bg-[#edf1f5] text-[#17365d]',
+  USER: 'border border-[#b9d9d7] bg-[#e2f2f1] text-[#0d5c59]',
 };
 
 export default function AdminUsersPage() {
@@ -100,16 +100,17 @@ export default function AdminUsersPage() {
   };
 
   return (
-    <MainLayout>
-      <div className="space-y-6">
-        <div className="flex items-center justify-between">
+    <MainLayout wide>
+      <div className="case-workspace w-full max-w-6xl space-y-4 px-4 py-5 text-[#17365d] md:px-7">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#dce2e8] pb-3">
           <div>
-            <h1 className="text-3xl font-bold text-gray-900">사용자 관리</h1>
-            <p className="text-gray-600 mt-2">사용자 권한 관리 및 계정 삭제</p>
+            <h1 className="border-l-4 border-[#137975] pl-2.5 text-xl font-bold text-[#17365d]">사용자 관리</h1>
+            <p className="mt-1 text-[13px] text-[#4b6086]">사용자 권한 관리 및 계정 삭제</p>
           </div>
           <button
+            type="button"
             onClick={fetchUsers}
-            className="px-4 py-2 text-sm font-medium border border-gray-300 rounded-lg hover:bg-gray-50"
+            className="rounded-[3px] border border-[#bdc6d0] bg-white px-3.5 text-[13px] font-semibold text-[#17365d] transition-colors hover:border-[#137975] hover:bg-[#e2f2f1]/60 disabled:opacity-50"
             disabled={loading}
           >
             새로고침
@@ -118,30 +119,31 @@ export default function AdminUsersPage() {
 
         {(error || success) && (
           <div
-            className={`rounded-lg border px-4 py-3 text-sm ${
+            role={error ? 'alert' : 'status'}
+            className={`rounded-[4px] border px-3.5 py-2.5 text-[13px] ${
               error
-                ? 'border-red-200 bg-red-50 text-red-800'
-                : 'border-green-200 bg-green-50 text-green-800'
+                ? 'border-red-300 bg-[#fff6f5] text-[#b42318]'
+                : 'border-[#b9d9d7] bg-[#e2f2f1] text-[#0d5c59]'
             }`}
           >
             {error || success}
           </div>
         )}
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <StatCard label="전체 사용자" value={stats.total} tone="blue" />
-          <StatCard label="관리자" value={stats.admin} tone="purple" />
-          <StatCard label="일반 사용자" value={stats.user} tone="green" />
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+          <StatCard label="전체 사용자" value={stats.total} accent />
+          <StatCard label="관리자" value={stats.admin} />
+          <StatCard label="일반 사용자" value={stats.user} />
         </div>
 
-        <div className="bg-white rounded-lg shadow-sm border border-gray-200">
-          <div className="p-4 border-b">
-            <p className="text-sm text-gray-700">전체 사용자 리스트</p>
+        <div className="overflow-hidden rounded-[4px] border border-[#dce2e8] bg-white">
+          <div className="border-b border-[#dce2e8] bg-[#f4f6f8] px-4 py-2.5">
+            <p className="text-[13px] font-bold text-[#17365d]">전체 사용자 목록 ({users.length}명)</p>
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full">
-              <thead className="bg-gray-50">
+            <table className="w-full border-collapse text-left text-[13.5px]">
+              <thead className="border-b border-[#dce2e8] bg-[#62738b] text-white">
                 <tr>
                   <HeaderCell label="아이디" />
                   <HeaderCell label="현재 역할" />
@@ -150,30 +152,30 @@ export default function AdminUsersPage() {
                   <HeaderCell label="관리" />
                 </tr>
               </thead>
-              <tbody className="bg-white divide-y divide-gray-200">
+              <tbody className="divide-y divide-[#dce2e8] bg-white">
                 {users.length === 0 && !loading && (
                   <tr>
-                    <td className="px-6 py-6 text-sm text-gray-500" colSpan={5}>
+                    <td className="px-4 py-8 text-center text-sm text-[#4b6086]" colSpan={5}>
                       사용자가 없습니다.
                     </td>
                   </tr>
                 )}
                 {users.map((user) => (
-                  <tr key={user.id} className="hover:bg-gray-50">
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <div className="flex items-center">
+                  <tr key={user.id} className="hover:bg-[#f0f8f8]">
+                    <td className="whitespace-nowrap px-4 py-2.5">
+                      <div className="flex items-center gap-2.5">
                         <Avatar name={user.username} />
-                        <div className="ml-3 font-medium text-gray-900">{user.username}</div>
+                        <span className="font-semibold text-[#17365d]">{user.username}</span>
                       </div>
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <span className={`px-2 py-1 inline-flex text-xs font-semibold rounded-full ${roleBadgeClasses[user.role]}`}>
+                    <td className="whitespace-nowrap px-4 py-2.5">
+                      <span className={`inline-flex rounded-[3px] px-2 py-0.5 text-xs font-semibold ${roleBadgeClasses[user.role]}`}>
                         {roleLabels[user.role]}
                       </span>
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm">
+                    <td className="whitespace-nowrap px-4 py-2.5">
                       <select
-                        className="px-3 py-1 border border-gray-300 rounded focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none"
+                        className="rounded-[3px] border border-[#bdc6d0] bg-white px-2.5 py-1 text-[13px] text-[#17365d] outline-none focus:border-[#137975] focus:ring-2 focus:ring-[#e2f2f1] disabled:bg-[#eef1f4] disabled:text-[#7a8ba6]"
                         value={user.role}
                         onChange={(e) => handleUpdateRole(user.id, e.target.value as Role)}
                         disabled={user.isInitialAdmin}
@@ -182,12 +184,13 @@ export default function AdminUsersPage() {
                         <option value="ADMIN">관리자</option>
                       </select>
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                      {new Date(user.created_at).toLocaleDateString()}
+                    <td className="whitespace-nowrap px-4 py-2.5 text-[13px] text-[#4b6086] tabular-nums">
+                      {new Date(user.created_at).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul' })}
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm">
+                    <td className="whitespace-nowrap px-4 py-2.5">
                       <button
-                        className="text-red-600 hover:text-red-900 font-medium disabled:opacity-30"
+                        type="button"
+                        className="rounded-[3px] border border-[#dce2e8] bg-white px-2.5 text-xs font-semibold text-[#b42318] transition-colors hover:border-[#b42318]/40 hover:bg-[#fff6f5] disabled:cursor-not-allowed disabled:opacity-35"
                         onClick={() => handleDeleteUser(user.id)}
                         disabled={user.isInitialAdmin}
                       >
@@ -211,7 +214,7 @@ function getErrorMessage(error: unknown, fallback: string): string {
 
 function HeaderCell({ label }: { label: string }) {
   return (
-    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+    <th className="px-4 py-2.5 text-left text-xs font-semibold tracking-wide text-white">
       {label}
     </th>
   );
@@ -220,30 +223,17 @@ function HeaderCell({ label }: { label: string }) {
 function Avatar({ name }: { name: string }) {
   const initials = name?.slice(0, 1).toUpperCase() || '?';
   return (
-    <div className="w-8 h-8 bg-blue-500 rounded-full flex items-center justify-center text-white font-medium text-sm">
+    <div className="flex h-7 w-7 items-center justify-center rounded-[3px] bg-[#e2f2f1] text-xs font-bold text-[#0d5c59]">
       {initials}
     </div>
   );
 }
 
-function StatCard({ label, value, tone }: { label: string; value: number; tone: 'blue' | 'green' | 'purple' }) {
-  const toneMap = {
-    blue: 'bg-blue-100 text-blue-700',
-    green: 'bg-green-100 text-green-700',
-    purple: 'bg-purple-100 text-purple-700',
-  };
-
+function StatCard({ label, value, accent }: { label: string; value: number; accent?: boolean }) {
   return (
-    <div className="bg-white p-5 rounded-lg shadow-sm border border-gray-200">
-      <div className="flex items-center justify-between">
-        <div>
-          <p className="text-sm text-gray-600">{label}</p>
-          <p className="text-3xl font-bold text-gray-900 mt-2">{value}</p>
-        </div>
-        <div className={`w-12 h-12 rounded-lg flex items-center justify-center ${toneMap[tone]}`}>
-          <span className="text-xl">👥</span>
-        </div>
-      </div>
+    <div className={`rounded-[4px] border border-[#dce2e8] border-t-2 bg-white px-4 py-3 ${accent ? 'border-t-[#137975]' : 'border-t-[#4b6086]'}`}>
+      <p className="text-xs font-semibold text-[#4b6086]">{label}</p>
+      <p className="mt-1 text-2xl font-bold text-[#17365d] tabular-nums">{value}</p>
     </div>
   );
 }

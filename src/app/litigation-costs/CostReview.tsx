@@ -434,11 +434,19 @@ function StatementTextEditor({ title, initialText, requireText = false, onApply,
   onSaveToLibrary?: (text: string) => void;
 }) {
   const [draft, setDraft] = useState(initialText);
+  const trimmed = draft.trim();
+  const canApply = draft.length <= statementTextLimit && (!requireText || Boolean(trimmed));
+  const submit = () => {
+    if (!canApply) {
+      onCancel();
+      return;
+    }
+    if (draft === initialText) onCancel();
+    else onApply(trimmed);
+  };
   return <div className="space-y-2 px-3 py-2" onBlur={event => {
     if (event.currentTarget.contains(event.relatedTarget)) return;
-    const text = draft.trim();
-    if (draft === initialText || draft.length > statementTextLimit || (requireText && !text)) onCancel();
-    else onApply(text);
+    submit();
   }}>
     <textarea aria-label={title} value={draft} onChange={event => setDraft(event.target.value)}
       onKeyDown={event => {
@@ -449,13 +457,17 @@ function StatementTextEditor({ title, initialText, requireText = false, onApply,
         }
       }}
       autoFocus rows={3} maxLength={statementTextLimit} className="block w-full rounded-md border border-blue-400 bg-white p-2 text-sm text-slate-900" />
-    {(onReset || onDelete || onSaveToLibrary) && <div onMouseDown={event => event.preventDefault()}
-      className="flex flex-wrap items-center gap-3 text-xs font-semibold">
-      {onReset && <button type="button" onClick={onReset} className="text-blue-700">자동 문구로 되돌리기</button>}
-      {onSaveToLibrary && <button type="button" disabled={!draft.trim()} onClick={() => onSaveToLibrary(draft.trim())}
-        className="text-emerald-700 disabled:text-slate-400">라이브러리에 저장</button>}
-      {onDelete && <button type="button" onClick={onDelete} className="text-red-700">삭제</button>}
-    </div>}
+    <div onMouseDown={event => event.preventDefault()}
+      className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+      <button type="button" disabled={!canApply} onClick={submit}
+        className="lc-primary rounded px-2.5 py-1 text-white disabled:opacity-50">확인</button>
+      <button type="button" onClick={onCancel}
+        className="rounded border border-slate-300 bg-white px-2.5 py-1 text-slate-700 hover:bg-slate-50">취소</button>
+      {onSaveToLibrary && <button type="button" disabled={!trimmed} onClick={() => onSaveToLibrary(trimmed)}
+        className="rounded border border-emerald-600/40 bg-emerald-50 px-2.5 py-1 text-emerald-800 hover:bg-emerald-100 disabled:border-slate-200 disabled:bg-slate-50 disabled:text-slate-400">라이브러리 추가</button>}
+      {onReset && <button type="button" onClick={onReset} className="ml-auto text-blue-700">자동 문구로 되돌리기</button>}
+      {onDelete && <button type="button" onClick={onDelete} className={onReset ? 'text-red-700' : 'ml-auto text-red-700'}>삭제</button>}
+    </div>
   </div>;
 }
 

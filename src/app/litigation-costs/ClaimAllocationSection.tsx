@@ -131,14 +131,9 @@ export function ClaimAllocationSection({ stage: s, level, claim, parties, label,
         incomplete={!complete || whole === null}
         warning={needsAttention || overlap}
       >
-      <div className="mt-3 space-y-3">
-        <p className="text-xs text-slate-600">
-          {counter && newCounter
-            ? '당사자별 소가는 신규 반소 비용의 배분에 사용합니다.'
-            : `당사자별 소가는 여러 당사자 사이의 비용 안분에 사용합니다. 상대방별 청구 비율이 다르거나 일부 상대방에게만 청구한 경우 청구 관계별 소가표를 선택하며, ${level} 전체 소가와 보수 한도에는 더하지 않습니다.`}
-        </p>
-        <div role="radiogroup" aria-label={`${claim} 비용 안분 방식`} className="flex flex-wrap items-center gap-x-5 gap-y-2">
-          <label className="inline-flex min-h-10 cursor-pointer items-center gap-2 text-sm font-medium text-slate-800">
+      <div className="mt-2.5 space-y-2.5">
+        <div role="radiogroup" aria-label={`${claim} 비용 안분 방식`} className="flex flex-wrap items-center gap-1.5">
+          <label className={`inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-sm ${mode === 'equal' ? 'border-blue-600 bg-white font-semibold text-blue-950' : 'border-slate-300 bg-white/60 text-slate-700'}`}>
             <input
               type="radio"
               name={radioName}
@@ -153,7 +148,7 @@ export function ClaimAllocationSection({ stage: s, level, claim, parties, label,
             />
             미사용 (균분)
           </label>
-          <label className="inline-flex min-h-10 cursor-pointer items-center gap-2 text-sm font-medium text-slate-800">
+          <label className={`inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-sm ${mode === 'individual' ? 'border-blue-600 bg-white font-semibold text-blue-950' : 'border-slate-300 bg-white/60 text-slate-700'}`}>
             <input
               type="radio"
               name={radioName}
@@ -162,9 +157,9 @@ export function ClaimAllocationSection({ stage: s, level, claim, parties, label,
               checked={mode === 'individual'}
               onChange={e => usesMatrix && hasSavedMatrix ? compare(e.currentTarget) : patchStage(basic)}
             />
-            당사자별 소가 입력 (기본)
+            당사자별 소가
           </label>
-          <label className="inline-flex min-h-10 cursor-pointer items-center gap-2 text-sm font-medium text-slate-800">
+          <label className={`inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-sm ${mode === 'relations' ? 'border-blue-600 bg-white font-semibold text-blue-950' : 'border-slate-300 bg-white/60 text-slate-700'}`}>
             <input
               type="radio"
               name={radioName}
@@ -173,14 +168,16 @@ export function ClaimAllocationSection({ stage: s, level, claim, parties, label,
               checked={mode === 'relations'}
               onChange={e => hasSavedMatrix && hasSavedIndividual ? compare(e.currentTarget) : patchStage(detailed)}
             />
-            청구 관계별 소가표 입력 (상세)
-            <span className="text-xs font-normal text-slate-500">(상대방별 청구 비율이 다르거나 일부 상대방에게만 청구한 경우)</span>
+            청구 관계별 소가표
           </label>
         </div>
         <p className="lc-mode-tip">
           {mode === 'equal' ? '각 당사자의 몫이 같으면 비용 항목에서 균분을 선택하세요. 기존 비용의 배분 설정은 유지됩니다.'
-            : mode === 'individual' ? '당사자마다 금액이 다르면 각자의 소가를 입력하세요. 같은 금액을 공동으로 청구하면 공통소가로 묶으세요.'
-            : '상대방별 금액은 표에 입력하세요. 여러 명이 함께 청구하는 금액은 공통 청구 한 행에만 입력하세요.'}
+            : mode === 'individual'
+              ? (counter && newCounter
+                ? '당사자별 소가는 신규 반소 비용의 배분에 사용합니다. 공동 청구는 공통소가로 묶으세요.'
+                : `당사자별 소가는 비용 안분에만 사용하며 ${level} 전체 소가·보수 한도에는 더하지 않습니다.`)
+              : '상대방별 청구 비율이 다르거나 일부 상대방에게만 청구한 경우 표에 입력하세요.'}
         </p>
         {hasSavedMatrix && (
           <dialog aria-label={`${claim} 안분 기준 변경`} className="m-auto max-h-[85vh] w-[min(94vw,560px)] overflow-auto rounded border border-slate-300 bg-white p-4 text-sm backdrop:bg-slate-900/35">
@@ -213,11 +210,12 @@ export function ClaimAllocationSection({ stage: s, level, claim, parties, label,
         {sums.map(({ title, total }) => {
           const patch = sumPatch(s, claim, total);
           const diff = whole === null ? null : total - whole;
+          const isMismatch = diff !== null && diff !== 0n;
           return (
-            <div key={title} className="flex flex-wrap items-center gap-2 border-y border-slate-200 bg-white p-2 text-sm">
+            <div key={title} className={`flex flex-wrap items-center gap-x-2.5 gap-y-1 rounded border px-2.5 py-1.5 text-xs ${isMismatch ? 'border-amber-200 bg-amber-50/60' : 'border-slate-200 bg-white/80'}`}>
               <strong>{title} {amountText(String(total))}</strong>
-              <span>{claim} 전체 소가 {amountText(whole?.toString())}</span>
-              {diff !== null && <span className={diff ? 'text-amber-800' : 'text-teal-800'}>
+              <span className="text-slate-600">{claim} 전체 소가 {amountText(whole?.toString())}</span>
+              {diff !== null && <span className={diff ? 'font-semibold text-amber-800' : 'font-semibold text-teal-800'}>
                 {diff ? `차액 ${diff > 0n ? '+' : ''}${diff.toLocaleString('ko-KR')}원` : '일치'}
               </span>}
               {patch && diff !== 0n && <button type="button" className={button}
@@ -226,7 +224,7 @@ export function ClaimAllocationSection({ stage: s, level, claim, parties, label,
 ${amountText(String(whole))} → ${amountText(String(total))}
 변호사보수 한도에 영향을 줄 수 있습니다.`)) patchStage(patch);
                 }}>안분 합계 적용</button>}
-              {!patch && diff !== 0n && <span>{String(total).length > 16 ? '16자리 초과' : '불복금액 기준 자동 산정'}</span>}
+              {!patch && diff !== 0n && <span className="text-slate-500">{String(total).length > 16 ? '16자리 초과' : '불복금액 기준 자동 산정'}</span>}
             </div>
           );
         })}
@@ -255,7 +253,7 @@ ${amountText(String(whole))} → ${amountText(String(total))}
             })}
           />
         ) : (individualActive || hasSavedIndividual) && (
-          <div className="grid items-start gap-4 md:grid-cols-2">
+          <div className={applicantPeople.length > 1 && opponentPeople.length > 1 ? 'grid items-start gap-3 md:grid-cols-2' : 'space-y-2'}>
             {renderPartyValues(applicantPeople, true, claim)}
             {renderPartyValues(opponentPeople, false, claim)}
           </div>

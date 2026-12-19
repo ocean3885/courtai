@@ -60,16 +60,104 @@ function distributeColumnWidths(totalWidth: number, firstColWidth: number, dataC
   return widths;
 }
 
+const COST_TABLE_INLINE_OUT_MARGIN = { left: 0, right: 0, top: 100, bottom: 320 };
+const COST_TABLE_FLOATING_OUT_MARGIN = { left: 0, right: 0, top: 160, bottom: 600 };
+const SINGLE_PAGE_TABLE_MAX_HEIGHT = 62000; // ~218mm (fits safely inside A4 usable body ~242mm)
+
+function visualCharUnits(line: string): number {
+  let units = 0;
+  for (const ch of line) {
+    units += ch.charCodeAt(0) <= 0x7f ? 0.55 : 1;
+  }
+  return units;
+}
+
+function polishDataTable(columnWidths: number[], rows: HwpxTableRow[], repeatHeader = true): HwpxBlock {
+  const colCnt = columnWidths.length;
+  const rowCnt = rows.length;
+  const cellMargin = colCnt >= 6
+    ? { left: 160, right: 160, top: 280, bottom: 280 }
+    : { left: 220, right: 220, top: 280, bottom: 280 };
+
+  const occupied: boolean[][] = Array.from({ length: rowCnt }, () => Array(colCnt).fill(false));
+  const adjustedRows: HwpxTableRow[] = rows.map((row, rowIdx) => {
+    let colCursor = 0;
+    let maxLines = 1;
+
+    const styledCells = row.cells.map(cell => {
+      while (colCursor < colCnt && occupied[rowIdx][colCursor]) colCursor++;
+      const colSpan = cell.colSpan ?? 1;
+      const rowSpan = cell.rowSpan ?? 1;
+      for (let r = rowIdx; r < Math.min(rowCnt, rowIdx + rowSpan); r++) {
+        for (let c = colCursor; c < Math.min(colCnt, colCursor + colSpan); c++) {
+          occupied[r][c] = true;
+        }
+      }
+
+      let cellWidth = 0;
+      for (let c = colCursor; c < Math.min(colCnt, colCursor + colSpan); c++) {
+        cellWidth += columnWidths[c];
+      }
+      colCursor += colSpan;
+
+      const fontW =
+        cell.charPr === CHAR_PR.TABLE_REMARK || cell.charPr === CHAR_PR.MUTED || cell.charPr === CHAR_PR.FOOTNOTE
+          ? 850
+          : cell.charPr === CHAR_PR.TABLE_AMOUNT
+            ? 900
+            : 950;
+      const usableW = Math.max(1600, cellWidth - cellMargin.left - cellMargin.right);
+      const charsPerLine = Math.max(3, usableW / fontW);
+      const rawText = cell.text ?? (cell.paragraphs?.map(p => p.text ?? '').join('\n') || '');
+      const wrappedLines = rawText
+        .split('\n')
+        .reduce((sum, line) => sum + Math.max(1, Math.ceil(visualCharUnits(line) / charsPerLine)), 0);
+      const perRowLines = Math.ceil(wrappedLines / rowSpan);
+      if (perRowLines > maxLines) maxLines = perRowLines;
+
+      return {
+        ...cell,
+        borderFillId: cell.borderFillId ?? (cell.isHeader ? BORDER_FILL.TABLE_HEADER : BORDER_FILL.TABLE_CELL),
+      };
+    });
+
+    return {
+      ...row,
+      height: Math.max(1950, cellMargin.top + cellMargin.bottom + maxLines * 1320),
+      cells: styledCells,
+    };
+  });
+
+  const totalHeight = adjustedRows.reduce((sum, r) => sum + (r.height ?? 1950), 0);
+  const fitsSinglePage = totalHeight <= SINGLE_PAGE_TABLE_MAX_HEIGHT;
+  return {
+    type: 'table',
+    table: {
+      columnWidths,
+      rows: adjustedRows,
+      repeatHeader: !fitsSinglePage && repeatHeader,
+      cellMargin,
+      outMargin: fitsSinglePage ? COST_TABLE_INLINE_OUT_MARGIN : COST_TABLE_FLOATING_OUT_MARGIN,
+      treatAsChar: fitsSinglePage,
+      pageBreak: fitsSinglePage ? 'NONE' : 'TABLE',
+    },
+  };
+}
+
 function sectionHeaderTable(leftTitle: string, rightUnit: string): HwpxBlock {
   return {
     type: 'table',
     table: {
       columnWidths: [34000, HWPX_BODY_WIDTH - 34000],
       borderFillId: BORDER_FILL.NONE_CELL,
-      cellMargin: { left: 0, right: 0, top: 40, bottom: 40 },
+      cellMargin: { left: 0, right: 0, top: 60, bottom: 60 },
+      outMargin: { left: 0, right: 0, top: 0, bottom: 0 },
+      paraPr: PARA_PR.SUBSECTION_GAP,
+      treatAsChar: true,
+      pageBreak: 'NONE',
       rows: [
         {
-          height: 900,
+          height: 1350,
           cells: [
             { text: leftTitle, paraPr: PARA_PR.LEFT, charPr: CHAR_PR.META_BOLD, borderFillId: BORDER_FILL.NONE_CELL },
             { text: rightUnit, paraPr: PARA_PR.RIGHT, charPr: CHAR_PR.TABLE_TEXT, borderFillId: BORDER_FILL.NONE_CELL },
@@ -192,7 +280,7 @@ function buildValueSummaryHwpxBlocks(table: ValueSummaryTable): HwpxBlock[] {
       });
     }
 
-    const totalBorder = table.claimTotals ? BORDER_FILL.TABLE_CELL : BORDER_FILL.TABLE_TOP_THICK;
+    const totalBorder = BORDER_FILL.TABLE_HEADER;
     rows.push({
       height: 1200,
       cells: [
@@ -213,10 +301,7 @@ function buildValueSummaryHwpxBlocks(table: ValueSummaryTable): HwpxBlock[] {
       ],
     });
 
-    blocks.push({
-      type: 'table',
-      table: { columnWidths, rows, repeatHeader: true },
-    });
+    blocks.push(polishDataTable(columnWidths, rows, true));
     return blocks;
   }
 
@@ -257,7 +342,7 @@ function buildValueSummaryHwpxBlocks(table: ValueSummaryTable): HwpxBlock[] {
     }),
   ];
 
-  blocks.push({ type: 'table', table: { columnWidths, rows, repeatHeader: true } });
+  blocks.push(polishDataTable(columnWidths, rows, true));
   return blocks;
 }
 
@@ -414,7 +499,7 @@ export function buildCostStatementHwpx({
   // 3. 1. 총 소송비용 표
   blocks.push(sectionHeaderTable('1. 총 소송비용', '(단위 : 원, 원 미만 버림)'));
 
-  const costColWidths = twoColumns ? [5300, 6265, 5783, 5783, 25059] : [5783, 7229, 7229, 27949];
+  const costColWidths = twoColumns ? [5100, 6200, 6500, 6500, 23890] : [5783, 7229, 7229, 27949];
   const costRows: HwpxTableRow[] = [];
 
   if (twoColumns) {
@@ -454,14 +539,16 @@ export function buildCostStatementHwpx({
     bold = false,
   ): HwpxTableRow => {
     const amountCharPr = bold ? CHAR_PR.TABLE_BOLD : CHAR_PR.TABLE_AMOUNT;
+    const fill = bold ? BORDER_FILL.TABLE_HEADER : BORDER_FILL.TABLE_CELL;
     return {
-      height: 1200,
+      height: 1950,
       cells: [
         {
           text: title,
           colSpan: 2,
           paraPr: PARA_PR.TABLE_CENTER,
           charPr: bold ? CHAR_PR.TABLE_BOLD : CHAR_PR.TABLE_TEXT,
+          borderFillId: fill,
         },
         ...(twoColumns
           ? [
@@ -469,11 +556,13 @@ export function buildCostStatementHwpx({
                 text: invalid ? '확인 필요' : formatWon(applicant),
                 paraPr: PARA_PR.TABLE_RIGHT,
                 charPr: amountCharPr,
+                borderFillId: fill,
               },
               {
                 text: invalid ? '확인 필요' : formatWon(respondent),
                 paraPr: PARA_PR.TABLE_RIGHT,
                 charPr: amountCharPr,
+                borderFillId: fill,
               },
             ]
           : [
@@ -481,12 +570,14 @@ export function buildCostStatementHwpx({
                 text: invalid ? '확인 필요' : formatWon(applicant),
                 paraPr: PARA_PR.TABLE_RIGHT,
                 charPr: amountCharPr,
+                borderFillId: fill,
               },
             ]),
         {
           text: remark.text,
           paraPr: PARA_PR.TABLE_LEFT,
           charPr: CHAR_PR.TABLE_REMARK,
+          borderFillId: fill,
         },
       ],
     };
@@ -581,10 +672,7 @@ export function buildCostStatementHwpx({
   }
   costRows.push(totalRow('합계', calculation.totals.applicant, calculation.totals.respondent, statement.grandTotal, true));
 
-  blocks.push({
-    type: 'table',
-    table: { columnWidths: costColWidths, rows: costRows, repeatHeader: true },
-  });
+  blocks.push(polishDataTable(costColWidths, costRows, true));
 
   // 4. 1) 소송목적의 값 표 (있을 때)
   if (valueTable) {

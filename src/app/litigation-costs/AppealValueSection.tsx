@@ -5,10 +5,10 @@ import { AppealClaimSection, appealClaimFieldGrid } from './AppealClaimSection';
 import { appealValueIssues, reviewScopeValues, reviewTerms } from './appealValues';
 import { type AppealValues, type ClaimExpansion, type Party, type Stage } from './caseInput';
 import { ClaimAllocationSection, openStageAllocation } from './ClaimAllocationSection';
-import { ClaimExpansionInput } from './ClaimExpansionInput';
+import { ClaimExpansionInput, createClaimExpansion } from './ClaimExpansionInput';
 import { appealCounterFilingCandidates, appealCounterFilingIssue, hasCounterAppeal, isNewAppealCounter } from './appealCounter';
 import { combineCounterStageValue, counterEffectiveValue, stageClaimValueWithExpansion, stageEffectiveValue } from './costReview';
-import { Field } from './formControls';
+import { button, Field } from './formControls';
 
 type Claim = ClaimExpansion['claim'];
 const won = (value: bigint) => value.toLocaleString('ko-KR') + '원';
@@ -54,7 +54,7 @@ function renderAppealValueTotal(s: Stage) {
   return (
     <section
       aria-label={`전체 ${level} 소가`}
-      className="flex flex-wrap items-baseline gap-x-4 gap-y-1 rounded-lg border border-blue-200 bg-white px-4 py-3"
+      className="flex flex-wrap items-baseline gap-x-4 gap-y-1 rounded-lg border border-blue-200 bg-white px-3.5 py-2"
     >
       <h4 className="shrink-0 text-sm font-semibold text-slate-900">전체 {level} 소가</h4>
       <div
@@ -105,50 +105,68 @@ export function AppealValueSection({ stage: s, parties, caseRevision, label, pat
     );
   }
 
-  return <section aria-label={`${action}범위·소가·비용 안분`} className="space-y-4 rounded-xl border border-blue-200 bg-blue-50/30 p-3 sm:p-4">
+  const hasTwoCards = hasCounterAppeal(s) || Boolean(newCounter && filing);
+  return <section aria-label={`${action}범위·소가·비용 안분`} className="space-y-3 rounded-xl border border-blue-200 bg-blue-50/30 p-3">
     <h3 className="text-base font-bold text-slate-900">{action}범위·소가·비용 안분</h3>
-    <fieldset className="min-w-0">
-      <legend className="text-sm font-semibold text-slate-800">소가 산정 방식</legend>
-      <div className="mt-2 grid gap-3 sm:grid-cols-2">
-        {[true, false].map(detailed => (
-          <div key={String(detailed)} className="space-y-1">
+    <div className="grid grid-cols-1 items-start gap-x-6 gap-y-2 md:grid-cols-2">
+      <fieldset className="min-w-0 space-y-1">
+        <legend className="text-xs font-semibold text-slate-700">소가 산정 방식</legend>
+        <div className="flex flex-wrap gap-1.5">
+          {[true, false].map(detailed => (
             <label
-              className={`inline-flex min-h-8 cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 text-sm ${Boolean(values) === detailed ? 'border-blue-600 bg-white font-semibold text-blue-950' : 'border-slate-300 text-slate-700'}`}>
+              key={String(detailed)}
+              className={`inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-sm ${Boolean(values) === detailed ? 'border-blue-600 bg-white font-semibold text-blue-950' : 'border-slate-300 bg-white/60 text-slate-700'}`}>
               <input type="radio" name={`appeal-mode-${s.id}`} className="accent-blue-700"
-                aria-describedby={`appeal-mode-help-${s.id}-${detailed}`} checked={Boolean(values) === detailed}
+                aria-describedby={`appeal-mode-help-${s.id}`} checked={Boolean(values) === detailed}
                 onChange={() => changeMode(detailed)} />
-              {detailed ? newCounter ? '항소범위 상세 입력' : '불복금액으로 계산' : '소가 직접 입력'}
+              {detailed ? '불복금액으로 계산' : '소가 직접 입력'}
             </label>
-            <p id={`appeal-mode-help-${s.id}-${detailed}`} className="text-xs leading-relaxed text-slate-600">
-              {detailed ? `${action}로 다투는 부분을 금액으로 입력하면, 그 금액으로 ${level} 소가를 계산합니다.`
-                : `불복금액만으로 소가를 구하기 어렵거나 사건기록의 소가를 그대로 쓸 때, 확인하거나 별도로 산정한 ${level} 소가를 입력합니다.`}
-            </p>
-          </div>
-        ))}
-      </div>
-    </fieldset>
+          ))}
+        </div>
+        <p id={`appeal-mode-help-${s.id}`} className="text-xs text-slate-600">
+          {values
+            ? `${action} 불복금액으로 ${level} 소가를 자동 계산합니다.`
+            : `사건기록 또는 별도 산정 ${level} 소가를 직접 입력합니다.`}
+        </p>
+      </fieldset>
+      {level === '항소심' && s.counter && <fieldset className="min-w-0 space-y-1">
+        <legend className="text-xs font-semibold text-slate-700">반소 유형</legend>
+        <div className="flex flex-wrap gap-1.5">
+          {([['prior', '1심에서 제기한 반소'], ['new', '항소심에서 처음 제기한 반소']] as const).map(([mode, title]) => {
+            const active = (s.appealCounterMode || 'prior') === mode;
+            return <label key={mode}
+              className={`inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-sm ${active ? 'border-blue-600 bg-white font-semibold text-blue-950' : 'border-slate-300 bg-white/60 text-slate-700'}`}>
+              <input type="radio" name={`appeal-counter-mode-${s.id}`} className="accent-blue-700" checked={active}
+                onChange={() => changeCounterMode(mode)} />{title}
+            </label>;
+          })}
+        </div>
+      </fieldset>}
+    </div>
     {values && !s.mainValueTarget && <p role="alert" className="text-sm text-red-700">본소 원고 측을 먼저 선택하세요.</p>}
-    {level === '항소심' && s.counter && <fieldset className="min-w-0 space-y-2">
-      <legend className="text-sm font-semibold text-slate-800">반소 유형</legend>
-      <div className="flex flex-wrap gap-2">
-        {([['prior', '1심에서 제기한 반소'], ['new', '항소심에서 처음 제기한 반소']] as const).map(([mode, title]) =>
-          <label key={mode} className="inline-flex min-h-8 cursor-pointer items-center gap-2 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm">
-            <input type="radio" name={`appeal-counter-mode-${s.id}`} checked={(s.appealCounterMode || 'prior') === mode}
-              onChange={() => changeCounterMode(mode)} />{title}
-          </label>)}
-      </div>
-    </fieldset>}
-    <div className="space-y-4">
+    <div className={hasTwoCards ? 'grid grid-cols-1 items-start gap-3 xl:grid-cols-2' : 'space-y-3'}>
       {(['본소', ...(hasCounterAppeal(s) ? ['반소'] : [])] as ('본소' | '반소')[]).map(claimName => {
         const key = claimName === '본소' ? 'main' : 'counter';
         const allocation = renderAppealAllocation(claimName);
+        const hasExpansionRows = Boolean(s.claimExpansions?.some(expansion => expansion.claim === claimName));
         const expansionInput = level === '항소심' && <ClaimExpansionInput stage={s} claim={claimName} parties={parties} label={label}
-          change={expansions => changeExpansions(claimName, expansions)} />;
+          compactEmpty change={expansions => changeExpansions(claimName, expansions)} />;
+        const addExpansionBtn = level === '항소심' && !hasExpansionRows ? (
+          <button
+            type="button"
+            className={button}
+            onClick={() => changeExpansions(claimName, [...(s.claimExpansions || []), createClaimExpansion(s, claimName, parties)])}
+          >
+            + 청구확장 추가
+          </button>
+        ) : null;
         return values?.[key]
           ? <AppealClaimSection key={`${caseRevision}-${s.id}-${s.mainValueTarget}-${claimName}`} stage={s} claimName={claimName} parties={parties} label={label}
               change={claim => changeAppealValues({ ...values, [key]: claim })}
-              changeCounterNumber={counterNumber => patchStage({ counterNumber })}>{expansionInput}{allocation}</AppealClaimSection>
-          : <fieldset key={claimName} data-claim={claimName} className="min-w-0 space-y-4 rounded-xl border border-slate-200 bg-white p-3.5 sm:p-4">
+              changeCounterNumber={counterNumber => patchStage({ counterNumber })}
+              summaryAction={addExpansionBtn}
+              allocation={allocation}>{expansionInput}</AppealClaimSection>
+          : <fieldset key={claimName} data-claim={claimName} className="min-w-0 space-y-2.5 rounded-xl border border-slate-200 bg-white p-3">
               <legend className="px-1 text-base font-bold text-slate-900">{claimName}</legend>
               <div className={appealClaimFieldGrid}>
                 {claimName === '반소' && <Field label="반소 사건번호" value={s.counterNumber || ''}
@@ -157,20 +175,21 @@ export function AppealValueSection({ stage: s, parties, caseRevision, label, pat
                   value={claimName === '본소' ? s.value : s.counterValue}
                   change={value => patchStage(claimName === '본소' ? { value } : { counterValue: value })} />
               </div>
+              {addExpansionBtn && <div className="flex justify-end">{addExpansionBtn}</div>}
               {expansionInput}
               {allocation}
             </fieldset>;
       })}
-      {newCounter && filing && <fieldset data-claim="반소" className="min-w-0 space-y-4 rounded-xl border border-slate-200 bg-white p-3.5 sm:p-4">
-        <legend className="px-1 text-base font-bold text-slate-900">반소</legend>
+      {newCounter && filing && <fieldset data-claim="반소" className="min-w-0 space-y-2.5 rounded-xl border border-slate-200 bg-white p-3">
+        <legend className="px-1 text-base font-bold text-slate-900">반소 (항소심 신규 제기)</legend>
         {!s.mainValueTarget && <p className="text-xs text-slate-600">본소 원고 측을 먼저 선택하세요.</p>}
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-2.5 sm:grid-cols-2">
           {([['plaintiff', 'plaintiffIds', '반소 제기자'], ['defendant', 'defendantIds', '반소 상대방']] as const).map(([role, key, title]) =>
             <fieldset key={role}>
-              <legend className="text-sm font-semibold text-slate-800">{title}</legend>
-              <div className="mt-1 flex flex-wrap gap-2">
+              <legend className="text-xs font-semibold text-slate-700">{title}</legend>
+              <div className="mt-1 flex flex-wrap gap-1.5">
                 {appealCounterFilingCandidates(s, parties, role).map(p => <label key={p.id}
-                  className="inline-flex min-h-8 cursor-pointer items-center gap-2 rounded border border-slate-200 px-2 py-1 text-sm">
+                  className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded border border-slate-200 px-2 py-1 text-sm">
                   <input type="checkbox" checked={filing[key].includes(p.id)} onChange={e => patchStage({
                     appealCounterFiling: { ...filing, [key]: e.target.checked ? [...filing[key], p.id] : filing[key].filter(id => id !== p.id) },
                   })} />{label(p)}
