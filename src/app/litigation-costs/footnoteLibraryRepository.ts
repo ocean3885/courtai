@@ -17,6 +17,86 @@ export type ListFootnoteLibraryParams = {
 
 type Fetcher = typeof fetch;
 
+export type FootnoteLibrarySnapshot = {
+  items: FootnoteLibraryItem[];
+  canManageShared: boolean;
+  fetchedAt: number;
+};
+
+class FootnoteAuthError extends Error {}
+
+let cachedSnapshot: FootnoteLibrarySnapshot | null = null;
+let inflightRequest: Promise<{ items: FootnoteLibraryItem[]; canManageShared: boolean }> | null = null;
+
+export function getCachedFootnoteLibrary(): FootnoteLibrarySnapshot | null {
+  return cachedSnapshot;
+}
+
+export function setCachedFootnoteLibrary(next: {
+  items: FootnoteLibraryItem[];
+  canManageShared: boolean;
+}): void {
+  cachedSnapshot = {
+    items: next.items,
+    canManageShared: next.canManageShared,
+    fetchedAt: Date.now(),
+  };
+}
+
+export function clearFootnoteLibraryCache(): void {
+  cachedSnapshot = null;
+  inflightRequest = null;
+}
+
+function compareDescNullableTime(a: string | null, b: string | null): number {
+  if (a === b) return 0;
+  if (a === null) return 1;
+  if (b === null) return -1;
+  const ta = Date.parse(a);
+  const tb = Date.parse(b);
+  if (Number.isNaN(ta) && Number.isNaN(tb)) return b.localeCompare(a);
+  if (Number.isNaN(ta)) return 1;
+  if (Number.isNaN(tb)) return -1;
+  return tb - ta;
+}
+
+export function filterAndSortFootnotes(
+  items: FootnoteLibraryItem[],
+  params: ListFootnoteLibraryParams = {},
+): FootnoteLibraryItem[] {
+  const q = params.q?.trim().toLowerCase() ?? '';
+  const category = params.category || '';
+  const scope = params.scope || '';
+  const sort: FootnoteSort = params.sort ?? 'popular';
+
+  const filtered = items.filter(item => {
+    if (scope && item.scope !== scope) return false;
+    if (category && item.category !== category) return false;
+    if (q) {
+      const inTitle = item.title.toLowerCase().includes(q);
+      const inContent = item.content.toLowerCase().includes(q);
+      const inSource = item.sourceRef.toLowerCase().includes(q);
+      const inTags = item.tags.some(tag => tag.toLowerCase().includes(q));
+      if (!inTitle && !inContent && !inSource && !inTags) return false;
+    }
+    return true;
+  });
+
+  return [...filtered].sort((a, b) => {
+    if (sort === 'popular') {
+      if (b.useCount !== a.useCount) return b.useCount - a.useCount;
+      const usedDiff = compareDescNullableTime(a.lastUsedAt, b.lastUsedAt);
+      if (usedDiff !== 0) return usedDiff;
+    } else if (sort === 'recent') {
+      const usedDiff = compareDescNullableTime(a.lastUsedAt, b.lastUsedAt);
+      if (usedDiff !== 0) return usedDiff;
+    }
+    const updatedDiff = compareDescNullableTime(a.updatedAt, b.updatedAt);
+    if (updatedDiff !== 0) return updatedDiff;
+    return b.id - a.id;
+  });
+}
+
 const endpoint = '/api/litigation-costs/footnotes';
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   Boolean(v) && typeof v === 'object' && !Array.isArray(v);
@@ -46,7 +126,7 @@ function isValidItem(v: unknown): v is FootnoteLibraryItem {
 
 async function request(url: string, init: RequestInit | undefined, fetcher: Fetcher): Promise<Record<string, unknown>> {
   const response = await fetcher(url, init);
-  if (response.status === 401) throw Error('로그인 후 주석 라이브러리를 사용할 수 있습니다.');
+  if (response.status === 401) throw new FootnoteAuthError('로그인 후 주석 라이브러리를 사용할 수 있습니다.');
   const result: unknown = await response.json();
   if (!response.ok) {
     throw Error(isRecord(result) && typeof result.error === 'string' ? result.error : '주석 라이브러리 요청을 처리하지 못했습니다.');
@@ -72,6 +152,42 @@ export async function listFootnoteLibrary(
     throw Error('주석 라이브러리 목록의 구조가 올바르지 않습니다.');
   }
   return { items: result.items, canManageShared: result.canManageShared };
+}
+
+export async function loadAllFootnoteLibrary(
+  options: { force?: boolean } = {},
+  fetcher: Fetcher = fetch,
+): Promise<{ items: FootnoteLibraryItem[]; canManageShared: boolean }> {
+  if (!options.force && cachedSnapshot) {
+    return { items: cachedSnapshot.items, canManageShared: cachedSnapshot.canManageShared };
+  }
+  if (inflightRequest && fetcher === fetch) {
+    return inflightRequest;
+  }
+
+  const run = (async () => {
+    try {
+      const data = await listFootnoteLibrary({ sort: 'popular' }, fetcher);
+      setCachedFootnoteLibrary(data);
+      return data;
+    } catch (error) {
+      if (error instanceof FootnoteAuthError) {
+        clearFootnoteLibraryCache();
+      }
+      throw error;
+    }
+  })();
+
+  if (fetcher === fetch) {
+    inflightRequest = run;
+    const clear = () => {
+      if (inflightRequest === run) {
+        inflightRequest = null;
+      }
+    };
+    run.then(clear, clear);
+  }
+  return run;
 }
 
 export async function createFootnoteLibraryItem(

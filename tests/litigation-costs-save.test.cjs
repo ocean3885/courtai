@@ -21,8 +21,8 @@ test('litigation-cost records require authentication and are scoped to their own
   const calls = [];
   const load = require('./load-ts.cjs')({
     '@/lib/auth': { getUserIdFromRequest: async () => userId },
-    '@/lib/db': { query: async (sql, params) => {
-      calls.push({ sql, params });
+    '@/lib/db': { query: async (sql, params, options) => {
+      calls.push({ sql, params, options });
       return { rows: [] };
     } },
   });
@@ -32,7 +32,12 @@ test('litigation-cost records require authentication and are scoped to their own
   assert.equal((await listRoute.GET(request('/api/litigation-costs'))).status, 401);
   assert.equal((await itemRoute.DELETE(request('/api/litigation-costs/14', 'DELETE'), { params: Promise.resolve({ id: '14' }) })).status, 401);
   userId = 7;
+  assert.equal((await listRoute.GET(request('/api/litigation-costs'))).status, 200);
+  assert.match(calls.at(-1).sql, /FROM __SCHEMA__\.litigation_cost_cases/);
+  assert.deepEqual(calls.at(-1).options, { direct: true });
   assert.equal((await itemRoute.GET(request('/api/litigation-costs/14'), { params: Promise.resolve({ id: '14' }) })).status, 404);
+  assert.match(calls.at(-1).sql, /FROM __SCHEMA__\.litigation_cost_cases/);
+  assert.deepEqual(calls.at(-1).options, { direct: true });
   assert.deepEqual(calls.at(-1).params, ['14', 7]);
   assert.equal((await itemRoute.GET(request('/api/litigation-costs/14'), { params: Promise.resolve({ id: '0' }) })).status, 404);
   assert.equal((await itemRoute.DELETE(request('/api/litigation-costs/0', 'DELETE'), { params: Promise.resolve({ id: '0' }) })).status, 404);
@@ -43,8 +48,8 @@ test('litigation-cost records save, update, and delete the complete input as JSO
   let nextRowCount = 1;
   const load = require('./load-ts.cjs')({
     '@/lib/auth': { getUserIdFromRequest: async () => 7 },
-    '@/lib/db': { query: async (sql, params) => {
-      calls.push({ sql, params });
+    '@/lib/db': { query: async (sql, params, options) => {
+      calls.push({ sql, params, options });
       return sql.includes('RETURNING id') ? { rows: [{ id: 14 }] } : { rows: [], rowCount: nextRowCount };
     } },
   });
@@ -68,6 +73,8 @@ test('litigation-cost records save, update, and delete the complete input as JSO
     params: Promise.resolve({ id: '14' }),
   });
   assert.equal(deleted.status, 200);
+  assert.match(calls[2].sql, /DELETE FROM __SCHEMA__\.litigation_cost_cases/);
+  assert.deepEqual(calls[2].options, { direct: true });
   assert.deepEqual(calls[2].params, ['14', 7]);
 
   nextRowCount = 0;

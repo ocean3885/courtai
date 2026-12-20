@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import {
   FOOTNOTE_CATEGORIES,
   FOOTNOTE_SOURCE_REF_LIMIT,
@@ -14,10 +14,15 @@ import { statementTextLimit } from './caseInput';
 import {
   createFootnoteLibraryItem,
   deleteFootnoteLibraryItem,
-  listFootnoteLibrary,
+  filterAndSortFootnotes,
+  getCachedFootnoteLibrary,
+  loadAllFootnoteLibrary,
   recordFootnoteUse,
+  setCachedFootnoteLibrary,
   updateFootnoteLibraryItem,
 } from './footnoteLibraryRepository';
+
+const PAGE_SIZE = 30;
 
 export type FootnoteLibraryModalInitialView =
   | { mode: 'browse' }
@@ -65,18 +70,21 @@ export function FootnoteLibraryModal({
     initialView.mode === 'create' ? blankForm(initialView) : blankForm(),
   );
 
-  const [items, setItems] = useState<FootnoteLibraryItem[]>([]);
-  const [canManageShared, setCanManageShared] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [initialCache] = useState(() => getCachedFootnoteLibrary());
+  const [allItems, setAllItems] = useState<FootnoteLibraryItem[]>(() => initialCache?.items ?? []);
+  const [canManageShared, setCanManageShared] = useState(() => initialCache?.canManageShared ?? false);
+  const [loading, setLoading] = useState(() => !initialCache);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
   const [q, setQ] = useState('');
-  const [debouncedQ, setDebouncedQ] = useState('');
+  const deferredQ = useDeferredValue(q);
   const [categoryFilter, setCategoryFilter] = useState<FootnoteCategory | ''>('');
   const [scopeFilter, setScopeFilter] = useState<FootnoteScope | ''>('');
   const [sort, setSort] = useState<FootnoteSort>('popular');
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const [localUseDelta, setLocalUseDelta] = useState<Record<number, number>>({});
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
 
   const normalizedExisting = useMemo(
@@ -84,10 +92,18 @@ export function FootnoteLibraryModal({
     [existingTexts],
   );
 
-  useEffect(() => {
-    const timer = setTimeout(() => setDebouncedQ(q.trim()), 200);
-    return () => clearTimeout(timer);
-  }, [q]);
+  const filteredItems = useMemo(
+    () => filterAndSortFootnotes(allItems, { q: deferredQ, category: categoryFilter, scope: scopeFilter, sort }),
+    [allItems, deferredQ, categoryFilter, scopeFilter, sort],
+  );
+
+  const visibleItems = useMemo(
+    () => filteredItems.slice(0, visibleCount),
+    [filteredItems, visibleCount],
+  );
+
+  const isFiltered = Boolean(deferredQ.trim() || categoryFilter || scopeFilter);
+  const remainingCount = Math.max(0, filteredItems.length - visibleItems.length);
 
   useEffect(() => {
     if (!notice) return;
@@ -95,28 +111,28 @@ export function FootnoteLibraryModal({
     return () => clearTimeout(timer);
   }, [notice]);
 
-  const fetchItems = useCallback(async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const result = await listFootnoteLibrary({
-        q: debouncedQ,
-        category: categoryFilter,
-        scope: scopeFilter,
-        sort,
-      });
-      setItems(result.items);
-      setCanManageShared(result.canManageShared);
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setLoading(false);
-    }
-  }, [debouncedQ, categoryFilter, scopeFilter, sort]);
-
   useEffect(() => {
-    void fetchItems();
-  }, [fetchItems]);
+    let active = true;
+    const hadCache = Boolean(getCachedFootnoteLibrary());
+    void loadAllFootnoteLibrary({ force: true })
+      .then(result => {
+        if (!active) return;
+        setAllItems(result.items);
+        setCanManageShared(result.canManageShared);
+        setError('');
+        setLoading(false);
+      })
+      .catch(err => {
+        if (!active) return;
+        if (!hadCache) {
+          setError((err as Error).message);
+        }
+        setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -125,6 +141,33 @@ export function FootnoteLibraryModal({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onClose]);
+
+  function handleQueryChange(nextQ: string) {
+    setQ(nextQ);
+    setVisibleCount(PAGE_SIZE);
+  }
+
+  function handleScopeChange(nextScope: FootnoteScope | '') {
+    setScopeFilter(nextScope);
+    setVisibleCount(PAGE_SIZE);
+  }
+
+  function handleCategoryChange(nextCategory: FootnoteCategory | '') {
+    setCategoryFilter(nextCategory);
+    setVisibleCount(PAGE_SIZE);
+  }
+
+  function handleSortChange(nextSort: FootnoteSort) {
+    setSort(nextSort);
+    setVisibleCount(PAGE_SIZE);
+    if (Object.keys(localUseDelta).length > 0) {
+      const cached = getCachedFootnoteLibrary();
+      if (cached) {
+        setAllItems(cached.items);
+      }
+      setLocalUseDelta({});
+    }
+  }
 
   function openCreateForm() {
     setError('');
@@ -153,7 +196,16 @@ export function FootnoteLibraryModal({
     const trimmed = item.content.trim();
     if (!trimmed || normalizedExisting.has(trimmed) || !canInsertMore) return;
     onInsert(trimmed);
-    setItems(prev => prev.map(row => (row.id === item.id ? { ...row, useCount: row.useCount + 1 } : row)));
+    const nowIso = new Date().toISOString();
+    setLocalUseDelta(prev => ({ ...prev, [item.id]: (prev[item.id] ?? 0) + 1 }));
+    const cached = getCachedFootnoteLibrary();
+    const baseItems = cached?.items ?? allItems;
+    setCachedFootnoteLibrary({
+      items: baseItems.map(row =>
+        row.id === item.id ? { ...row, useCount: row.useCount + 1, lastUsedAt: nowIso } : row,
+      ),
+      canManageShared: cached?.canManageShared ?? canManageShared,
+    });
     setNotice(`‘${item.title}’ 주석을 사건에 추가했습니다.`);
     void recordFootnoteUse(item.id);
   }
@@ -189,13 +241,27 @@ export function FootnoteLibraryModal({
     try {
       if (form.editingId !== null) {
         const res = await updateFootnoteLibraryItem(form.editingId, payload);
-        setItems(prev => prev.map(row => (row.id === res.item.id ? res.item : row)));
+        const cached = getCachedFootnoteLibrary();
+        const baseItems = cached?.items ?? allItems;
+        const nextItems = baseItems.map(row => (row.id === res.item.id ? res.item : row));
+        setAllItems(nextItems);
+        setCachedFootnoteLibrary({ items: nextItems, canManageShared });
+        setLocalUseDelta({});
         setNotice(res.message);
         setView('browse');
       } else {
         const res = await createFootnoteLibraryItem(payload);
-        setItems(prev => [res.item, ...prev]);
-        if (form.autoInsert && canInsertMore && !normalizedExisting.has(res.item.content.trim())) {
+        const cached = getCachedFootnoteLibrary();
+        const baseItems = cached?.items ?? allItems;
+        const shouldAutoInsert = form.autoInsert && canInsertMore && !normalizedExisting.has(res.item.content.trim());
+        const storedItem = shouldAutoInsert
+          ? { ...res.item, useCount: res.item.useCount + 1, lastUsedAt: new Date().toISOString() }
+          : res.item;
+        const nextItems = [storedItem, ...baseItems];
+        setAllItems(nextItems);
+        setCachedFootnoteLibrary({ items: nextItems, canManageShared });
+        setLocalUseDelta({});
+        if (shouldAutoInsert) {
           onInsert(res.item.content.trim());
           void recordFootnoteUse(res.item.id);
           onClose();
@@ -216,7 +282,12 @@ export function FootnoteLibraryModal({
     setNotice('');
     try {
       const res = await deleteFootnoteLibraryItem(id);
-      setItems(prev => prev.filter(row => row.id !== id));
+      const cached = getCachedFootnoteLibrary();
+      const baseItems = cached?.items ?? allItems;
+      const nextItems = baseItems.filter(row => row.id !== id);
+      setAllItems(nextItems);
+      setCachedFootnoteLibrary({ items: nextItems, canManageShared });
+      setLocalUseDelta({});
       setConfirmDeleteId(null);
       setNotice(res.message);
     } catch (err) {
@@ -287,13 +358,13 @@ export function FootnoteLibraryModal({
                   aria-label="주석 검색"
                   placeholder="제목, 본문, 판례번호, 태그 검색..."
                   value={q}
-                  onChange={event => setQ(event.currentTarget.value)}
+                  onChange={event => handleQueryChange(event.currentTarget.value)}
                   className="min-w-[200px] flex-1 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-2 focus:outline-blue-600"
                 />
                 <select
                   aria-label="공유 범위 필터"
                   value={scopeFilter}
-                  onChange={event => setScopeFilter(event.currentTarget.value as FootnoteScope | '')}
+                  onChange={event => handleScopeChange(event.currentTarget.value as FootnoteScope | '')}
                   className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800"
                 >
                   <option value="">전체 범위</option>
@@ -303,7 +374,7 @@ export function FootnoteLibraryModal({
                 <select
                   aria-label="주석 정렬"
                   value={sort}
-                  onChange={event => setSort(event.currentTarget.value as FootnoteSort)}
+                  onChange={event => handleSortChange(event.currentTarget.value as FootnoteSort)}
                   className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800"
                 >
                   <option value="popular">자주 사용 순</option>
@@ -311,34 +382,43 @@ export function FootnoteLibraryModal({
                   <option value="latest">최신 등록·수정 순</option>
                 </select>
               </div>
-              <div className="flex flex-wrap gap-1.5" role="group" aria-label="주석 분류 필터">
-                <button
-                  type="button"
-                  aria-pressed={categoryFilter === ''}
-                  onClick={() => setCategoryFilter('')}
-                  className={`rounded-full border px-2.5 py-1 text-xs font-medium ${
-                    categoryFilter === ''
-                      ? 'border-blue-600 bg-blue-50 text-blue-800'
-                      : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  전체
-                </button>
-                {FOOTNOTE_CATEGORIES.map(category => (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap gap-1.5" role="group" aria-label="주석 분류 필터">
                   <button
-                    key={category}
                     type="button"
-                    aria-pressed={categoryFilter === category}
-                    onClick={() => setCategoryFilter(category)}
+                    aria-pressed={categoryFilter === ''}
+                    onClick={() => handleCategoryChange('')}
                     className={`rounded-full border px-2.5 py-1 text-xs font-medium ${
-                      categoryFilter === category
+                      categoryFilter === ''
                         ? 'border-blue-600 bg-blue-50 text-blue-800'
                         : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
                     }`}
                   >
-                    {category}
+                    전체
                   </button>
-                ))}
+                  {FOOTNOTE_CATEGORIES.map(category => (
+                    <button
+                      key={category}
+                      type="button"
+                      aria-pressed={categoryFilter === category}
+                      onClick={() => handleCategoryChange(category)}
+                      className={`rounded-full border px-2.5 py-1 text-xs font-medium ${
+                        categoryFilter === category
+                          ? 'border-blue-600 bg-blue-50 text-blue-800'
+                          : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      {category}
+                    </button>
+                  ))}
+                </div>
+                {!loading && (
+                  <p className="text-xs text-slate-500 tabular-nums">
+                    {isFiltered
+                      ? `검색 결과 ${filteredItems.length}건 (전체 ${allItems.length}건)`
+                      : `총 ${allItems.length}건`}
+                  </p>
+                )}
               </div>
             </div>
 
@@ -346,7 +426,7 @@ export function FootnoteLibraryModal({
             <div className="flex-1 space-y-2.5 overflow-y-auto bg-slate-50/50 p-4 sm:p-5">
               {loading ? (
                 <p className="py-8 text-center text-sm text-slate-500">주석 라이브러리를 불러오는 중...</p>
-              ) : items.length === 0 ? (
+              ) : filteredItems.length === 0 ? (
                 <div className="rounded-lg border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-600">
                   <p>조건에 맞는 저장된 주석이 없습니다.</p>
                   <p className="mt-1 text-xs text-slate-500">
@@ -354,8 +434,10 @@ export function FootnoteLibraryModal({
                   </p>
                 </div>
               ) : (
-                items.map(item => {
+                <>
+                {visibleItems.map(item => {
                   const alreadyInserted = normalizedExisting.has(item.content.trim());
+                  const displayUseCount = item.useCount + (localUseDelta[item.id] ?? 0);
                   return (
                     <article
                       key={item.id}
@@ -380,7 +462,7 @@ export function FootnoteLibraryModal({
                           </div>
                         </div>
                         <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-                          <span className="text-[11px] text-slate-500">사용 {item.useCount}회</span>
+                          <span className="text-[11px] text-slate-500">사용 {displayUseCount}회</span>
                           <button
                             type="button"
                             disabled={alreadyInserted || !canInsertMore}
@@ -449,7 +531,19 @@ export function FootnoteLibraryModal({
                       )}
                     </article>
                   );
-                })
+                })}
+                {remainingCount > 0 && (
+                  <div className="pt-1 text-center">
+                    <button
+                      type="button"
+                      onClick={() => setVisibleCount(prev => prev + PAGE_SIZE)}
+                      className="rounded-md border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      더 보기 ({Math.min(PAGE_SIZE, remainingCount)}건 더 표시 · 남은 {remainingCount}건)
+                    </button>
+                  </div>
+                )}
+                </>
               )}
             </div>
           </>

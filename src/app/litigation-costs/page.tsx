@@ -17,6 +17,7 @@ function Workspace() {
   const router = useRouter();
   const params = useSearchParams();
   const id = params.get('example');
+  const initialCaseId = params.get('id');
   const example = examples.find(item => item.id === id);
   const { user } = useAuth();
   const account = user ? String(user.id) : 'guest';
@@ -37,6 +38,7 @@ function Workspace() {
             key={example ? `example-${example.id}-${account}` : account}
             account={account}
             example={example}
+            initialCaseId={example ? undefined : (initialCaseId ?? undefined)}
             onSelectExample={(next) => router.push(`/litigation-costs?example=${next.id}`)}
           />
         </div>

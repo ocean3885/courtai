@@ -1,4 +1,4 @@
-import type { Creditor, SubrogatedCreditor } from './types';
+import type { Creditor, SavedListSummary, SubrogatedCreditor } from './types';
 
 export const formatCurrency = (value: number): string => {
     return value.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
@@ -18,6 +18,26 @@ export const isValidBirthDate = (birthDate: string): boolean => {
 export const formatBirthDateDisplay = (birthDate: string): string => {
     if (!isValidBirthDate(birthDate)) return '';
     return `${birthDate.slice(0, 4)}.${birthDate.slice(4, 6)}.${birthDate.slice(6, 8)}`;
+};
+
+export const matchesSavedListSearch = (item: SavedListSummary, rawQuery: string): boolean => {
+    const q = rawQuery.trim().toLowerCase();
+    if (!q) return true;
+    if (item.title.toLowerCase().includes(q)) return true;
+    if (item.debtorName && item.debtorName.toLowerCase().includes(q)) return true;
+
+    const rawDate = item.updated_at || '';
+    if (rawDate.toLowerCase().includes(q)) return true;
+    const parsed = new Date(rawDate);
+    if (!Number.isNaN(parsed.getTime())) {
+        const isoDate = parsed.toISOString().slice(0, 10);
+        const dotDate = isoDate.replaceAll('-', '.');
+        const localDate = parsed.toLocaleDateString('ko-KR');
+        if (isoDate.includes(q) || dotDate.includes(q) || localDate.includes(q)) {
+            return true;
+        }
+    }
+    return false;
 };
 
 const INTEREST_RATE_NUMBER_REGEX = /^\d{0,2}(\.\d{0,2})?$/;

@@ -65,6 +65,14 @@ export interface SavedList {
     updated_at: string;
 }
 
+export interface SavedListSummary {
+    id: string;
+    title: string;
+    updated_at: string;
+    debtorName: string;
+    creditorCount: number;
+}
+
 export interface RepaymentPlan {
     repaymentPeriod: {
         startDate: string;

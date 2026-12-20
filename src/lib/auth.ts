@@ -32,7 +32,9 @@ export async function getUserFromToken(token?: string): Promise<AuthUser | null>
   const claims = verifyAuthToken(token);
   if (!claims) return null;
   const user = (await query<AuthRow>(
-    'SELECT id, username, name, role, is_active, password FROM users WHERE id = $1', [claims.id]
+    'SELECT id, username, name, role, is_active, password FROM __SCHEMA__.users WHERE id = $1',
+    [claims.id],
+    { direct: true },
   )).rows[0];
   if (!user || user.is_active !== 1) return null;
   const expected = Buffer.from(getPasswordVersion(user.password));

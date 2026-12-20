@@ -18,4 +18,8 @@ test('bootstrap preserves passwords, failed initialization retries, and transact
   assert.equal(calls.at(-1),'ROLLBACK');assert.equal(released,1);
   await db.transaction(async run=>{await run('SELECT 1');});
   assert.equal(calls.at(-1),'COMMIT');assert.equal(released,2);
+  const directStart=calls.length;
+  await db.query('SELECT 1 FROM __SCHEMA__.users WHERE id = $1',[1],{direct:true});
+  assert.deepEqual(calls.slice(directStart),['SELECT 1 FROM "courtai".users WHERE id = $1']);
+  assert.equal(released,2);
 });

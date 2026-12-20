@@ -112,7 +112,7 @@ export default function HomePage() {
               title: row.title,
               meta: [row.court, row.case_number].filter(Boolean).join(' · '),
               updatedAt: row.updated_at,
-              href: '/litigation-costs',
+              href: `/litigation-costs?id=${row.id}`,
               cta: '열기',
             });
           }

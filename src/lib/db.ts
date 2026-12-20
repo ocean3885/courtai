@@ -96,6 +96,15 @@ export async function transaction<T>(work: (run: DbQuery) => Promise<T>): Promis
   }
 }
 
-export async function query<T extends QueryResultRow = QueryResultRow>(sql: string, params: unknown[] = []): Promise<QueryResult<T>> {
+export async function query<T extends QueryResultRow = QueryResultRow>(
+  sql: string,
+  params: unknown[] = [],
+  options?: { direct?: boolean },
+): Promise<QueryResult<T>> {
+  if (options?.direct) {
+    await ensureDbInitialized();
+    const quotedSchema = quoteIdentifier(getSchemaName());
+    return getPool().query<T>(sql.replaceAll('__SCHEMA__.', `${quotedSchema}.`), params);
+  }
   return transaction(run => run<T>(sql, params));
 }

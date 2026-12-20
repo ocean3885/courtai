@@ -18,8 +18,8 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
 
     const record = (await query(`
       SELECT id, title, court, case_number, application_date, data, created_at, updated_at
-      FROM litigation_cost_cases WHERE id = $1 AND user_id = $2
-    `, [id, userId])).rows[0];
+      FROM __SCHEMA__.litigation_cost_cases WHERE id = $1 AND user_id = $2
+    `, [id, userId], { direct: true })).rows[0];
     if (!record) return NextResponse.json({ error: '자료를 찾을 수 없습니다.' }, { status: 404 });
     const data = restoreLitigationCase(record.data);
     if (!data) return NextResponse.json({ error: '저장 자료의 구조가 올바르지 않아 불러올 수 없습니다.' }, { status: 422 });
@@ -64,8 +64,9 @@ export async function DELETE(request: NextRequest, { params }: RouteContext) {
     if (!validId(id)) return NextResponse.json({ error: '자료를 찾을 수 없습니다.' }, { status: 404 });
 
     const result = await query(
-      `DELETE FROM litigation_cost_cases WHERE id = $1 AND user_id = $2`,
-      [id, userId]
+      `DELETE FROM __SCHEMA__.litigation_cost_cases WHERE id = $1 AND user_id = $2`,
+      [id, userId],
+      { direct: true },
     );
     if (!result.rowCount) return NextResponse.json({ error: '자료를 찾을 수 없습니다.' }, { status: 404 });
     return NextResponse.json({ id: Number(id), message: '삭제되었습니다.' });

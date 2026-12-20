@@ -425,13 +425,28 @@ function hasStageData(s: Stage): boolean {
   );
 }
 
+function syncCaseQuery(caseId: number | null) {
+  if (typeof window === 'undefined') return;
+  const url = new URL(window.location.href);
+  url.searchParams.delete('example');
+  if (caseId !== null) url.searchParams.set('id', String(caseId));
+  else url.searchParams.delete('id');
+  window.history.replaceState(null, '', url);
+}
+
+function isValidCaseIdParam(value?: string): value is string {
+  return Boolean(value && /^\d+$/.test(value) && Number.isSafeInteger(Number(value)) && Number(value) > 0);
+}
+
 export default function PartyForm({
   account = 'guest',
   example,
+  initialCaseId,
   onSelectExample,
 }: {
   account?: string;
   example?: CaseExample;
+  initialCaseId?: string;
   onSelectExample?: (next: CaseExample) => void;
 } = {}) {
   const sample = useMemo(() => example?.create(), [example]);
@@ -451,14 +466,17 @@ export default function PartyForm({
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const [isSaving, setIsSaving] = useState(false);
-  const [isLoadingSaved, setIsLoadingSaved] = useState(false);
+  const [loadingCaseId, setLoadingCaseId] = useState<number | null>(null);
+  const isLoadingSaved = loadingCaseId !== null;
+  const [isLoadingInitial, setIsLoadingInitial] = useState(() => !example && isValidCaseIdParam(initialCaseId));
+  const loadedInitialIdRef = useRef<string | null>(null);
   const [caseRevision, setCaseRevision] = useState(0);
   const omittedOrdersRef = useRef<Record<string, Rule[]>>({});
   const [mainSideChange, setMainSideChange] = useState<{ id: string; target: string } | null>(null);
   const [navigation, setNavigation] = useState<{ step: WorkflowStep; target?: string; fallback?: string; restore?: number; relation?: InputIssue['relation'] }>({ step: 'cost-inputs' });
   const [statementNotes, setStatementNotes] = useState<StatementNotes>();
   const saveQueue = useRef<Promise<number | null> | null>(null);
-  const caseOperationPending = isSaving || isLoadingSaved || deletingId !== null;
+  const caseOperationPending = isSaving || isLoadingSaved || isLoadingInitial || deletingId !== null;
 
   const [showIssues, setShowIssues] = useState(false);
   const [preview, setPreview] = useState(false);
@@ -614,12 +632,9 @@ export default function PartyForm({
       : id === 'basic' || id === 'people' ? 'cost-parties' : 'cost-stage-' + id);
   }
 
-  function openSavedModal() {
+  function refreshSavedCases() {
     const requestId = ++savedCasesRequestRef.current;
-    setSavedSearchQuery('');
-    setConfirmDeleteId(null);
     setSavedCasesError('');
-    setSavedModalOpen(true);
     setIsLoadingSavedCases(true);
     listSavedCases()
       .then((cases) => {
@@ -639,7 +654,14 @@ export default function PartyForm({
       });
   }
 
-  function applyCase(data: LitigationCostCaseData, id: number | null) {
+  function openSavedModal() {
+    setSavedSearchQuery('');
+    setConfirmDeleteId(null);
+    setSavedModalOpen(true);
+    refreshSavedCases();
+  }
+
+  const applyCase = useCallback((data: LitigationCostCaseData, id: number | null) => {
     setCourt(data.court);
     setCaseNumber(data.caseNumber);
     setApplicationDate(data.applicationDate);
@@ -653,58 +675,107 @@ export default function PartyForm({
     positions.current = {};
     setPane('all');
     setMainSideChange(null);
-    goToStep('cost-inputs');
+    setShowIssues(false);
+    setNavigation({ step: 'cost-inputs', target: 'cost-inputs' });
     omittedOrdersRef.current = {};
     setCaseRevision((revision) => revision + 1);
     setBaseline(id === null ? '' : JSON.stringify({
       court: data.court, caseNumber: data.caseNumber, applicationDate: data.applicationDate,
       parties: data.parties, stages: data.stages, applicationCosts: data.applicationCosts, statementNotes: data.statementNotes,
     }));
-  }
+  }, [
+    positions,
+    setApplicationCosts,
+    setApplicationDate,
+    setCaseNumber,
+    setCourt,
+    setPane,
+    setParties,
+    setStages,
+  ]);
 
-  function clearExampleQuery() {
-    if (typeof window === 'undefined') return;
-    const url = new URL(window.location.href);
-    if (url.searchParams.has('example')) {
-      url.searchParams.delete('example');
-      window.history.replaceState(null, '', url);
+  useEffect(() => {
+    if (!initialCaseId || example) return;
+    if (!isValidCaseIdParam(initialCaseId)) {
+      queueMicrotask(() => {
+        setNotification({ message: '유효하지 않은 저장 자료 번호입니다.', autoDismiss: true });
+      });
+      return;
     }
-  }
+    if (loadedInitialIdRef.current === initialCaseId) return;
+    loadedInitialIdRef.current = initialCaseId;
+    let active = true;
+    let loaded = false;
+    loadLitigationCase(initialCaseId)
+      .then((result) => {
+        if (!active) return;
+        loaded = true;
+        setActiveExample(undefined);
+        applyCase(result.data, result.id);
+        setBackup(null);
+        setNotification({ message: '저장 자료를 불러왔습니다.', autoDismiss: true });
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        setNotification({
+          message: error instanceof Error ? error.message : '저장 자료를 불러오지 못했습니다.',
+          autoDismiss: true,
+        });
+      })
+      .finally(() => {
+        if (active) setIsLoadingInitial(false);
+      });
+    return () => {
+      active = false;
+      if (!loaded) loadedInitialIdRef.current = null;
+    };
+  }, [initialCaseId, example, applyCase]);
 
   async function loadSavedCase(id: string) {
     if (caseOperationPending || !canReplace()) return;
-    setIsLoadingSaved(true);
+    setLoadingCaseId(Number(id));
+    setSavedCasesError('');
     setNotice('');
     try {
       const result = await loadLitigationCase(id);
       const data = result.data;
       setActiveExample(undefined);
-      clearExampleQuery();
+      syncCaseQuery(result.id);
+      loadedInitialIdRef.current = String(result.id);
       applyCase(data, result.id);
+      setBackup(null);
       setNotice('저장 자료를 불러왔습니다.');
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : '저장 자료를 불러오지 못했습니다.');
+      const msg = error instanceof Error ? error.message : '저장 자료를 불러오지 못했습니다.';
+      if (savedModalOpen) setSavedCasesError(msg);
+      else setNotice(msg);
     } finally {
-      setIsLoadingSaved(false);
+      setLoadingCaseId(null);
     }
   }
 
   async function deleteSavedCase(targetId: number) {
     if (caseOperationPending) return;
     setDeletingId(targetId);
+    setSavedCasesError('');
     setNotice('');
     try {
       const result = await deleteLitigationCase(targetId);
       setSavedCases((old) => old.filter((item) => item.id !== targetId));
       setConfirmDeleteId(null);
       if (recordId === targetId) {
+        loadedInitialIdRef.current = null;
         resetCase();
+        syncCaseQuery(null);
         setNotice('불러온 저장 자료가 삭제되어 새 입력 화면으로 초기화되었습니다.');
       } else {
         setNotice(result.message || '저장 자료를 삭제했습니다.');
       }
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : '삭제 중 오류가 발생했습니다.');
+      const msg = error instanceof Error ? error.message : '삭제 중 오류가 발생했습니다.';
+      setConfirmDeleteId(null);
+      if (savedModalOpen) setSavedCasesError(msg);
+      else setNotice(msg);
     } finally {
       setDeletingId(null);
     }
@@ -751,7 +822,13 @@ export default function PartyForm({
     if (saveSucceeded) {
       if (hadExample) {
         setActiveExample(undefined);
-        clearExampleQuery();
+        const nextId = await save;
+        if (nextId !== null) {
+          loadedInitialIdRef.current = String(nextId);
+          syncCaseQuery(nextId);
+        } else {
+          syncCaseQuery(null);
+        }
       }
       setNotice(editedNotes ? '비고·주석을 저장했습니다.' : '저장되었습니다.', true);
     }
@@ -775,7 +852,8 @@ export default function PartyForm({
   function startNewCase() {
     if (caseOperationPending || !canReplace()) return;
     setActiveExample(undefined);
-    clearExampleQuery();
+    loadedInitialIdRef.current = null;
+    syncCaseQuery(null);
     resetCase();
     setNotice('새 자료를 입력합니다.');
   }
@@ -1685,6 +1763,12 @@ export default function PartyForm({
           <li><strong>③ 계산 결과</strong> 당사자별 산식과 지급 방향을 확인합니다. 일부반소 사건은 신청비용을 포함한 양쪽 합계에서 각각 10원 미만을 버린 뒤 상계합니다.</li>
         </ol>
       </details>}
+      {isLoadingInitial && (
+        <p role="status" className="lc-recovery">
+          <span aria-hidden="true" className="mr-1.5 inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-[#c7dfdd] border-t-[#137975] align-middle motion-reduce:animate-none" />
+          저장 자료를 불러오는 중입니다...
+        </p>
+      )}
       {storage === 'failed' && <p role="status" className="lc-recovery">
         이 탭의 임시 자료를 읽거나 저장하지 못했습니다. 화면을 닫기 전에 계정에 저장하세요.
       </p>}
@@ -1707,7 +1791,11 @@ export default function PartyForm({
       {/* 저장 자료 불러오기 & 삭제 모달 */}
       {savedModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={() => {
+            setSavedModalOpen(false);
+            setConfirmDeleteId(null);
+          }}
           onKeyDown={(e) => {
             if (e.key === 'Escape') {
               setSavedModalOpen(false);
@@ -1719,12 +1807,18 @@ export default function PartyForm({
             role="dialog"
             aria-modal="true"
             aria-label="저장 자료 불러오기"
-            className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+            className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-[4px] border border-[#dce2e8] bg-white shadow-xl"
           >
-            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
+            <div className="flex items-center justify-between border-b border-[#dce2e8] bg-[#f4f6f8] px-5 py-3.5">
               <div>
-                <h3 className="text-base font-bold text-slate-900">저장 자료 불러오기</h3>
-                <p className="text-xs text-slate-500">사건번호·법원명으로 검색해 불러오거나 불필요한 자료를 삭제할 수 있습니다.</p>
+                <div className="flex items-center gap-2">
+                  <h3 className="text-[15px] font-bold text-[#17365d]">저장 자료 불러오기</h3>
+                  {isLoadingSavedCases && savedCases.length > 0 && (
+                    <span className="text-xs text-[#4b6086]">갱신 중...</span>
+                  )}
+                </div>
+                <p className="text-xs text-[#4b6086]">사건번호·법원명으로 검색해 불러오거나 불필요한 자료를 삭제할 수 있습니다.</p>
               </div>
               <button
                 type="button"
@@ -1733,38 +1827,44 @@ export default function PartyForm({
                   setSavedModalOpen(false);
                   setConfirmDeleteId(null);
                 }}
-                className="rounded-md p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
+                className="rounded-[3px] p-1.5 text-[#4b6086] transition hover:bg-[#e2e8f0] hover:text-[#17365d]"
               >
                 ✕
               </button>
             </div>
 
-            <div className="border-b border-slate-100 bg-slate-50/70 px-5 py-3">
+            <div className="border-b border-[#dce2e8] bg-[#f4f6f8]/60 px-5 py-3">
               <input
                 type="search"
                 aria-label="저장 자료 검색"
                 placeholder="사건번호, 법원명, 제목으로 검색..."
                 value={savedSearchQuery}
-                disabled={isLoadingSavedCases || Boolean(savedCasesError)}
+                disabled={isLoadingSavedCases && savedCases.length === 0}
                 onChange={(e) => setSavedSearchQuery(e.target.value)}
-                className="block h-10 w-full rounded-lg border border-slate-300 bg-white px-3.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-2 focus:outline-blue-600"
+                className="block h-10 w-full rounded-[3px] border border-[#bdc6d0] bg-white px-3.5 text-sm text-[#17365d] placeholder:text-[#8b9bb4] focus:border-[#137975] focus:outline-none focus:ring-2 focus:ring-[#e2f2f1]"
               />
             </div>
 
+            {savedCasesError && (
+              <div role="alert" className="flex items-center justify-between gap-2 border-b border-red-200 bg-red-50 px-5 py-2.5 text-xs text-red-700">
+                <span>{savedCasesError}</span>
+                <button
+                  type="button"
+                  onClick={refreshSavedCases}
+                  className="shrink-0 rounded-[3px] border border-red-200 bg-white px-2.5 py-1 font-medium text-red-700 hover:bg-red-100"
+                >
+                  다시 시도
+                </button>
+              </div>
+            )}
+
             <div className="flex-1 overflow-y-auto p-4" aria-busy={isLoadingSavedCases}>
               {(() => {
-                if (isLoadingSavedCases) {
+                if (isLoadingSavedCases && savedCases.length === 0) {
                   return (
-                    <p role="status" className="flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-8 text-sm text-slate-600">
-                      <span aria-hidden="true" className="h-4 w-4 animate-spin rounded-full border-2 border-slate-200 border-t-blue-600 motion-reduce:animate-none" />
+                    <p role="status" className="flex items-center justify-center gap-2 rounded-[4px] border border-[#dce2e8] bg-[#f4f6f8] p-8 text-sm text-[#4b6086]">
+                      <span aria-hidden="true" className="h-4 w-4 animate-spin rounded-full border-2 border-[#c7dfdd] border-t-[#137975] motion-reduce:animate-none" />
                       저장 자료를 불러오는 중입니다.
-                    </p>
-                  );
-                }
-                if (savedCasesError) {
-                  return (
-                    <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-8 text-center text-sm text-red-700">
-                      {savedCasesError}
                     </p>
                   );
                 }
@@ -1777,19 +1877,22 @@ export default function PartyForm({
                     )
                   : savedCases;
 
-                if (savedCases.length === 0) {
+                if (savedCases.length === 0 && !savedCasesError) {
                   return (
-                    <p className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-8 text-center text-sm text-slate-600">
+                    <p className="rounded-[4px] border border-dashed border-[#bdc6d0] bg-[#f4f6f8]/60 p-8 text-center text-sm text-[#4b6086]">
                       저장된 소송비용액확정 자료가 없습니다.
                     </p>
                   );
                 }
-                if (filtered.length === 0) {
+                if (savedCases.length > 0 && filtered.length === 0) {
                   return (
-                    <p className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-8 text-center text-sm text-slate-600">
+                    <p className="rounded-[4px] border border-dashed border-[#bdc6d0] bg-[#f4f6f8]/60 p-8 text-center text-sm text-[#4b6086]">
                       &lsquo;{savedSearchQuery}&rsquo; 검색 결과가 없습니다.
                     </p>
                   );
+                }
+                if (filtered.length === 0) {
+                  return null;
                 }
 
                 return (
@@ -1797,6 +1900,7 @@ export default function PartyForm({
                     {filtered.map((item) => {
                       const isCurrent = recordId === item.id;
                       const isConfirming = confirmDeleteId === item.id;
+                      const isLoadingThis = loadingCaseId === item.id;
                       const updatedText = item.updated_at
                         ? new Date(item.updated_at).toLocaleDateString('ko-KR')
                         : '';
@@ -1811,27 +1915,27 @@ export default function PartyForm({
                       return (
                         <div
                           key={item.id}
-                          className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3.5 transition-colors ${
+                          className={`flex flex-wrap items-center justify-between gap-3 rounded-[4px] border p-3.5 transition-colors ${
                             isCurrent
-                              ? 'border-blue-300 bg-blue-50/40'
-                              : 'border-slate-200 bg-white hover:bg-slate-50/80'
+                              ? 'border-[#137975] bg-[#e2f2f1]/30'
+                              : 'border-[#dce2e8] bg-white hover:border-[#137975] hover:bg-[#e2f2f1]/40'
                           }`}
                         >
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-2">
-                              <strong className="truncate text-sm font-bold text-slate-900">
+                              <strong className="truncate text-sm font-bold text-[#17365d]">
                                 {item.case_number || item.title || '소송비용액확정'}
                               </strong>
                               {item.case_number && item.title && item.title !== item.case_number && (
-                                <span className="truncate text-xs text-slate-600">{item.title}</span>
+                                <span className="truncate text-xs text-[#4b6086]">{item.title}</span>
                               )}
                               {isCurrent && (
-                                <span className="rounded bg-blue-100 px-2 py-0.5 text-[11px] font-semibold text-blue-900">
+                                <span className="rounded-[3px] bg-[#137975] px-1.5 py-0.5 text-[11px] font-semibold text-white">
                                   현재 열림
                                 </span>
                               )}
                             </div>
-                            {subInfo && <p className="mt-0.5 text-xs text-slate-500">{subInfo}</p>}
+                            {subInfo && <p className="mt-0.5 text-xs text-[#4b6086] tabular-nums">{subInfo}</p>}
                           </div>
 
                           <div className="flex flex-wrap items-center gap-1.5">
@@ -1841,14 +1945,14 @@ export default function PartyForm({
                                   type="button"
                                   disabled={caseOperationPending}
                                   onClick={() => void deleteSavedCase(item.id)}
-                                  className="rounded-md bg-red-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-40"
+                                  className="rounded-[3px] bg-red-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-40"
                                 >
                                   {deletingId === item.id ? '삭제 중...' : '삭제 확인'}
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => setConfirmDeleteId(null)}
-                                  className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                                  className="rounded-[3px] border border-[#bdc6d0] bg-white px-2.5 py-1.5 text-xs font-medium text-[#17365d] hover:bg-[#f4f6f8]"
                                 >
                                   취소
                                 </button>
@@ -1859,14 +1963,14 @@ export default function PartyForm({
                                   type="button"
                                   disabled={caseOperationPending}
                                   onClick={() => void loadSavedCase(String(item.id))}
-                                  className="rounded-md bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white shadow-2xs hover:bg-blue-700 disabled:opacity-40"
+                                  className="rounded-[3px] bg-[#137975] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#0d605e] disabled:opacity-40"
                                 >
-                                  불러오기
+                                  {isLoadingThis ? '불러오는 중...' : '불러오기'}
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => setConfirmDeleteId(item.id)}
-                                  className="rounded-md border border-red-200 bg-white px-2.5 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50"
+                                  className="rounded-[3px] border border-red-200 bg-white px-2.5 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50"
                                 >
                                   삭제
                                 </button>
@@ -1881,8 +1985,14 @@ export default function PartyForm({
               })()}
             </div>
 
-            <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50 px-5 py-3 text-xs text-slate-500">
-              <span>{isLoadingSavedCases ? '저장 자료 조회 중...' : savedCasesError ? '목록 조회 실패' : `총 ${savedCases.length}건 저장됨`}</span>
+            <div className="flex items-center justify-between border-t border-[#dce2e8] bg-[#f4f6f8] px-5 py-3 text-xs text-[#4b6086]">
+              <span>
+                {isLoadingSavedCases && savedCases.length === 0
+                  ? '저장 자료 조회 중...'
+                  : savedCasesError && savedCases.length === 0
+                    ? '목록 조회 실패'
+                    : `총 ${savedCases.length}건 저장됨`}
+              </span>
               <button
                 type="button"
                 onClick={() => {

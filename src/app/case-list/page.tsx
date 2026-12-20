@@ -185,7 +185,7 @@ function CaseListContent() {
             subtitle: [c.court, c.case_number].filter(Boolean).join(' · '),
             updatedAt: c.updated_at,
             createdAt: c.created_at,
-            openHref: '/litigation-costs',
+            openHref: `/litigation-costs?id=${c.id}`,
             openLabel: '열기',
         }));
 

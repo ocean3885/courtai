@@ -3,15 +3,21 @@ import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { getUserIdFromRequest } from '@/lib/auth';
 
+function validId(id: string): boolean {
+    return /^\d+$/.test(id) && Number.isSafeInteger(Number(id)) && Number(id) > 0;
+}
+
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
     try {
         const userId = (await getUserIdFromRequest(request));
         if (!userId) return NextResponse.json({ error: '인증이 필요합니다.' }, { status: 401 });
 
         const { id } = await params;
+        if (!validId(id)) return NextResponse.json({ error: '데이터를 찾을 수 없습니다.' }, { status: 404 });
+
         const list = (await query(`
-            SELECT * FROM creditor WHERE id = $1 AND user_id = $2
-        `, [id, userId])).rows[0];
+            SELECT * FROM __SCHEMA__.creditor WHERE id = $1 AND user_id = $2
+        `, [id, userId], { direct: true })).rows[0];
 
         if (!list) return NextResponse.json({ error: '데이터를 찾을 수 없습니다.' }, { status: 404 });
 
@@ -31,6 +37,8 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
         if (!userId) return NextResponse.json({ error: '인증이 필요합니다.' }, { status: 401 });
 
         const { id } = await params;
+        if (!validId(id)) return NextResponse.json({ error: '사건을 찾을 수 없습니다.' }, { status: 404 });
+
         const { title, data } = await request.json();
         validateCase(title, data);
 
@@ -54,7 +62,9 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
         if (!userId) return NextResponse.json({ error: '인증이 필요합니다.' }, { status: 401 });
 
         const { id } = await params;
-        const result = await query(`DELETE FROM creditor WHERE id = $1 AND user_id = $2`, [id, userId]);
+        if (!validId(id)) return NextResponse.json({ error: '사건을 찾을 수 없습니다.' }, { status: 404 });
+
+        const result = await query(`DELETE FROM __SCHEMA__.creditor WHERE id = $1 AND user_id = $2`, [id, userId], { direct: true });
 
         if (!result.rowCount) return NextResponse.json({ error: '사건을 찾을 수 없습니다.' }, { status: 404 });
         return NextResponse.json({ success: true, message: '삭제되었습니다.' });

@@ -10,10 +10,10 @@ export async function GET(request: NextRequest) {
 
     const records = (await query(`
       SELECT id, title, court, case_number, application_date, created_at, updated_at
-      FROM litigation_cost_cases
+      FROM __SCHEMA__.litigation_cost_cases
       WHERE user_id = $1
       ORDER BY updated_at DESC, id DESC
-    `, [userId])).rows;
+    `, [userId], { direct: true })).rows;
     return NextResponse.json(records);
   } catch (error) {
     console.error('Litigation cost case list error:', error);

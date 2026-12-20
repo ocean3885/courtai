@@ -18,12 +18,13 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
 
     const row = (await query<{ id: number; use_count: number; last_used_at: Date | string | null }>(
       `
-        UPDATE litigation_footnote_library
+        UPDATE __SCHEMA__.litigation_footnote_library
         SET use_count = use_count + 1, last_used_at = CURRENT_TIMESTAMP
         WHERE id = $1 AND (user_id = $2 OR scope = 'shared')
         RETURNING id, use_count, last_used_at
       `,
       [id, user.id],
+      { direct: true },
     )).rows[0];
     if (!row) return NextResponse.json({ error: '주석을 찾을 수 없습니다.' }, { status: 404 });
 

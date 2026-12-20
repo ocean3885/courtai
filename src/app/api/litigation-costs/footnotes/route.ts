@@ -54,12 +54,12 @@ export async function GET(request: NextRequest) {
 
     const sql = `
       SELECT ${SELECT_COLUMNS}
-      FROM litigation_footnote_library
+      FROM __SCHEMA__.litigation_footnote_library
       WHERE ${conditions.join(' AND ')}
       ORDER BY ${SORT_SQL[sort]}
-      LIMIT 200
+      LIMIT 500
     `;
-    const rows = (await query<FootnoteLibraryRow>(sql, params)).rows;
+    const rows = (await query<FootnoteLibraryRow>(sql, params, { direct: true })).rows;
     return NextResponse.json({
       items: rows.map(row => formatFootnoteLibraryRow(row, user)),
       canManageShared: user.role === 'ADMIN',

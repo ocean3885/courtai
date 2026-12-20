@@ -15,6 +15,7 @@ import {
     applyCreditorFieldUpdate,
     formatCurrency,
     isValidBirthDate,
+    matchesSavedListSearch,
     removeSubrogatedFromCreditor,
 } from './utils';
 import type {
@@ -23,6 +24,7 @@ import type {
     SecuredCreditorData,
     Creditor,
     SavedList,
+    SavedListSummary,
     RepaymentPlan
 } from './types';
 import {
@@ -94,12 +96,17 @@ function CreditorListContent() {
     const [activeExample, setActiveExample] = useState<CaseInputExample | undefined>(undefined);
     const [baseline, setBaseline] = useState<string | null>(null);
     const appliedExampleRef = useRef<string | null>(null);
+    const pendingUrlCaseIdRef = useRef<string | null>(null);
     const [isLoading, setIsLoading] = useState(false);
+    const [isLoadingList, setIsLoadingList] = useState(false);
+    const [loadListError, setLoadListError] = useState('');
+    const [loadingCaseId, setLoadingCaseId] = useState<string | null>(null);
+    const [deletingListId, setDeletingListId] = useState<string | null>(null);
     const [isSaving, setIsSaving] = useState(false);
     const [isGenerating, setIsGenerating] = useState(false);
     const [loadedId, setLoadedId] = useState<string | null>(null);
     const [showLoadModal, setShowLoadModal] = useState(false);
-    const [savedLists, setSavedLists] = useState<SavedList[]>([]);
+    const [savedLists, setSavedLists] = useState<SavedListSummary[]>([]);
     const [searchTerm, setSearchTerm] = useState('');
     const [currentPage, setCurrentPage] = useState(1);
     const [saveMessage, setSaveMessage] = useState<string>('');
@@ -113,6 +120,14 @@ function CreditorListContent() {
         const timer = setTimeout(() => setSaveMessage(''), 3000);
         return () => clearTimeout(timer);
     }, [saveMessage, messageType]);
+    useEffect(() => {
+        if (!showLoadModal) return;
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') setShowLoadModal(false);
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [showLoadModal]);
 
     const currentSnapshot = useMemo(
         () => serializeCaseSnapshot({ title, debtorInfo, creditors, repaymentPlan }),
@@ -133,7 +148,8 @@ function CreditorListContent() {
         appliedExampleRef.current = example.id;
     }, []);
 
-    const handleLoad = useCallback((list: SavedList) => {
+    const handleLoad = useCallback((list: SavedList, options?: { syncUrl?: boolean; announce?: boolean }) => {
+        const normalizedId = String(list.id);
         const nextDebtor = !Array.isArray(list.data)
             ? (list.data.debtorInfo || createInitialDebtorInfo())
             : createInitialDebtorInfo();
@@ -156,7 +172,7 @@ function CreditorListContent() {
         setDebtorInfo(nextDebtor);
         setCreditors(nextCreditors);
         setRepaymentPlan(nextPlan);
-        setLoadedId(list.id);
+        setLoadedId(normalizedId);
         setActiveExample(undefined);
         appliedExampleRef.current = null;
         setBaseline(serializeCaseSnapshot({
@@ -166,10 +182,18 @@ function CreditorListContent() {
             repaymentPlan: nextPlan,
         }));
         setShowLoadModal(false);
-        if (exampleId) {
-            router.replace(`/case-input?id=${list.id}`);
+        if (options?.syncUrl && (caseId !== normalizedId || Boolean(exampleId))) {
+            pendingUrlCaseIdRef.current = normalizedId;
+            router.replace(`/case-input?id=${normalizedId}`);
+        } else if (exampleId) {
+            pendingUrlCaseIdRef.current = normalizedId;
+            router.replace(`/case-input?id=${normalizedId}`);
         }
-    }, [exampleId, router]);
+        if (options?.announce) {
+            setMessageType('success');
+            setSaveMessage(`'${list.title}' 사건을 불러왔습니다.`);
+        }
+    }, [caseId, exampleId, router]);
 
     const loadCaseData = useCallback(async (id: string) => {
         setIsLoading(true);
@@ -178,7 +202,7 @@ function CreditorListContent() {
             if (res.ok) {
                 const data = await res.json();
                 handleLoad({
-                    id: data.id.toString(),
+                    id: String(data.id),
                     title: data.title,
                     data: data.data,
                     updated_at: data.updated_at
@@ -198,9 +222,16 @@ function CreditorListContent() {
     // URL 파라미터로 케이스 ID / 임시 저장 / 예시 로드
     useEffect(() => {
         if (caseId) {
+            if (pendingUrlCaseIdRef.current) {
+                if (caseId === pendingUrlCaseIdRef.current) {
+                    pendingUrlCaseIdRef.current = null;
+                }
+                return;
+            }
             if (loadedId !== caseId) loadCaseData(caseId);
             return;
         }
+        pendingUrlCaseIdRef.current = null;
 
         // 임시 저장 데이터 로드 (미리보기에서 수정하기 복귀)
         if (loadTemp === 'true') {
@@ -464,6 +495,7 @@ function CreditorListContent() {
         setLoadedId(null);
         setActiveExample(undefined);
         appliedExampleRef.current = null;
+        pendingUrlCaseIdRef.current = null;
         setBaseline(null);
         setTitle('');
         setCreditors([]);
@@ -534,6 +566,7 @@ function CreditorListContent() {
                 if (activeExample) {
                     setActiveExample(undefined);
                     appliedExampleRef.current = null;
+                    pendingUrlCaseIdRef.current = savedId;
                     router.replace(`/case-input?id=${savedId}`);
                 }
                 setBaseline(serializeCaseSnapshot({
@@ -559,21 +592,102 @@ function CreditorListContent() {
     };
 
     const fetchSavedLists = async () => {
-        setIsLoading(true);
+        setIsLoadingList(true);
+        setLoadListError('');
         try {
-            const res = await fetch('/api/creditors');
-            const data = await res.json();
+            const res = await fetch('/api/creditors?summary=1');
+            if (res.status === 401) {
+                setLoadListError('로그인 후 저장된 사건 목록을 불러올 수 있습니다.');
+                return;
+            }
+            const data = await res.json().catch(() => null);
+            if (!res.ok) {
+                const errorMessage = data && typeof data === 'object' && 'error' in data && typeof data.error === 'string'
+                    ? data.error
+                    : '저장된 목록을 불러오지 못했습니다.';
+                setLoadListError(errorMessage);
+                return;
+            }
             setSavedLists(Array.isArray(data) ? data : []);
+        } catch (error) {
+            console.error('Failed to fetch saved lists:', error);
+            setLoadListError('목록 조회 중 오류가 발생했습니다.');
         } finally {
-            setIsLoading(false);
+            setIsLoadingList(false);
+        }
+    };
+
+    const handleSelectSavedList = async (summary: SavedListSummary) => {
+        if (loadingCaseId || deletingListId) return;
+        if (isDirty && !window.confirm('현재 수정 중인 내용을 지우고 선택한 사건을 불러올까요?')) {
+            return;
+        }
+        setLoadingCaseId(summary.id);
+        setLoadListError('');
+        try {
+            const res = await fetch(`/api/creditors/${summary.id}`);
+            if (res.status === 401) {
+                setLoadListError('로그인 후 사건을 불러올 수 있습니다.');
+                return;
+            }
+            const data = await res.json().catch(() => null);
+            if (!res.ok || !data) {
+                const errorMessage = data && typeof data === 'object' && 'error' in data && typeof data.error === 'string'
+                    ? data.error
+                    : '선택한 사건을 불러오지 못했습니다.';
+                setLoadListError(errorMessage);
+                return;
+            }
+            handleLoad(
+                {
+                    id: String(data.id),
+                    title: data.title,
+                    data: data.data,
+                    updated_at: data.updated_at,
+                },
+                { syncUrl: true, announce: true },
+            );
+        } catch (error) {
+            console.error('Failed to load selected case:', error);
+            setLoadListError('사건을 불러오는 중 오류가 발생했습니다.');
+        } finally {
+            setLoadingCaseId(null);
         }
     };
 
     const handleDeleteList = async (id: string, e: React.MouseEvent) => {
         e.stopPropagation();
+        if (deletingListId || loadingCaseId) return;
         if (!confirm('정말 삭제하시겠습니까?')) return;
-        const res = await fetch(`/api/creditors/${id}`, { method: 'DELETE' });
-        if (res.ok) fetchSavedLists();
+        setDeletingListId(id);
+        setLoadListError('');
+        try {
+            const res = await fetch(`/api/creditors/${id}`, { method: 'DELETE' });
+            const data = await res.json().catch(() => null);
+            if (!res.ok) {
+                const errorMessage = data && typeof data === 'object' && 'error' in data && typeof data.error === 'string'
+                    ? data.error
+                    : '사건 삭제에 실패했습니다.';
+                setLoadListError(errorMessage);
+                return;
+            }
+            setSavedLists(prev => prev.filter(item => String(item.id) !== String(id)));
+            if (loadedId && String(id) === String(loadedId)) {
+                setLoadedId(null);
+                setBaseline(null);
+                pendingUrlCaseIdRef.current = null;
+                if (caseId) {
+                    router.replace('/case-input');
+                }
+                setMessageType('success');
+                setSaveMessage('현재 열려 있던 사건이 삭제되어 새 저장 상태로 전환되었습니다.');
+            }
+        } catch (error) {
+            console.error('Failed to delete case:', error);
+            setLoadListError('사건 삭제 중 오류가 발생했습니다.');
+        } finally {
+            setDeletingListId(null);
+        }
     };
 
     const handleGenerate = async () => {
@@ -659,11 +773,12 @@ function CreditorListContent() {
     }, [creditors, repaymentPlan]);
 
 
-    const filteredLists = savedLists.filter(list => list.title.toLowerCase().includes(searchTerm.toLowerCase()));
-    const itemsPerPage = 5;
+    const filteredLists = savedLists.filter(list => matchesSavedListSearch(list, searchTerm));
+    const itemsPerPage = 8;
     const totalPages = Math.ceil(filteredLists.length / itemsPerPage);
-    const paginatedLists = filteredLists.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
-    const escapedSearchTerm = escapeRegExp(searchTerm);
+    const safeCurrentPage = Math.min(currentPage, Math.max(1, totalPages));
+    const paginatedLists = filteredLists.slice((safeCurrentPage - 1) * itemsPerPage, safeCurrentPage * itemsPerPage);
+    const escapedSearchTerm = escapeRegExp(searchTerm.trim());
 
 
 
@@ -730,7 +845,13 @@ function CreditorListContent() {
                                 <>
                                     <button
                                         type="button"
-                                        onClick={() => { fetchSavedLists(); setSearchTerm(''); setCurrentPage(1); setShowLoadModal(true); }}
+                                        onClick={() => {
+                                            setSearchTerm('');
+                                            setCurrentPage(1);
+                                            setLoadListError('');
+                                            setShowLoadModal(true);
+                                            void fetchSavedLists();
+                                        }}
                                         className="rounded-[3px] border border-[#bdc6d0] bg-white px-2.5 text-[13px] font-medium text-[#17365d] transition-colors hover:border-[#137975] hover:bg-[#f4f6f8]"
                                     >
                                         불러오기
@@ -909,11 +1030,25 @@ function CreditorListContent() {
             {/* 불러오기 모달 */}
             {
                 showLoadModal && (
-                    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-                        <div className="flex max-h-[80vh] w-full max-w-xl flex-col overflow-hidden rounded-[4px] border border-[#dce2e8] bg-white shadow-xl">
+                    <div
+                        className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+                        onClick={() => setShowLoadModal(false)}
+                    >
+                        <div
+                            role="dialog"
+                            aria-modal="true"
+                            aria-label="저장된 사건 불러오기"
+                            onClick={(e) => e.stopPropagation()}
+                            className="flex max-h-[80vh] w-full max-w-xl flex-col overflow-hidden rounded-[4px] border border-[#dce2e8] bg-white shadow-xl"
+                        >
                             <div className="border-b border-[#dce2e8] bg-[#f4f6f8] px-5 py-4">
                                 <div className="mb-3 flex items-center justify-between">
-                                    <h3 className="text-[15px] font-bold text-[#17365d]">저장된 목록 불러오기</h3>
+                                    <div className="flex items-center gap-2">
+                                        <h3 className="text-[15px] font-bold text-[#17365d]">저장된 목록 불러오기</h3>
+                                        {isLoadingList && savedLists.length > 0 && (
+                                            <span className="text-xs text-[#4b6086]">갱신 중...</span>
+                                        )}
+                                    </div>
                                     <button type="button" onClick={() => setShowLoadModal(false)} aria-label="닫기" className="rounded-[3px] p-1.5 text-[#4b6086] transition-colors hover:bg-[#e2e8f0] hover:text-[#17365d]">
                                         <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
@@ -923,7 +1058,7 @@ function CreditorListContent() {
                                 <div className="relative">
                                     <input
                                         type="text"
-                                        placeholder="검색어 입력 (사건명, 날짜 등)"
+                                        placeholder="검색어 입력 (사건명, 채무자명, 날짜)"
                                         value={searchTerm}
                                         onChange={(e) => {
                                             setSearchTerm(e.target.value);
@@ -936,53 +1071,90 @@ function CreditorListContent() {
                                     </svg>
                                 </div>
                             </div>
+                            {loadListError && (
+                                <div role="alert" className="flex items-center justify-between gap-2 border-b border-red-200 bg-red-50 px-5 py-2.5 text-xs text-red-700">
+                                    <span>{loadListError}</span>
+                                    <button
+                                        type="button"
+                                        onClick={() => void fetchSavedLists()}
+                                        className="shrink-0 rounded-[3px] border border-red-200 bg-white px-2 py-1 font-medium text-red-700 hover:bg-red-100"
+                                    >
+                                        다시 시도
+                                    </button>
+                                </div>
+                            )}
                             <div className="flex-1 space-y-2 overflow-y-auto p-4">
-                                {isLoading ? (
-                                    <div className="py-10 text-center text-sm text-[#4b6086]">로딩 중...</div>
-                                ) : savedLists.length === 0 ? (
+                                {isLoadingList && savedLists.length === 0 ? (
+                                    <div className="py-10 text-center text-sm text-[#4b6086]">목록을 불러오는 중...</div>
+                                ) : savedLists.length === 0 && !loadListError ? (
                                     <div className="py-10 text-center text-sm text-[#4b6086]">저장된 목록이 없습니다.</div>
                                 ) : paginatedLists.length > 0 ? (
-                                    paginatedLists.map(list => (
-                                        <div
-                                            key={list.id}
-                                            onClick={() => handleLoad(list)}
-                                            className="group flex cursor-pointer items-center justify-between rounded-[4px] border border-[#dce2e8] bg-white px-3.5 py-2.5 transition-all hover:border-[#137975] hover:bg-[#e2f2f1]/40"
-                                        >
-                                            <div>
-                                                <p className="text-sm font-semibold text-[#17365d] group-hover:text-[#0d5c59]">
-                                                    {(searchTerm ? list.title.split(new RegExp(`(${escapedSearchTerm})`, 'gi')) : [list.title]).map((part, i) =>
-                                                        part.toLowerCase() === searchTerm.toLowerCase() && searchTerm
-                                                            ? <span key={i} className="rounded-[2px] bg-[#e2f2f1] px-0.5 text-[#0d5c59]">{part}</span>
-                                                            : part
-                                                    )}
-                                                </p>
-                                                <p className="mt-1 text-xs text-[#4b6086]">
-                                                    작성일: {new Date(list.updated_at).toLocaleDateString()} · 채권자 {Array.isArray(list.data) ? list.data.length : (list.data.creditors?.length || 0)}명
-                                                </p>
-                                            </div>
-                                            <button
-                                                type="button"
-                                                aria-label="삭제"
-                                                onClick={(e) => handleDeleteList(list.id, e)}
-                                                className="rounded-[3px] p-1.5 text-[#7a8ba6] opacity-0 transition-all hover:bg-red-50 hover:text-red-600 group-hover:opacity-100"
+                                    paginatedLists.map(list => {
+                                        const isCurrentCase = Boolean(loadedId && String(list.id) === String(loadedId));
+                                        const isSelectingThis = loadingCaseId === list.id;
+                                        const isDeletingThis = deletingListId === list.id;
+                                        const trimmedQuery = searchTerm.trim();
+                                        const dateObj = new Date(list.updated_at);
+                                        const dateLabel = Number.isNaN(dateObj.getTime()) ? '-' : dateObj.toLocaleDateString('ko-KR');
+
+                                        return (
+                                            <div
+                                                key={list.id}
+                                                onClick={() => void handleSelectSavedList(list)}
+                                                className={`group flex cursor-pointer items-center justify-between rounded-[4px] border px-3.5 py-2.5 transition-all ${
+                                                    isCurrentCase
+                                                        ? 'border-[#137975] bg-[#e2f2f1]/30'
+                                                        : 'border-[#dce2e8] bg-white hover:border-[#137975] hover:bg-[#e2f2f1]/40'
+                                                } ${isSelectingThis || isDeletingThis ? 'pointer-events-none opacity-60' : ''}`}
                                             >
-                                                <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                                                </svg>
-                                            </button>
-                                        </div>
-                                    ))
-                                ) : (
+                                                <div className="min-w-0">
+                                                    <div className="flex flex-wrap items-center gap-1.5">
+                                                        <p className="min-w-0 break-all text-sm font-semibold text-[#17365d] group-hover:text-[#0d5c59]">
+                                                            {(trimmedQuery ? list.title.split(new RegExp(`(${escapedSearchTerm})`, 'gi')) : [list.title]).map((part, i) =>
+                                                                part.toLowerCase() === trimmedQuery.toLowerCase() && trimmedQuery
+                                                                    ? <span key={i} className="rounded-[2px] bg-[#e2f2f1] px-0.5 text-[#0d5c59]">{part}</span>
+                                                                    : part
+                                                            )}
+                                                        </p>
+                                                        {isCurrentCase && (
+                                                            <span className="rounded-[3px] bg-[#137975] px-1.5 py-0.5 text-[11px] font-semibold text-white">
+                                                                현재 열림
+                                                            </span>
+                                                        )}
+                                                        {isSelectingThis && (
+                                                            <span className="text-[11px] font-medium text-[#0d5c59]">불러오는 중...</span>
+                                                        )}
+                                                    </div>
+                                                    <p className="mt-1 text-xs text-[#4b6086] tabular-nums">
+                                                        {list.debtorName ? `채무자 ${list.debtorName} · ` : ''}
+                                                        작성일: {dateLabel} · 채권자 {list.creditorCount}명
+                                                    </p>
+                                                </div>
+                                                <button
+                                                    type="button"
+                                                    aria-label="삭제"
+                                                    disabled={isDeletingThis || Boolean(loadingCaseId)}
+                                                    onClick={(e) => void handleDeleteList(list.id, e)}
+                                                    className="shrink-0 rounded-[3px] p-1.5 text-[#7a8ba6] transition-all hover:bg-red-50 hover:text-red-600 sm:opacity-0 sm:focus-visible:opacity-100 sm:group-hover:opacity-100"
+                                                >
+                                                    <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                                    </svg>
+                                                </button>
+                                            </div>
+                                        );
+                                    })
+                                ) : savedLists.length > 0 ? (
                                     <div className="py-10 text-center text-sm text-[#4b6086]">검색 결과가 없습니다.</div>
-                                )}
+                                ) : null}
                             </div>
                             {/* 페이지네이션 */}
                             {totalPages > 1 && (
                                 <div className="flex items-center justify-center gap-4 border-t border-[#dce2e8] bg-[#f4f6f8] px-4 py-2.5">
                                     <button
                                         type="button"
-                                        onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-                                        disabled={currentPage === 1}
+                                        onClick={() => setCurrentPage(Math.max(1, safeCurrentPage - 1))}
+                                        disabled={safeCurrentPage === 1}
                                         className="rounded-[3px] p-1.5 text-[#4b6086] transition-colors hover:bg-[#e2e8f0] disabled:opacity-30 disabled:hover:bg-transparent"
                                     >
                                         <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -990,12 +1162,12 @@ function CreditorListContent() {
                                         </svg>
                                     </button>
                                     <span className="text-[13px] font-medium text-[#4b6086]">
-                                        {currentPage} / {totalPages}
+                                        {safeCurrentPage} / {totalPages}
                                     </span>
                                     <button
                                         type="button"
-                                        onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-                                        disabled={currentPage === totalPages}
+                                        onClick={() => setCurrentPage(Math.min(totalPages, safeCurrentPage + 1))}
+                                        disabled={safeCurrentPage === totalPages}
                                         className="rounded-[3px] p-1.5 text-[#4b6086] transition-colors hover:bg-[#e2e8f0] disabled:opacity-30 disabled:hover:bg-transparent"
                                     >
                                         <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">

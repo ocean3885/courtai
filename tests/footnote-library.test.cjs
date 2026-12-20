@@ -111,7 +111,7 @@ test('주석 라이브러리 API: 인증·검색·권한(개인/공용)·수정�
         if (sql.includes('SELECT id, user_id, scope FROM litigation_footnote_library')) {
           return { rows: dbRow ? [{ id: dbRow.id, user_id: dbRow.user_id, scope: dbRow.scope }] : [] };
         }
-        if (sql.includes('UPDATE litigation_footnote_library') && sql.includes('use_count = use_count + 1')) {
+        if (sql.includes('UPDATE') && sql.includes('litigation_footnote_library') && sql.includes('use_count = use_count + 1')) {
           if (!dbRow || (dbRow.scope === 'personal' && dbRow.user_id !== params[1])) return { rows: [] };
           return { rows: [{ id: dbRow.id, use_count: dbRow.use_count + 1, last_used_at: '2026-12-13T12:00:00.000Z' }] };
         }
@@ -163,6 +163,7 @@ test('주석 라이브러리 API: 인증·검색·권한(개인/공용)·수정�
   assert.equal(listBody.items[0].canEdit, true);
   assert.equal(listBody.items[1].canEdit, false);
   assert.match(calls.at(-1).sql, /ORDER BY last_used_at DESC NULLS LAST/);
+  assert.match(calls.at(-1).sql, /LIMIT 500/);
   assert.deepEqual(calls.at(-1).params, [7, '변호사보수', '%100\\%%']);
 
   // 일반 사용자 공용 등록 시 403, 개인 등록 성공
@@ -309,4 +310,79 @@ test('CostReview 화면에 라이브러리에서 찾기 버튼과 라이브러�
   assert.match(modalCreateMarkup, /새 라이브러리 주석 등록/);
   assert.match(modalCreateMarkup, /새로 축적할 주석 내용/);
   assert.match(modalCreateMarkup, /저장 후 이 사건 주석에도 바로 추가/);
+});
+
+test('filterAndSortFootnotes 및 loadAllFootnoteLibrary 캐시/401 초기화를 검증한다', async () => {
+  const items = [
+    formatFootnoteLibraryRow(makeDbRow({
+      id: 1,
+      user_id: 7,
+      scope: 'personal',
+      category: '변호사보수',
+      title: 'A 보수',
+      content: '착수금 기준',
+      tags: ['보수'],
+      source_ref: '대법원 2020마1',
+      use_count: 1,
+      last_used_at: '2026-12-10T00:00:00.000Z',
+      updated_at: '2026-12-01T00:00:00.000Z',
+    }), { id: 7, role: 'USER' }),
+    formatFootnoteLibraryRow(makeDbRow({
+      id: 2,
+      user_id: 1,
+      scope: 'shared',
+      category: '기타',
+      title: 'B 공통',
+      content: '인지대 환급',
+      tags: ['환급', '공통'],
+      source_ref: '민사소송법 제110조',
+      use_count: 5,
+      last_used_at: '2026-12-05T00:00:00.000Z',
+      updated_at: '2026-12-02T00:00:00.000Z',
+    }), { id: 7, role: 'USER' }),
+    formatFootnoteLibraryRow(makeDbRow({
+      id: 3,
+      user_id: 1,
+      scope: 'shared',
+      category: '변호사보수',
+      title: 'C 최신',
+      content: '성공보수',
+      tags: ['약정'],
+      source_ref: '2022마999',
+      use_count: 0,
+      last_used_at: null,
+      updated_at: '2026-12-15T00:00:00.000Z',
+    }), { id: 7, role: 'USER' }),
+  ];
+
+  // 정렬 검증
+  assert.deepEqual(repo.filterAndSortFootnotes(items, { sort: 'popular' }).map(i => i.id), [2, 1, 3]);
+  assert.deepEqual(repo.filterAndSortFootnotes(items, { sort: 'recent' }).map(i => i.id), [1, 2, 3]);
+  assert.deepEqual(repo.filterAndSortFootnotes(items, { sort: 'latest' }).map(i => i.id), [3, 2, 1]);
+
+  // 필터 검증 (scope, category, q: 제목·본문·출처·태그)
+  assert.deepEqual(repo.filterAndSortFootnotes(items, { scope: 'personal' }).map(i => i.id), [1]);
+  assert.deepEqual(repo.filterAndSortFootnotes(items, { category: '변호사보수', sort: 'popular' }).map(i => i.id), [1, 3]);
+  assert.deepEqual(repo.filterAndSortFootnotes(items, { q: '환급' }).map(i => i.id), [2]);
+  assert.deepEqual(repo.filterAndSortFootnotes(items, { q: '2022마999' }).map(i => i.id), [3]);
+  assert.deepEqual(repo.filterAndSortFootnotes(items, { q: '보수', scope: 'shared', sort: 'latest' }).map(i => i.id), [3]);
+
+  // 캐시 히트 검증
+  repo.clearFootnoteLibraryCache();
+  let fetchCount = 0;
+  const okFetch = async () => {
+    fetchCount++;
+    return new Response(JSON.stringify({ items, canManageShared: true }), { status: 200 });
+  };
+  const first = await repo.loadAllFootnoteLibrary({}, okFetch);
+  const second = await repo.loadAllFootnoteLibrary({}, okFetch);
+  assert.equal(fetchCount, 1);
+  assert.equal(first.items.length, 3);
+  assert.equal(second.canManageShared, true);
+  assert.ok(repo.getCachedFootnoteLibrary());
+
+  // 401 오류 시 캐시 초기화 검증
+  const unauthFetch = async () => new Response(JSON.stringify({ error: 'unauthorized' }), { status: 401 });
+  await assert.rejects(() => repo.loadAllFootnoteLibrary({ force: true }, unauthFetch), /로그인 후/);
+  assert.equal(repo.getCachedFootnoteLibrary(), null);
 });
