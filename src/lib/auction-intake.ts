@@ -33,11 +33,51 @@ export function readWon(value: string) {
 }
 
 export function newClaim(data: AuctionCaseV2, kind: ClaimKindV2) {
-  return {
+  const base = {
     ...emptyAuctionClaimV2(crypto.randomUUID(), kind),
     debtorName: data.debtorName.length <= 200 ? data.debtorName : '',
-    amountAsOf: data.distributionDate,
+    amountAsOf: kind === 'mortgage' ? '' : data.distributionDate,
   };
+  if (kind === 'mortgage') {
+    const preset = (value: string) => ({ value, status: 'verified' as const, source: '' });
+    return {
+      ...base,
+      facts: {
+        mortgageType: preset('maximum'),
+        extinguished: preset('yes'),
+        ownAuction: preset('no'),
+        partialTransfer: preset('no'),
+        statementFiled: preset('yes'),
+        jointMortgage: preset('no'),
+      },
+    };
+  }
+  if (kind === 'housingTenant') {
+    const preset = (value: string) => ({ value, status: 'verified' as const, source: '' });
+    return {
+      ...base,
+      facts: {
+        possessionMaintained: preset('yes'),
+        registrationMaintained: preset('yes'),
+        priorLease: preset('no'),
+        corporate: preset('no'),
+      },
+    };
+  }
+  if (kind === 'nationalTax' || kind === 'localTax') {
+    const preset = (value: string) => ({ value, status: 'verified' as const, source: '' });
+    const ownerName = data.ownerName.trim();
+    return {
+      ...base,
+      facts: {
+        ...(ownerName ? { taxpayer: preset(ownerName) } : {}),
+        taxScope: preset(data.ownershipTransferDate ? 'changed' : 'current'),
+        securedTax: preset('no'),
+        seizureKind: preset('none'),
+      },
+    };
+  }
+  return base;
 }
 
 export function missingFields(claim: AuctionClaimV2, data?: AuctionCaseV2) {

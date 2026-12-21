@@ -268,11 +268,11 @@ export function FactField({
         </>
       )}
 
-      {['fixedDate', 'leaseRegistrationDate', 'seizureDate'].includes(definition.key) && !current.value && (
+      {(definition.key === 'fixedDate' || (definition.key === 'seizureDate' && definition.label === '압류등기일')) && !current.value && (
         <label className="mt-1 flex items-center gap-1 text-xs text-[#4b6086]">
           <input type="checkbox" checked={current.status === 'notApplicable'}
             onChange={(e) => onChange({value:'',status:e.target.checked ? 'notApplicable' : 'unknown'})} />
-          {definition.label} 해당 없음
+          {definition.key === 'fixedDate' ? '확정일자 없음 (소액임차인 등)' : `${definition.label} 해당 없음`}
         </label>
       )}
       {current.value && current.status === 'unknown' &&

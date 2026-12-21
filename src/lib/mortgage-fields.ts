@@ -24,6 +24,7 @@ export const mortgageFields = [
   select('demandFiled', '후행 담보권 배당요구 제출'),
   select('statementFiled', '채권계산서 제출'),
   select('partialTransfer', '일부 이전 또는 질권 부기등기'),
+  select('jointMortgage', '공동저당 여부'),
   field('claimFixedDate', '별도 확정일', 'date', '기존 확정 관련일은 근거 확인 후 사용합니다.'),
   field('fixedReason', '별도 확정 근거'),
   select('scope', '신청서 청구 범위', {
@@ -40,8 +41,8 @@ export const mortgageFields = [
   money('registeredPrincipal', '등기된 채권 원금'),
   money('securedPrincipal', '실제 피담보 원금', '잔존 원금 총액입니다. 아래 추가 대출 잔액도 포함하세요.'),
   money('securedInterest', '기존 이자·지연손해금 합계', '참조용입니다. 아래 두 항목으로 나누어 입력하세요.'),
-  money('contractInterest', '약정이자', '담보 원금에 귀속되는 금액만 입력하세요.'),
-  money('delayInterest', '지연손해금'),
+  money('contractInterest', '약정이자 (선택)', '담보 원금에 귀속되는 금액만 입력하세요. 빈칸은 0원으로 계산합니다.'),
+  money('delayInterest', '지연손해금 (선택)', '빈칸은 0원으로 계산합니다.'),
   money('annualDelay', '제360조 적용 지연배상액', '이행기 경과 후 1년분 제한을 검토한 금액입니다.'),
   money('penalty', '위약금'),
   money('requestedInterest', '신청 원금에 해당하는 청구 약정이자'),
@@ -61,17 +62,24 @@ export function mortgageValue(claim: AuctionClaimV2, key: string) {
   return fact?.status === 'notApplicable' ? '' : fact?.value.trim() || '';
 }
 
-export function visibleMortgageFields(claim: AuctionClaimV2, opening: string, excess?: bigint) {
+export function visibleMortgageFields(
+  claim: AuctionClaimV2,
+  opening: string,
+  excess?: bigint,
+  sameDayConflict = false,
+) {
   const v = (key: string) => mortgageValue(claim, key);
   const ordinary = v('mortgageType') === 'ordinary';
   const applicant = v('ownAuction') === 'yes';
   const partial = v('requestedPrincipal') !== v('securedPrincipal');
   return mortgageFields.filter(({ key }) => {
     switch (key) {
+      case 'registrationReceipt':
+        return !!v(key) || sameDayConflict || (!!opening && v('registrationDate') === opening);
       case 'demandFiled':
         return !!v(key) || (!applicant && !!opening && v('registrationDate') >= opening);
       case 'openingReceipt':
-        return !!opening && v('registrationDate') === opening;
+        return !!v(key) || (!!opening && v('registrationDate') === opening && !applicant);
       case 'registeredPrincipal':
       case 'annualDelay':
         return ordinary;
@@ -93,6 +101,7 @@ export function visibleMortgageFields(claim: AuctionClaimV2, opening: string, ex
       case 'securedInterest':
         return !!claim.facts.securedInterest?.value;
       case 'grantor':
+        return false;
       case 'sameDebtor':
       case 'thirdOwner':
       case 'excessClaimed':

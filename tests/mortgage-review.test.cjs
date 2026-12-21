@@ -2,6 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const load = require('./load-ts.cjs')();
 const { reviewMortgage } = load('src/lib/mortgage-review.ts');
+const { visibleMortgageFields } = load('src/lib/mortgage-fields.ts');
 const { emptyAuctionCaseV2, emptyAuctionClaimV2, validateAuctionCaseV2 } = load('src/lib/auction-distribution-v2.ts');
 const fact = (value) => ({ value, status: 'verified', source: '' });
 function sample(changes = {}, claim = {}, data = {}) {
@@ -107,4 +108,35 @@ test('unsupported and not-applicable entries never become zero or an inferred ca
     sample({}, { facts: { mortgageType: { ...fact('maximum'), status: 'notApplicable' } } }).candidate,
     undefined,
   );
+});
+test('공동저당 여부 예 선택 시 별도 검토 보류 이슈를 남긴다', () => {
+  const r = sample({ jointMortgage: 'yes' });
+  assert.ok(r.issues.some((issue) => issue.includes('공동저당')));
+  assert.equal(sample({ jointMortgage: 'no' }).issues.some((issue) => issue.includes('공동저당')), false);
+});
+test('경매신청 채권자의 배당요구 종기 후 채권계산서 청구범위 확장은 경고한다', () => {
+  const r = sample(
+    { ownAuction: 'yes', scope: 'principal', requestedPrincipal: '70000000' },
+    { laterStatementDate: '2025-04-02', laterStatementAmount: '80000000' },
+  );
+  assert.ok(r.issues.some((issue) => issue.includes('확장할 수 없습니다')));
+  const timely = sample(
+    { ownAuction: 'yes', scope: 'principal', requestedPrincipal: '70000000' },
+    { laterStatementDate: '2025-04-01', laterStatementAmount: '80000000' },
+  );
+  assert.equal(timely.issues.some((issue) => issue.includes('확장할 수 없습니다')), false);
+});
+test('visibleMortgageFields는 grantor를 숨기고 접수번호를 동일일자 충돌 시 노출한다', () => {
+  const claim = {
+    ...emptyAuctionClaimV2('m1', 'mortgage'),
+    facts: {
+      mortgageType: fact('maximum'),
+      registrationDate: fact('2022-01-01'),
+    },
+  };
+  const keysNoConflict = visibleMortgageFields(claim, '2025-01-15', 10000000n, false).map((f) => f.key);
+  assert.equal(keysNoConflict.includes('grantor'), false);
+  assert.equal(keysNoConflict.includes('registrationReceipt'), false);
+  const keysConflict = visibleMortgageFields(claim, '2025-01-15', 10000000n, true).map((f) => f.key);
+  assert.equal(keysConflict.includes('registrationReceipt'), true);
 });

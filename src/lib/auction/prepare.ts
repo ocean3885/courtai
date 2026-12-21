@@ -32,8 +32,38 @@ function prepareClaim(claim: AuctionClaimV2) {
     if (claim.kind !== 'general' || facts.calculateInterest?.value !== 'yes') next.claimedInterest ||= '0';
   }
   if (claim.kind === 'general' || claim.kind === 'wage') next.participationRoute ||= 'demand';
-  if (['nationalTax', 'localTax'].includes(claim.kind) && facts.seizureKind?.value === 'none' && !facts.seizureDate?.value)
-    facts.seizureDate = { value: '', status: 'notApplicable', source: '교부청구만 선택' };
+  if (['nationalTax', 'localTax'].includes(claim.kind)) {
+    if (facts.seizureKind?.value === 'none' && !facts.seizureDate?.value) {
+      facts.seizureDate = { value: '', status: 'notApplicable', source: '교부청구만 선택' };
+    }
+    const surchargeRaw = facts.surcharge?.value?.trim() || '0';
+    const principalRaw = facts.taxPrincipal?.value?.trim() || '';
+    const isValidDigits = (raw: string) => /^\d{1,15}$/.test(raw);
+    if (
+      isValidDigits(surchargeRaw) &&
+      BigInt(surchargeRaw) > 0n &&
+      !facts.surchargeClaimed?.value &&
+      facts.surchargeClaimed?.status !== 'notApplicable'
+    ) {
+      facts.surchargeClaimed = { value: 'yes', status: 'verified', source: '미입력 시 가산금 포함 기본 적용' };
+    }
+    if (
+      facts.collectionRequestDate?.value &&
+      !facts.collectionAmount?.value &&
+      facts.collectionAmount?.status !== 'notApplicable' &&
+      !facts.seizedArrears?.value &&
+      isValidDigits(principalRaw) &&
+      isValidDigits(surchargeRaw)
+    ) {
+      const includeSurcharge = facts.surchargeClaimed?.value !== 'no';
+      const total = BigInt(principalRaw) + (includeSurcharge ? BigInt(surchargeRaw) : 0n);
+      facts.collectionAmount = {
+        value: String(total),
+        status: 'verified',
+        source: '미입력 시 본세+가산금 자동 적용',
+      };
+    }
+  }
   return next;
 }
 

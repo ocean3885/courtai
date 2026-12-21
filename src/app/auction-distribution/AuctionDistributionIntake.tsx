@@ -321,6 +321,18 @@ export default function AuctionDistributionIntake() {
       for (const k of ['calculateInterest','interestAllowed','costAllowed']) delete facts[k];
     }
     if (key === 'taxItem' && existing.value !== patch.value) delete facts.propertyTax;
+    if ((claim.kind === 'nationalTax' || claim.kind === 'localTax') && key === 'seizureDate' && patch.value !== undefined) {
+      const nextDate = patch.value.trim();
+      const curKind = facts.seizureKind?.value || '';
+      if (nextDate && (curKind === '' || curKind === 'none')) {
+        facts.seizureKind = { value: 'first', status: 'verified', source: '' };
+      } else if (!nextDate && (curKind === 'first' || curKind === 'join')) {
+        facts.seizureKind = { value: 'none', status: 'verified', source: '' };
+      }
+    }
+    if ((claim.kind === 'nationalTax' || claim.kind === 'localTax') && key === 'seizureKind' && patch.value === 'none') {
+      delete facts.seizureDate;
+    }
     if (claim.kind === 'pledgeSubrogation' && key === 'parentClaimId' && patch.value) {
       const parent = findParentMortgage(data, patch.value);
       const shouldSyncParent = parent && parent.claim.facts.partialTransfer?.value !== 'yes';

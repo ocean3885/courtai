@@ -12,7 +12,7 @@ import {
   type Rules,
 } from '@/lib/auction/rules';
 import { baseline, taxList, type Catalog, type TaxKind } from '@/lib/auction/standards';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useContext, useMemo, useState, type ReactNode } from 'react';
 import {
   type AuctionCaseV2,
   type AuctionClaimV2,
@@ -23,7 +23,7 @@ import {
   intakeFields,
 } from '@/lib/auction-distribution-v2';
 import { invalidAmount } from './inputGuide';
-import { Field, FactField, MoneyInput, secondaryButton } from './IntakeFields';
+import { Field, FactField, MissingLabels, MoneyInput, secondaryButton } from './IntakeFields';
 import { splitEssentialAndAdvanced } from './claimGroups';
 import { prepareCaseForReview, resolveRuleDate } from './intakeDefaults';
 import type { StoredReport } from '@/lib/auction/intake';
@@ -499,6 +499,13 @@ export function CaseFacts({
       return true;
     })
     .map((definition) => {
+      if (
+        (claim.kind === 'housingTenant' || claim.kind === 'commercialTenant') &&
+        ['possessionMaintained', 'registrationMaintained'].includes(definition.key) &&
+        Boolean(claim.facts.leaseRegistrationDate?.value)
+      ) {
+        return { ...definition, label: `${definition.label} (선택)` };
+      }
       if (claim.kind === 'pledgeSubrogation' && definition.key === 'parentClaimId') {
         const mortgages = data.creditors.flatMap((owner, ownerIndex) =>
           owner.claims
@@ -527,7 +534,9 @@ export function CaseFacts({
         : definition;
     });
 
+  const missingLabels = useContext(MissingLabels);
   const { essential, advanced } = splitEssentialAndAdvanced(claim.kind, filteredFields);
+  const hasMissingInAdvanced = advanced.some((def) => missingLabels.includes(def.label));
   const linkedParent =
     claim.kind === 'pledgeSubrogation' ? findParentMortgage(data, claim.facts.parentClaimId?.value || '') : undefined;
 
@@ -570,6 +579,7 @@ export function CaseFacts({
       )}
       {advanced.length > 0 && (
         <details
+          open={hasMissingInAdvanced || undefined}
           className="rounded-[4px] border border-[#dce2e8] bg-[#f8fafb] px-3 py-2"
         >
           <summary className="cursor-pointer text-xs font-medium text-[#4b6086]">

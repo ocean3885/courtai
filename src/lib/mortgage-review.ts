@@ -81,6 +81,9 @@ export function reviewMortgage(data: AuctionCaseV2, c: AuctionClaimV2) {
   const scope = v('scope');
   if (!type) issues.push('일반 저당권과 근저당권 중 유형을 선택하세요.');
   if (entry.status !== 'candidate') issues.push(entry.reason);
+  if (v('jointMortgage') === 'yes') {
+    issues.push('공동저당(동시·이시배당)은 공동담보 가액 안분과 차순위자 대위를 별도 검토해야 합니다.');
+  }
   const owner = data.creditors.find((cr) => cr.claims.includes(c));
   const linked = data.editor === 'unified' && owner ? linkedDerivatives(data, owner.id, c.id) : [];
   if (v('partialTransfer') === 'yes') {
@@ -202,6 +205,19 @@ export function reviewMortgage(data: AuctionCaseV2, c: AuctionClaimV2) {
         if (requested > eligiblePrincipal) issues.push('신청 원금을 담보 대상 원금으로 제한했습니다.');
       } else issues.push('신청서의 청구 범위와 신청 원금을 확인하세요.');
     }
+  }
+  const statementAmount = amount(c.laterStatementAmount);
+  if (
+    own === 'yes' &&
+    v('statementFiled') === 'yes' &&
+    validDate(c.laterStatementDate) &&
+    validDate(data.demandDeadline) &&
+    c.laterStatementDate > data.demandDeadline &&
+    statementAmount !== undefined &&
+    recognized !== undefined &&
+    statementAmount > recognized
+  ) {
+    issues.push('배당요구 종기 후 채권계산서로는 최초 경매신청 청구 범위를 확장할 수 없습니다.');
   }
   const secured = recognized === undefined ? undefined : maximum ? min(ceiling!, recognized) : recognized;
   const excess = maximum && collateral !== undefined ? positive(collateral - ceiling!) : undefined;

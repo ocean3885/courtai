@@ -133,6 +133,9 @@ test('코드 기준표에서 기간이 중복되지 않고 각 지역의 개정�
 
 test('시행일 미확인 세목은 제외하고 지방세의 세부 항목만 당해세 후보로 분류한다', () => {
   const { taxGroups } = load('src/lib/auction/standards/tax.ts');
+  for (const item of ['종합소득세', '양도소득세', '근로소득세']) {
+    assert.equal(classifyTax('nationalTax', item), 'ordinary');
+  }
   for (const [kind, group] of Object.entries(taxGroups)) {
     for (const item of group.pending) assert.equal(classifyTax(kind,item),'unknown');
   }

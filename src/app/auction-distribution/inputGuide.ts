@@ -134,7 +134,8 @@ export function claimGuide(c: AuctionClaimV2, d: AuctionCaseV2, catalog: Catalog
           'securedTax',
           'statutoryDate',
           'taxPrincipal',
-          ...(!seizure.split || seizure.timely ? ['collectionAmount','collectionRequestDate'] : []),
+          ...(!seizure.split || seizure.timely ? ['collectionRequestDate'] : []),
+          ...(seizure.split && seizure.timely ? ['collectionAmount'] : []),
           'seizureKind',
         );
         if (classifyTax(c.kind, v('taxItem'), resolveRuleDate(d).date, catalog) === 'candidate') requireFacts('propertyTax');

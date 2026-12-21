@@ -5,8 +5,8 @@ export const substitutionFrom = { nationalTax: '2023-04-01', localTax: '2023-05-
 export const taxGroups = {
   nationalTax: {
     candidates: ['상속세', '증여세', '종합부동산세'],
-    ordinary: ['소득세', '법인세', '부가가치세'],
-    pending: ['종합소득세', '양도소득세', '근로소득세'],
+    ordinary: ['소득세', '종합소득세', '양도소득세', '근로소득세', '법인세', '부가가치세'],
+    pending: [],
     general: '일반 국세',
   },
   localTax: {
