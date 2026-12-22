@@ -25,7 +25,7 @@ test('모든 사례의 배당표와 HWPX는 같은 채권 순서와 연속 잔�
     }
     const pages = distributionPages(data,result);
     const tables = pages.filter(p => p.table);
-    assert.equal(tables.length, Math.ceil(result.draft.rows.length / 3));
+    assert.equal(tables.length, Math.ceil((result.draft.rows.length + Number(result.draft.remainder > 0n)) / 3));
     let rest = result.available;
     result.draft.rows.forEach((row,i) => {
       const rows = tables[Math.floor(i / 3)].table.rows;
@@ -58,4 +58,92 @@ test('기타 재원은 한 번만 합산하고 미분류액과 별지 특수문�
   assert.match(xml,/기타 \(미분류\)/);
   data.fundDetails[0] = '500';
   assert.throws(() => distributionPages(data,reviewDistribution(data)), /초과/);
+});
+
+// Isolate the print model from eligibility decisions using anonymized PDF figures.
+function sample(available, entries, ownerName = '') {
+  const data = prepareCaseForReview(practice(101));
+  Object.assign(data, { ownerName, debtorName: '별도 채무자', salePrice: String(available), otherProceeds: '0', fundDetails: [] });
+  data.creditors = entries.map(([kind, principal, interest, limit], i) => ({
+    id: i, claims: [{ id: i, kind, claimedPrincipal: String(principal), claimedInterest: String(interest),
+      facts: Object.fromEntries(Object.entries({securedPrincipal:principal,contractInterest:interest,
+        taxPrincipal:principal,maximumAmount:limit,faceAmount:limit,reported:'yes'}).map(([k,v]) => [k,{value:String(v)}])) }]
+  }));
+  const rows = entries.map(([kind,,,,claim,paid],i) => ({ kind, claimKey: JSON.stringify([i,i]),
+    claim, paid, name: '채권자'+i, priority: i+1, label: kind }));
+  const distributed = rows.reduce((sum,r) => sum+r.paid,0n);
+  const draft = { rows, distributed, remainder: available-distributed };
+  const original = structuredClone(draft);
+  const reviews = entries.map(([,principal,interest],i) => ({key:rows[i].claimKey,reported:BigInt(principal+interest)}));
+  const pages = distributionPages(data,{ reviews, available, proceeds:available, cost:0n, draft });
+  assert.deepEqual(draft,original);
+  const cell = (i,label) => pages[Math.floor(i/3)].table.rows.find(r => r.cells.some(c => c.text === label)).cells.slice(-3)[i%3].text;
+  return { pages,cell,xml:section(pages) };
+}
+
+test('샘플 1 · 잉여금은 마지막 소유자 열에만 표시하고 별도 보충 명세를 만들지 않는다', () => {
+  const {pages,cell,xml} = sample(127232037n,[
+    ['mortgage',21900000,4447429,195000000,26347429n,26347429n],
+    ['tax',1311990,0,0,1311990n,1311990n],
+  ],'소유자 갑');
+  assert.equal(pages.length,2);
+  assert.deepEqual([0,1,2].map(i => cell(i,'잔 여 액')),['100,884,608','99,572,618','0']);
+  assert.equal(cell(2,'채 권 자'),'소유자 갑');
+  assert.equal(cell(2,'배 당 순 위'),'3');
+  for (const label of ['원 금','계','배 당 액']) assert.equal(cell(2,label),'99,572,618');
+  assert.equal(cell(2,'배 당 비 율'),'');
+  assert.equal(cell(2,'공 탁 번 호\n(공 탁 일)'),'');
+  assert.match(xml,/소유자\(잉여금\)/);
+  assert.doesNotMatch(xml,/별도 채무자/);
+});
+
+test('샘플 2 · 배당비율은 소수 둘째 자리로 반올림하고 잉여금이 없으면 열을 추가하지 않는다', () => {
+  const {cell,xml} = sample(54185673n,[['mortgage',77000000,9518010,92400000,86518010n,54185673n]]);
+  assert.equal(cell(0,'배 당 비 율'),'62.63 %');
+  assert.doesNotMatch(xml,/잉여금/);
+});
+
+test('샘플 3 · 신고액과 가압류 청구금액을 구분하고 인정액으로 배당비율을 표시한다', () => {
+  const {cell,xml} = sample(1778110n,[
+    ['tax',320990,0,0,320990n,320990n],
+    ['general',22750690,6036141,0,28786831n,970282n],
+    ['provisional',12605717,3766619,14443746,14443746n,486838n],
+  ]);
+  assert.equal(cell(2,'원 금'),'12,605,717');
+  assert.equal(cell(2,'이 자'),'3,766,619');
+  assert.equal(cell(2,'계'),'16,372,336');
+  assert.equal(cell(2,'채 권 최 고 액'),'14,443,746');
+  assert.equal(cell(1,'배 당 비 율'),'3.37 %');
+  assert.equal(cell(2,'배 당 비 율'),'3.37 %');
+  assert.match(xml,/16,372,336.*14,443,746.*3\.37 %/s);
+});
+
+test('소유자 이름이 비었으면 채무자로 추정하지 않고 다음 쪽으로 잔액을 이월한다', () => {
+  const {cell} = sample(10n,Array(3).fill(['general',1,0,0,1n,1n]));
+  assert.equal(cell(2,'잔 여 액'),'7');
+  assert.equal(cell(3,'채 권 자'),'소유자');
+  assert.equal(cell(3,'배 당 액'),'7');
+  assert.equal(cell(3,'잔 여 액'),'0');
+});
+
+test('실제 검토 결과에서 한도 적용 전 신고액을 보존하고 분할된 임차권은 중복 기재하지 않는다', () => {
+  const { distributionEntries } = load('src/app/auction-distribution/distributionEntries.ts');
+  for (const id of [103,3,122]) {
+    const data = prepareCaseForReview(practice(id));
+    const result = reviewDistribution(data);
+    const { creditors } = distributionEntries(data,result);
+    if (id === 122) {
+      const tenant = creditors.filter(e => ['small','fixed'].includes(e.row.kind));
+      assert.equal(tenant.length,2);
+      assert.ok(tenant.every(e => e.reported === undefined));
+      assert.equal(tenant.reduce((sum,e) => sum+e.parts[0],0n),80000000n);
+    } else {
+      const entry = creditors.find(e => e.row.kind === (id === 103 ? 'mortgage' : 'small'));
+      assert.equal(entry.reported,id === 103 ? 130000000n : 30000000n);
+      assert.equal(entry.row.claim,id === 103 ? 120000000n : 25000000n);
+      assert.equal(entry.parts.reduce((sum,n) => sum+n,0n),entry.reported);
+    }
+    result.draft.remainder += 1n;
+    assert.throws(() => distributionPages(data,result), /잔액/);
+  }
 });

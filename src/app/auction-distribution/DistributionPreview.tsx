@@ -7,6 +7,7 @@ import type { AuctionCaseV2 } from '@/lib/auction-distribution-v2';
 import type { AuctionReview } from '@/lib/auction/review';
 import { CHAR_PR, HWPX_BODY_WIDTH, PARA_PR } from '@/lib/hwpx-builder';
 import { distributionHwpx, distributionPages, type SheetPage } from './distributionSheet';
+import { surplusNotice } from './distributionEntries';
 import './distributionPreview.css';
 
 export function DistributionPaper({page}: {page: SheetPage}) {
@@ -73,6 +74,7 @@ export function DistributionPreview({data,result,onClose}: {
         <button type="button" className="viewer-button" onClick={onClose}>닫기</button>
       </div>
       <p className="mt-1 text-xs">입력 자료로 만든 검토용 초안입니다. 법원·담당계·부동산 표시는 ① 사건·기준에서 입력할 수 있습니다.</p>
+      {result.draft && result.draft.remainder > 0n && <p className="mt-1 text-xs text-amber-900">{surplusNotice}</p>}
       {error && <p role="alert" className="text-red-700">{error}</p>}
     </div>
     <DocumentViewer>{pages.map((page,i) => <article className="ad-paper" key={i}>

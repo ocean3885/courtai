@@ -1,6 +1,7 @@
 import { Analysis } from './Analysis';
 import type { AuctionCaseV2 } from '@/lib/auction-distribution-v2';
-import { formatPercent, formatWon } from '@/lib/auction-distribution';
+import { distributionEntries, surplusNotice } from './distributionEntries';
+import { formatWon } from '@/lib/auction-distribution';
 import type { AuctionReview } from '@/lib/auction/review';
 
 const tableStyle = 'ad-table whitespace-nowrap text-right tabular-nums';
@@ -9,6 +10,8 @@ export function DistributionReport({ data, result, showDraft, edit, navigate }: 
   data: AuctionCaseV2; result: AuctionReview; showDraft: boolean; edit: (index: number, claimKey: string) => void; navigate: (step: number) => void;
 }) {
   const { issues, reviews, comparisons, draft, available } = result;
+  const entries = showDraft && draft ? distributionEntries(data, result) : undefined;
+  const surplus = entries?.surplus;
   const pending = reviews.filter(r => r.issues.length).length;
   const excluded = reviews.filter(r => r.excluded).length;
   return <section className="space-y-3 text-[13px]">
@@ -25,9 +28,9 @@ export function DistributionReport({ data, result, showDraft, edit, navigate }: 
       <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
         {[
           ['배당 가능액', available],
-          ['예상 지급액', draft.payout ?? draft.distributed],
+          ['채권자 예상 지급액', draft.payout ?? draft.distributed],
           ['예상 공탁액', draft.deposit ?? 0n],
-          ['잔액(잉여금)', draft.remainder],
+          ['소유자 잉여금(예상)', draft.remainder],
         ].map(([label, amount]) => (
           <div key={String(label)} className="rounded-[4px] border border-[#b9d9d7] bg-[#e2f2f1]/60 px-3 py-2">
             <p className="text-xs font-medium text-[#4b6086]">{label}</p>
@@ -49,30 +52,38 @@ export function DistributionReport({ data, result, showDraft, edit, navigate }: 
         <button type="button" onClick={() => navigate(1)}>권리 입력으로 이동</button>
       </div>
     </div>}
-    {showDraft && draft ? <Analysis key={data.rules?.sample || data.caseNumber} data={data} result={result} draft={draft}>
+    {showDraft && draft && entries ? <Analysis key={data.rules?.sample || data.caseNumber} data={data} result={result} draft={draft}>
       <div className="overflow-x-auto rounded-[4px] border border-[#dce2e8]">
         <table className={tableStyle} aria-label="배당표 초안">
           <thead><tr><th className="text-left">순위</th><th className="text-left">채권자</th><th className="text-left">배당이유</th><th className="text-left">기준일</th>
-          {['배당채권액','배당액','배당비율','미배당액'].map(s => <th className="text-right" key={s}>{s}</th>)}</tr></thead>
-          <tbody>{draft.rows.map((row,i) => <tr key={i}>
+          {['신고액','배당기준액','배당액','잔여액','배당비율','미배당액'].map(s => <th className="text-right" key={s}>{s}</th>)}</tr></thead>
+          <tbody>{entries.creditors.map(({row, reported, balance, percent},i) => <tr key={i}>
             <td className="text-left">{row.priority}</td><td className="text-left font-semibold text-[#17365d]">{row.name}</td><td className="text-left">{row.label}{row.settlement==='deposit'?' · 공탁':''}{row.derivativeKind && row.derivativeName ? ` · ${row.derivativeKind === 'pledge' ? '질권' : row.derivativeKind === 'fullSubrogation' ? '전부대위' : '일부대위'}: ${row.derivativeName}` : ''}</td><td className="text-left">{row.date || '—'}</td>
+            <td className="text-right">{reported === undefined ? '—' : formatWon(reported)}</td>
             <td className="text-right">{formatWon(row.claim)}</td><td className="text-right font-bold text-[#0d5c59]">{formatWon(row.paid)}</td>
-            <td className="text-right">{formatPercent(row.paid,row.claim)}</td><td className="text-right">{formatWon(row.unpaid)}</td>
+            <td className="text-right">{formatWon(balance)}</td><td className="text-right">{percent}</td><td className="text-right">{formatWon(row.unpaid)}</td>
           </tr>)}</tbody>
-          <tfoot><tr><td colSpan={4} className="text-left">합계</td>
+          <tfoot><tr><td colSpan={5} className="text-left">{surplus ? '채권자 소계' : '합계'}</td>
             <td className="text-right">{formatWon(draft.rows.reduce((sum,r) => sum + r.claim, 0n))}</td>
-            <td className="text-right">{formatWon(draft.distributed)}</td><td></td>
+            <td className="text-right">{formatWon(draft.distributed)}</td><td>{formatWon(draft.remainder)}</td><td></td>
             <td className="text-right">{formatWon(draft.rows.reduce((sum,r) => sum + r.unpaid, 0n))}</td>
-          </tr></tfoot>
+          </tr>
+          {surplus && <tr>
+            <td className="text-left">{surplus.priority}</td><td className="text-left">{surplus.name}</td>
+            <td className="text-left">{surplus.reason}</td><td colSpan={3}></td>
+            <td>{formatWon(surplus.amount)}</td><td>{formatWon(0n)}</td><td colSpan={2}></td>
+          </tr>}
+          {surplus && <tr><td colSpan={6} className="text-left">합계</td><td>{formatWon(available)}</td><td>{formatWon(0n)}</td><td colSpan={2}></td></tr>}
+          </tfoot>
         </table>
       </div>
       <div className="rounded-[4px] border border-[#b9d9d7] bg-[#e2f2f1]/50 p-3 leading-6 text-[#17365d]">
-        <p className="font-bold text-[#0d5c59]">배당 가능액 {formatWon(available)} = 배당액 {formatWon(draft.distributed)} + 잔액 {formatWon(draft.remainder)}</p>
-        <p>예상 지급액 {formatWon(draft.payout??draft.distributed)} · 예상 공탁액 {formatWon(draft.deposit??0n)}</p>
+        <p className="font-bold text-[#0d5c59]">배당 가능액 {formatWon(available)} = 채권자 배당액 {formatWon(draft.distributed)} + 소유자 잉여금 {formatWon(draft.remainder)}</p>
+        <p>채권자 예상 지급액 {formatWon(draft.payout??draft.distributed)} · 예상 공탁액 {formatWon(draft.deposit??0n)}</p>
         <p>집행비용 {formatWon(result.cost)} 포함 총 재원 {formatWon(result.proceeds)} · 제외 {excluded}건</p>
-        {draft.remainder > 0n && <p className="text-xs text-[#4b6086]">잔액은 최고액 초과분과 잉여금 귀속 검토 후 처리하세요.</p>}
+        {draft.remainder > 0n && <p className="text-xs text-[#4b6086]">{surplusNotice}</p>}
       </div>
-      <p className="text-xs leading-5 text-[#4b6086]">동순위는 배당채권액 비율로 안분합니다. 원 미만 잔액은 소수점 잔여분이 큰 순서, 같으면 계산 목록 순서로 배정합니다. 미배당액은 인정된 배당채권액 기준입니다. 지급·공탁 및 매수인 인수 여부는 별도로 확인하세요.</p>
+      <p className="text-xs leading-5 text-[#4b6086]">배당비율과 미배당액은 한도 등을 반영한 배당기준액으로 계산합니다. 한 권리가 여러 순위로 나뉘거나 신고액이 미확인인 경우 —로 표시합니다. 원 미만 잔액은 소수점 잔여분이 큰 순서, 같으면 계산 목록 순서로 배정합니다. 지급·공탁 및 매수인 인수 여부는 별도로 확인하세요.</p>
       {reviews.some(r => r.reasons.some(s => s.includes('공탁') || s.includes('제외') || s.includes('미산입') || s.includes('1/2'))) &&
         <ul className="space-y-1 border-l-2 border-amber-500 pl-3 text-xs text-amber-900">
           {reviews.map((r,i) => <li key={i}>{r.reasons.filter(s => /공탁|제외|미산입|1\/2/.test(s)).map(s => <p key={s}>{r.name} · {s}</p>)}</li>)}

@@ -87,9 +87,10 @@ export function formatWon(amount: bigint): string {
 }
 
 export function formatPercent(paid: bigint, claim: bigint): string {
-  if (claim === 0n) return '0.00%';
-  const hundredths = paid * 10000n / claim;
-  return `${hundredths / 100n}.${(hundredths % 100n).toString().padStart(2, '0')}%`;
+  if (claim === 0n) return '—';
+  const hundredths = (paid * 10000n + claim / 2n) / claim;
+  const fraction = (hundredths % 100n).toString().padStart(2, '0').replace(/0+$/, '');
+  return (hundredths / 100n).toString() + (fraction ? '.' + fraction : '') + ' %';
 }
 
 function validDate(value: string): boolean {

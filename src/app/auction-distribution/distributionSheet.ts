@@ -1,7 +1,6 @@
-import type { AuctionCaseV2, AuctionClaimV2 } from '@/lib/auction-distribution-v2';
-import { formatPercent } from '@/lib/auction-distribution';
+import type { AuctionCaseV2 } from '@/lib/auction-distribution-v2';
+import { distributionEntries } from './distributionEntries';
 import type { AuctionReview } from '@/lib/auction/review';
-import type { Part } from '@/lib/auction/priority';
 import { isApplication } from '@/lib/auction/participation';
 import { buildHwpxPackage, CHAR_PR, PARA_PR, HWPX_BODY_WIDTH, type HwpxBlock, type HwpxTableSpec, type HwpxCell } from '@/lib/hwpx-builder';
 
@@ -10,28 +9,6 @@ const amount = (n: bigint) => n.toLocaleString('ko-KR');
 const money = (s?: string) => s && /^\d{1,16}$/.test(s) ? BigInt(s) : 0n;
 export const fundDifference = (data: AuctionCaseV2) =>
   money(data.otherProceeds) - (data.fundDetails ?? []).reduce((sum, v) => sum + money(v), 0n);
-
-function components(p: Part, c: AuctionClaimV2 | undefined, result: AuctionReview) {
-  const v = (key: string) => money(c?.facts[key]?.value);
-  const detail = result.detailed?.find(r => r.claim === c)?.unsecured;
-  let principal = detail?.principal ?? money(c?.claimedPrincipal);
-  let interest = detail?.interest ?? money(c?.claimedInterest);
-  let costs = detail?.costs ?? money(c?.claimedCosts);
-  if (c?.kind === 'mortgage') {
-    principal = v('securedPrincipal');
-    interest = v('contractInterest') + v('delayInterest');
-    costs = 0n;
-    if (v('penalty')) return;
-  } else if (['small', 'fixed'].includes(p.kind) || c?.kind === 'jeonse' || c?.kind === 'securityRegistration') {
-    return [p.claim, 0n, 0n];
-  } else if (['tax', 'propertyTax', 'charge'].includes(p.kind)) {
-    principal = v(p.kind === 'charge' ? 'chargePrincipal' : 'taxPrincipal');
-    interest = costs = 0n;
-  }
-  // A cap or a split may leave no verified breakdown for this particular row.
-  if (principal + interest + costs === p.claim) return [principal, interest, costs];
-  if (principal >= p.claim && !interest && !costs) return [p.claim, 0n, 0n];
-}
 
 const center = (text: string, colSpan = 1, rowSpan = 1): HwpxCell =>
   ({ text, colSpan, rowSpan, paraPr: PARA_PR.TABLE_CENTER });
@@ -68,28 +45,30 @@ export function distributionPages(data: AuctionCaseV2, result: AuctionReview): S
   const division = short('담당계', data.auctionDivision ?? '', 18);
   const court = short('법원', data.court, 40) || '법원 __________________';
   const type = data.auctionType === 'security' ? '부동산임의경매' : data.auctionType === 'compulsory' ? '부동산강제경매' : '부동산경매';
-  const claims = new Map(data.creditors.flatMap(owner => owner.claims.map(c => [JSON.stringify([owner.id, c.id]), c] as const)));
-  let balance = available;
-  const columns = draft.rows.map((p, index) => {
-    const c = claims.get(p.claimKey ?? '');
-    const parts = components(p, c, result);
+  const { creditors, surplus } = distributionEntries(data, result);
+  const columns = creditors.map(({ row: p, claim: c, parts, reported, maximum, balance, percent }, index) => {
     const key = '제' + (index + 1) + '열';
-    if (!parts) notes.push(key + ' · ' + p.name + '의 원금·이자·비용 구분은 확인이 필요합니다. 계에는 인정 채권액을 표시했습니다.');
+    if (!parts) notes.push(key + ' · ' + p.name + '의 원금·이자·비용 구분은 확인이 필요합니다.' + (reported === undefined ? ' 계에는 배당기준액을 표시했습니다.' : ''));
     const role = c && isApplication(c) ? '신청채권자' : c?.facts.collectionRequestDate?.value ? '교부권자' : c?.demandDate ? '배당요구권자' : '';
     const right = p.kind === 'mortgage' && c?.kind === 'mortgage'
       ? (c.facts.mortgageType?.value === 'maximum' ? '근저당권' : '저당권') : p.label;
     const reason = [role, short(key + ' 이유', right, 32), p.date].filter(Boolean).join('\n');
-    balance -= p.paid;
+    if (reported !== undefined && reported !== p.claim && maximum !== p.claim)
+      notes.push(key + ' · ' + p.name + '의 배당기준액은 ' + amount(p.claim) + '원입니다.');
     return [
       short(key + ' 채권자', p.name, 34),
       ...[0,1,2].map(i => parts ? amount(parts[i]) : '—'),
-      amount(p.claim), String(p.priority), reason,
-      amount(p.kind === 'mortgage' ? money(c?.facts.maximumAmount?.value) : 0n),
-      amount(p.paid), amount(balance), formatPercent(p.paid, p.claim),
+      amount(reported ?? p.claim), String(p.priority), reason,
+      amount(maximum),
+      amount(p.paid), amount(balance), percent,
       p.settlement === 'deposit' && p.paid ? '공탁 예정\n(번호·일자 미정)' : '',
     ];
   });
-  if (balance !== draft.remainder) throw Error('배당 후 잔액을 확인하세요.');
+  if (surplus) {
+    const value = amount(surplus.amount);
+    columns.push([short('소유자', surplus.name, 34), value, '0', '0', value, String(surplus.priority),
+      surplus.reason, '0', value, '0', '', '']);
+  }
   // The first two bands are labels. Three creditor columns use the remaining width.
   const labels = [3600, 10100];
   const space = HWPX_BODY_WIDTH - labels[0] - labels[1];
@@ -129,7 +108,6 @@ export function distributionPages(data: AuctionCaseV2, result: AuctionReview): S
     ];
     pages.push({table:{ columnWidths, rows, treatAsChar:true, pageBreak:'NONE', pageBreakBefore:page>0 }});
   }
-  if (balance) notes.push('잔여액 ' + amount(balance) + '원 · 잉여금 귀속 확인 필요');
   if (draft.rows.some(p => p.derivativeKind || p.substitute || p.agency || p.recipient)) {
     notes.push('실제 수령인별 예상 지급액 (공탁액 제외)', ...(draft.payouts ?? []).map(p => p.name + '   ' + amount(p.amount) + '원'));
   }

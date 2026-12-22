@@ -42,7 +42,10 @@ test('higher priority is satisfied first; equal rank is apportioned in whole won
   assert.deepEqual(result.rows.map(row => row.paid), [25n, 38n, 37n, 0n]);
   assert.equal(result.distributed + result.remainder, result.available);
   assert(result.rows.every(row => row.paid + row.unpaid === row.claim && row.paid <= row.claim));
-  assert.equal(formatPercent(38n, 50n), '76.00%');
+  assert.equal(formatPercent(38n, 50n), '76 %');
+  assert.equal(formatPercent(54185673n,86518010n), '62.63 %');
+  assert.equal(formatPercent(1n,20000n), '0.01 %');
+  assert.equal(formatPercent(1n,1n), '100 %');
 });
 
 test('expenses, other proceeds, exclusions, and unallocated remainder stay separate', () => {
