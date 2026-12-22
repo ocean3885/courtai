@@ -198,7 +198,7 @@ export function toIsoString(value: Date | string): string {
 
 export function formatFootnoteLibraryRow(
   row: FootnoteLibraryRow,
-  user: { id: number; role: string },
+  user: { id: number; role: string } | null,
 ): FootnoteLibraryItem {
   return {
     id: row.id,
@@ -212,6 +212,6 @@ export function formatFootnoteLibraryRow(
     lastUsedAt: row.last_used_at ? toIsoString(row.last_used_at) : null,
     createdAt: toIsoString(row.created_at),
     updatedAt: toIsoString(row.updated_at),
-    canEdit: row.scope === 'shared' ? user.role === 'ADMIN' : row.user_id === user.id,
+    canEdit: user ? (row.scope === 'shared' ? user.role === 'ADMIN' : row.user_id === user.id) : false,
   };
 }

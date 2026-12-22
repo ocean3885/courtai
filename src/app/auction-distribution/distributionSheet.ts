@@ -52,7 +52,8 @@ export function distributionPages(data: AuctionCaseV2, result: AuctionReview): S
   const divisionText = division && (division.startsWith('(') ? division : '(' + division + ')');
   const caseLine = ['사　　 건　　　　', reference, type, divisionText].filter(Boolean).join('   ');
   const { creditors, surplus } = distributionEntries(data, result);
-  const columns = creditors.map(({ row: p, reason, parts, reported, maximum, balance, percent }, index) => {
+  const paidCreditors = creditors.filter(({ row }) => row.paid > 0n);
+  const columns = paidCreditors.map(({ row: p, reason, parts, reported, maximum, balance, percent }, index) => {
     const key = '제' + (index + 1) + '열';
     if (!parts) notes.push(key + ' · ' + p.name + '의 원금·이자·비용 구분은 확인이 필요합니다.' + (reported === undefined ? ' 계에는 배당기준액을 표시했습니다.' : ''));
     // Keep the reason within the fixed-height band in both print formats.
@@ -97,7 +98,7 @@ export function distributionPages(data: AuctionCaseV2, result: AuctionReview): S
     const funds = (label: string, n: bigint, height = 2150) => line(height, center(label,2), fundCell(n));
     const details = [['매각대금',money(data.salePrice)], ...fundLabels.map((s,i) => [s,money(data.fundDetails?.[i])] as const),
       ...(other ? [['기타 (미분류)', other] as const] : [])] as const;
-    const reasonLines = Math.max(...columns.slice(page * 3, page * 3 + 3).map(col => col[6].split('\n').length));
+    const reasonLines = Math.max(1, ...columns.slice(page * 3, page * 3 + 3).map(col => col[6].split('\n').length));
     const rows = [
       line(7800, { colSpan: 5, paragraphs: [
         { text: heading, charPr: CHAR_PR.FORM_TITLE, paraPr: PARA_PR.TABLE_CENTER },
@@ -126,7 +127,7 @@ export function distributionPages(data: AuctionCaseV2, result: AuctionReview): S
     pages.push({table:{ columnWidths, rows, treatAsChar:true, pageBreak:'NONE', pageBreakBefore:page>0,
       cellMargin:{left:280, right:280, top:65, bottom:65} }});
   }
-  if (draft.rows.some(p => p.derivativeKind || p.substitute || p.agency || p.recipient)) {
+  if (paidCreditors.some(({ row: p }) => p.derivativeKind || p.substitute || p.agency || p.recipient)) {
     notes.push('실제 수령인별 예상 지급액 (공탁액 제외)', ...(draft.payouts ?? []).map(p => p.name + '   ' + amount(p.amount) + '원'));
   }
   const annex = (title: string, content: string) => {

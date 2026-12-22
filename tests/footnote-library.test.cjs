@@ -112,7 +112,8 @@ test('주석 라이브러리 API: 인증·검색·권한(개인/공용)·수정�
           return { rows: dbRow ? [{ id: dbRow.id, user_id: dbRow.user_id, scope: dbRow.scope }] : [] };
         }
         if (sql.includes('UPDATE') && sql.includes('litigation_footnote_library') && sql.includes('use_count = use_count + 1')) {
-          if (!dbRow || (dbRow.scope === 'personal' && dbRow.user_id !== params[1])) return { rows: [] };
+          if (!dbRow) return { rows: [] };
+          if (dbRow.scope === 'personal' && (params.length < 2 || dbRow.user_id !== params[1])) return { rows: [] };
           return { rows: [{ id: dbRow.id, use_count: dbRow.use_count + 1, last_used_at: '2026-12-13T12:00:00.000Z' }] };
         }
         if (sql.includes('INSERT INTO litigation_footnote_library') || sql.includes('UPDATE litigation_footnote_library')) {
@@ -134,6 +135,11 @@ test('주석 라이브러리 API: 인증·검색·권한(개인/공용)·수정�
         if (sql.includes('DELETE FROM litigation_footnote_library')) {
           return { rows: [], rowCount: 1 };
         }
+        if (sql.includes("scope = 'shared'") && !sql.includes('user_id =')) {
+          return {
+            rows: [makeDbRow({ id: 2, user_id: 99, scope: 'shared', title: '공용 주석' })],
+          };
+        }
         return {
           rows: [
             makeDbRow({ id: 1, user_id: 7, scope: 'personal' }),
@@ -148,11 +154,34 @@ test('주석 라이브러리 API: 인증·검색·권한(개인/공용)·수정�
   const itemRoute = loadApi('src/app/api/litigation-costs/footnotes/[id]/route.ts');
   const useRoute = loadApi('src/app/api/litigation-costs/footnotes/[id]/use/route.ts');
 
-  // 미인증 차단
-  assert.equal((await listRoute.GET(req('/api/litigation-costs/footnotes'))).status, 401);
+  // 비로그인: 공용 주석 조회·사용 기록만 허용, 개인 주석 및 쓰기(등록/수정/삭제)는 차단
+  const guestListRes = await listRoute.GET(req('/api/litigation-costs/footnotes'));
+  assert.equal(guestListRes.status, 200);
+  const guestListBody = await guestListRes.json();
+  assert.equal(guestListBody.isAuthenticated, false);
+  assert.equal(guestListBody.canManageShared, false);
+  assert.equal(guestListBody.items.length, 1);
+  assert.equal(guestListBody.items[0].scope, 'shared');
+  assert.equal(guestListBody.items[0].canEdit, false);
+
+  const guestPersonalRes = await listRoute.GET(req('/api/litigation-costs/footnotes?scope=personal'));
+  assert.equal(guestPersonalRes.status, 200);
+  const guestPersonalBody = await guestPersonalRes.json();
+  assert.deepEqual(guestPersonalBody.items, []);
+  assert.equal(guestPersonalBody.isAuthenticated, false);
+
   assert.equal((await listRoute.POST(req('/api/litigation-costs/footnotes', 'POST', { title: 't', content: 'c' }))).status, 401);
   assert.equal((await itemRoute.PATCH(req('/api/litigation-costs/footnotes/1', 'PATCH', {}), { params: Promise.resolve({ id: '1' }) })).status, 401);
-  assert.equal((await useRoute.POST(req('/api/litigation-costs/footnotes/1/use', 'POST'), { params: Promise.resolve({ id: '1' }) })).status, 401);
+  assert.equal((await itemRoute.DELETE(req('/api/litigation-costs/footnotes/1', 'DELETE'), { params: Promise.resolve({ id: '1' }) })).status, 401);
+
+  // 비로그인 사용 기록: 개인 주석은 404, 공용 주석은 200
+  dbRow = makeDbRow({ id: 1, user_id: 7, scope: 'personal' });
+  assert.equal((await useRoute.POST(req('/api/litigation-costs/footnotes/1/use', 'POST'), { params: Promise.resolve({ id: '1' }) })).status, 404);
+  dbRow = makeDbRow({ id: 2, user_id: 99, scope: 'shared', use_count: 3 });
+  const guestUseRes = await useRoute.POST(req('/api/litigation-costs/footnotes/2/use', 'POST'), { params: Promise.resolve({ id: '2' }) });
+  assert.equal(guestUseRes.status, 200);
+  assert.equal((await guestUseRes.json()).useCount, 4);
+  dbRow = makeDbRow({ id: 1, user_id: 7, scope: 'personal' });
 
   // 일반 사용자 조회 + 검색/정렬
   currentUser = { id: 7, username: 'lawyer', role: 'USER' };
@@ -310,6 +339,18 @@ test('CostReview 화면에 라이브러리에서 찾기 버튼과 라이브러�
   assert.match(modalCreateMarkup, /새 라이브러리 주석 등록/);
   assert.match(modalCreateMarkup, /새로 축적할 주석 내용/);
   assert.match(modalCreateMarkup, /저장 후 이 사건 주석에도 바로 추가/);
+
+  // 운영자 캐시 상태에서 등록 폼을 열면 공유 범위 기본값이 shared(전체 공용 주석)로 선택됨
+  repo.setCachedFootnoteLibrary({ items: [], canManageShared: true, isAuthenticated: true });
+  const adminCreateMarkup = renderToStaticMarkup(React.createElement(FootnoteLibraryModal, {
+    initialView: { mode: 'create', content: '운영자 공용 주석', autoInsert: false },
+    existingTexts: [],
+    canInsertMore: true,
+    onInsert() {},
+    onClose() {},
+  }));
+  assert.match(adminCreateMarkup, /<option value="shared" selected="">전체 공용 주석<\/option>/);
+  repo.clearFootnoteLibraryCache();
 });
 
 test('filterAndSortFootnotes 및 loadAllFootnoteLibrary 캐시/401 초기화를 검증한다', async () => {
@@ -385,4 +426,22 @@ test('filterAndSortFootnotes 및 loadAllFootnoteLibrary 캐시/401 초기화를 
   const unauthFetch = async () => new Response(JSON.stringify({ error: 'unauthorized' }), { status: 401 });
   await assert.rejects(() => repo.loadAllFootnoteLibrary({ force: true }, unauthFetch), /로그인 후/);
   assert.equal(repo.getCachedFootnoteLibrary(), null);
+
+  // 주석 삽입 문자열에 근거 규정 첨부 및 중복 방지 검증
+  assert.equal(
+    repo.formatFootnoteInsertText({ content: '다액 기준으로 산정한다.', sourceRef: '대법원 2022. 7. 18.자 2021마7326 결정' }),
+    '다액 기준으로 산정한다(대법원 2022. 7. 18.자 2021마7326 결정).',
+  );
+  assert.equal(
+    repo.formatFootnoteInsertText({ content: '다액 기준으로 산정함', sourceRef: '민사소송법 제110조' }),
+    '다액 기준으로 산정함(민사소송법 제110조)',
+  );
+  assert.equal(
+    repo.formatFootnoteInsertText({ content: '민사소송법 제110조에 따라 산정한다.', sourceRef: '민사소송법 제110조' }),
+    '민사소송법 제110조에 따라 산정한다.',
+  );
+  assert.equal(
+    repo.formatFootnoteInsertText({ content: '근거 없는 주석', sourceRef: '   ' }),
+    '근거 없는 주석',
+  );
 });

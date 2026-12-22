@@ -1,6 +1,6 @@
 'use client';
 
-import { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
   FOOTNOTE_CATEGORIES,
   FOOTNOTE_SOURCE_REF_LIMIT,
@@ -15,6 +15,7 @@ import {
   createFootnoteLibraryItem,
   deleteFootnoteLibraryItem,
   filterAndSortFootnotes,
+  formatFootnoteInsertText,
   getCachedFootnoteLibrary,
   loadAllFootnoteLibrary,
   recordFootnoteUse,
@@ -47,11 +48,14 @@ type FormState = {
   autoInsert: boolean;
 };
 
-const blankForm = (initial?: { content: string; autoInsert: boolean }): FormState => ({
+const blankForm = (
+  initial?: { content: string; autoInsert: boolean },
+  defaultScope: FootnoteScope = 'personal',
+): FormState => ({
   editingId: null,
   title: '',
   category: '기타',
-  scope: 'personal',
+  scope: defaultScope,
   tagsText: '',
   sourceRef: '',
   content: initial?.content ?? '',
@@ -65,14 +69,17 @@ export function FootnoteLibraryModal({
   onInsert,
   onClose,
 }: Props) {
-  const [view, setView] = useState<'browse' | 'form'>(initialView.mode === 'create' ? 'form' : 'browse');
-  const [form, setForm] = useState<FormState>(() =>
-    initialView.mode === 'create' ? blankForm(initialView) : blankForm(),
-  );
-
   const [initialCache] = useState(() => getCachedFootnoteLibrary());
+  const [view, setView] = useState<'browse' | 'form'>(initialView.mode === 'create' ? 'form' : 'browse');
+  const [form, setForm] = useState<FormState>(() => {
+    const defaultScope: FootnoteScope = initialCache?.canManageShared ? 'shared' : 'personal';
+    return initialView.mode === 'create' ? blankForm(initialView, defaultScope) : blankForm(undefined, defaultScope);
+  });
+  const scopeTouchedRef = useRef(false);
+
   const [allItems, setAllItems] = useState<FootnoteLibraryItem[]>(() => initialCache?.items ?? []);
   const [canManageShared, setCanManageShared] = useState(() => initialCache?.canManageShared ?? false);
+  const [isAuthenticated, setIsAuthenticated] = useState(() => initialCache?.isAuthenticated ?? true);
   const [loading, setLoading] = useState(() => !initialCache);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -119,6 +126,10 @@ export function FootnoteLibraryModal({
         if (!active) return;
         setAllItems(result.items);
         setCanManageShared(result.canManageShared);
+        setIsAuthenticated(result.isAuthenticated);
+        if (result.canManageShared && !scopeTouchedRef.current) {
+          setForm(prev => (prev.editingId === null ? { ...prev, scope: 'shared' } : prev));
+        }
         setError('');
         setLoading(false);
       })
@@ -172,13 +183,15 @@ export function FootnoteLibraryModal({
   function openCreateForm() {
     setError('');
     setNotice('');
-    setForm(blankForm());
+    scopeTouchedRef.current = false;
+    setForm(blankForm(undefined, canManageShared ? 'shared' : 'personal'));
     setView('form');
   }
 
   function openEditForm(item: FootnoteLibraryItem) {
     setError('');
     setNotice('');
+    scopeTouchedRef.current = true;
     setForm({
       editingId: item.id,
       title: item.title,
@@ -193,9 +206,9 @@ export function FootnoteLibraryModal({
   }
 
   function handleInsert(item: FootnoteLibraryItem) {
-    const trimmed = item.content.trim();
-    if (!trimmed || normalizedExisting.has(trimmed) || !canInsertMore) return;
-    onInsert(trimmed);
+    const insertText = formatFootnoteInsertText(item);
+    if (!insertText || normalizedExisting.has(insertText) || normalizedExisting.has(item.content.trim()) || !canInsertMore) return;
+    onInsert(insertText);
     const nowIso = new Date().toISOString();
     setLocalUseDelta(prev => ({ ...prev, [item.id]: (prev[item.id] ?? 0) + 1 }));
     const cached = getCachedFootnoteLibrary();
@@ -205,6 +218,7 @@ export function FootnoteLibraryModal({
         row.id === item.id ? { ...row, useCount: row.useCount + 1, lastUsedAt: nowIso } : row,
       ),
       canManageShared: cached?.canManageShared ?? canManageShared,
+      isAuthenticated: cached?.isAuthenticated ?? isAuthenticated,
     });
     setNotice(`‘${item.title}’ 주석을 사건에 추가했습니다.`);
     void recordFootnoteUse(item.id);
@@ -253,16 +267,22 @@ export function FootnoteLibraryModal({
         const res = await createFootnoteLibraryItem(payload);
         const cached = getCachedFootnoteLibrary();
         const baseItems = cached?.items ?? allItems;
-        const shouldAutoInsert = form.autoInsert && canInsertMore && !normalizedExisting.has(res.item.content.trim());
+        const insertText = formatFootnoteInsertText(res.item);
+        const shouldAutoInsert =
+          form.autoInsert &&
+          canInsertMore &&
+          Boolean(insertText) &&
+          !normalizedExisting.has(insertText) &&
+          !normalizedExisting.has(res.item.content.trim());
         const storedItem = shouldAutoInsert
           ? { ...res.item, useCount: res.item.useCount + 1, lastUsedAt: new Date().toISOString() }
           : res.item;
         const nextItems = [storedItem, ...baseItems];
         setAllItems(nextItems);
-        setCachedFootnoteLibrary({ items: nextItems, canManageShared });
+        setCachedFootnoteLibrary({ items: nextItems, canManageShared, isAuthenticated });
         setLocalUseDelta({});
         if (shouldAutoInsert) {
-          onInsert(res.item.content.trim());
+          onInsert(insertText);
           void recordFootnoteUse(res.item.id);
           onClose();
           return;
@@ -308,18 +328,22 @@ export function FootnoteLibraryModal({
           <div>
             <h3 className="text-base font-bold text-slate-900">주석 라이브러리</h3>
             <p className="text-xs text-slate-600">
-              자주 쓰는 계산서 주석을 DB에 저장하고 검색해 현재 사건에 바로 추가할 수 있습니다.
+              {isAuthenticated
+                ? '자주 쓰는 계산서 주석을 DB에 저장하고 검색해 현재 사건에 바로 추가할 수 있습니다.'
+                : '공용 주석을 검색해 현재 사건에 바로 추가할 수 있습니다. 개인 주석 등록·관리는 로그인 후 이용할 수 있습니다.'}
             </p>
           </div>
           <div className="flex items-center gap-2">
             {view === 'browse' ? (
-              <button
-                type="button"
-                onClick={openCreateForm}
-                className="rounded-md bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-800"
-              >
-                + 새 주석 등록
-              </button>
+              isAuthenticated && (
+                <button
+                  type="button"
+                  onClick={openCreateForm}
+                  className="rounded-md bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-800"
+                >
+                  + 새 주석 등록
+                </button>
+              )
             ) : (
               <button
                 type="button"
@@ -361,16 +385,18 @@ export function FootnoteLibraryModal({
                   onChange={event => handleQueryChange(event.currentTarget.value)}
                   className="min-w-[200px] flex-1 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-2 focus:outline-blue-600"
                 />
-                <select
-                  aria-label="공유 범위 필터"
-                  value={scopeFilter}
-                  onChange={event => handleScopeChange(event.currentTarget.value as FootnoteScope | '')}
-                  className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800"
-                >
-                  <option value="">전체 범위</option>
-                  <option value="personal">내 주석</option>
-                  <option value="shared">공용 주석</option>
-                </select>
+                {isAuthenticated && (
+                  <select
+                    aria-label="공유 범위 필터"
+                    value={scopeFilter}
+                    onChange={event => handleScopeChange(event.currentTarget.value as FootnoteScope | '')}
+                    className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800"
+                  >
+                    <option value="">전체 범위</option>
+                    <option value="personal">내 주석</option>
+                    <option value="shared">공용 주석</option>
+                  </select>
+                )}
                 <select
                   aria-label="주석 정렬"
                   value={sort}
@@ -436,7 +462,9 @@ export function FootnoteLibraryModal({
               ) : (
                 <>
                 {visibleItems.map(item => {
-                  const alreadyInserted = normalizedExisting.has(item.content.trim());
+                  const insertText = formatFootnoteInsertText(item);
+                  const alreadyInserted =
+                    normalizedExisting.has(insertText) || normalizedExisting.has(item.content.trim());
                   const displayUseCount = item.useCount + (localUseDelta[item.id] ?? 0);
                   return (
                     <article
@@ -594,12 +622,13 @@ export function FootnoteLibraryModal({
                     value={form.scope}
                     onChange={event => {
                       const scope = event.currentTarget.value as FootnoteScope;
+                      scopeTouchedRef.current = true;
                       setForm(prev => ({ ...prev, scope }));
                     }}
                     className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-normal text-slate-900"
                   >
-                    <option value="personal">내 주석</option>
                     <option value="shared">전체 공용 주석</option>
+                    <option value="personal">내 주석</option>
                   </select>
                 </label>
               )}
@@ -654,7 +683,11 @@ export function FootnoteLibraryModal({
                 <input
                   type="checkbox"
                   checked={form.autoInsert}
-                  disabled={!canInsertMore || normalizedExisting.has(form.content.trim())}
+                  disabled={
+                    !canInsertMore ||
+                    normalizedExisting.has(formatFootnoteInsertText({ content: form.content, sourceRef: form.sourceRef })) ||
+                    normalizedExisting.has(form.content.trim())
+                  }
                   onChange={event => {
                     const autoInsert = event.currentTarget.checked;
                     setForm(prev => ({ ...prev, autoInsert }));

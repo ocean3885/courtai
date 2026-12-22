@@ -16,7 +16,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Court-Easy (법원이지)",
+  title: "Court-Easy (코트이지)",
   description: "법원 업무 지원 시스템",
 };
 

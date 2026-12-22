@@ -1324,7 +1324,11 @@ test('일부반소 예제는 새 탭으로 열고 바로 수정·저장하거나
   assert.equal(link.props.target, undefined);
   assert.equal(link.props.rel, undefined);
   states = {};
-  const render = () => { cursor = 0; return expand(loaded.exports.default({ example: load('src/app/litigation-costs/examples.ts').examples.find(row => row.id === 'partial-counter') })); };
+  const guestDemo = (() => { cursor = 0; return expand(loaded.exports.default({ example: load('src/app/litigation-costs/examples.ts').examples.find(row => row.id === 'partial-counter') })); })();
+  assert.equal(nodes(guestDemo, n => n.type === 'button' && text(n) === '불러오기').length, 0);
+  assert.equal(nodes(guestDemo, n => n.props.id === 'lc-save').length, 0);
+  states = {};
+  const render = () => { cursor = 0; return expand(loaded.exports.default({ account: '1', example: load('src/app/litigation-costs/examples.ts').examples.find(row => row.id === 'partial-counter') })); };
   const demo = render();
   assert.match(text(demo), /15,245,400원/);
   assert.doesNotMatch(text(demo), /연습용 · 저장 안 됨|사건 구성|이 유형으로 새 사건 작성/);

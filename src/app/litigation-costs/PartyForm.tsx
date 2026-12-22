@@ -1652,19 +1652,23 @@ export default function PartyForm({
         </nav>
         <div className="flex flex-wrap items-center gap-2">
           <ExamplePicker practice={Boolean(activeExample)} onSelect={selectExample} />
-          <button
-            type="button"
-            className={button}
-            disabled={caseOperationPending}
-            onClick={openSavedModal}
-          >
-            불러오기
-          </button>
+          {account !== 'guest' && (
+            <button
+              type="button"
+              className={button}
+              disabled={caseOperationPending}
+              onClick={openSavedModal}
+            >
+              불러오기
+            </button>
+          )}
           <button type="button" className={button} disabled={caseOperationPending} onClick={startNewCase}>신규</button>
-          <button id="lc-save" type="button" aria-keyshortcuts="Control+S Meta+S" className="lc-primary" disabled={caseOperationPending}
-            onClick={() => void saveCurrentCase()}>
-            {isSaving ? '저장 중...' : recordId ? '수정 저장' : '저장'}
-          </button>
+          {account !== 'guest' && (
+            <button id="lc-save" type="button" aria-keyshortcuts="Control+S Meta+S" className="lc-primary" disabled={caseOperationPending}
+              onClick={() => void saveCurrentCase()}>
+              {isSaving ? '저장 중...' : recordId ? '수정 저장' : '저장'}
+            </button>
+          )}
           {recordId !== null && (
             confirmDeleteId === recordId && !savedModalOpen ? (
               <div className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-red-50 px-2 py-1">

@@ -7,6 +7,7 @@ import {
   type FootnoteScope,
   type FootnoteSort,
 } from '@/lib/footnote-library-validation';
+import { statementTextLimit } from './caseInput';
 
 export type ListFootnoteLibraryParams = {
   q?: string;
@@ -20,13 +21,14 @@ type Fetcher = typeof fetch;
 export type FootnoteLibrarySnapshot = {
   items: FootnoteLibraryItem[];
   canManageShared: boolean;
+  isAuthenticated: boolean;
   fetchedAt: number;
 };
 
 class FootnoteAuthError extends Error {}
 
 let cachedSnapshot: FootnoteLibrarySnapshot | null = null;
-let inflightRequest: Promise<{ items: FootnoteLibraryItem[]; canManageShared: boolean }> | null = null;
+let inflightRequest: Promise<{ items: FootnoteLibraryItem[]; canManageShared: boolean; isAuthenticated: boolean }> | null = null;
 
 export function getCachedFootnoteLibrary(): FootnoteLibrarySnapshot | null {
   return cachedSnapshot;
@@ -35,10 +37,12 @@ export function getCachedFootnoteLibrary(): FootnoteLibrarySnapshot | null {
 export function setCachedFootnoteLibrary(next: {
   items: FootnoteLibraryItem[];
   canManageShared: boolean;
+  isAuthenticated?: boolean;
 }): void {
   cachedSnapshot = {
     items: next.items,
     canManageShared: next.canManageShared,
+    isAuthenticated: next.isAuthenticated ?? true,
     fetchedAt: Date.now(),
   };
 }
@@ -58,6 +62,21 @@ function compareDescNullableTime(a: string | null, b: string | null): number {
   if (Number.isNaN(ta)) return 1;
   if (Number.isNaN(tb)) return -1;
   return tb - ta;
+}
+
+export function formatFootnoteInsertText(
+  item: Pick<FootnoteLibraryItem, 'content' | 'sourceRef'>,
+  maxLength = statementTextLimit,
+): string {
+  const content = item.content.trim();
+  if (!content) return '';
+  const sourceRef = item.sourceRef.trim();
+  if (!sourceRef || content.includes(sourceRef)) return content;
+  const combined =
+    content.endsWith('.') && !content.endsWith('..')
+      ? `${content.slice(0, -1)}(${sourceRef}).`
+      : `${content}(${sourceRef})`;
+  return combined.length <= maxLength ? combined : content;
 }
 
 export function filterAndSortFootnotes(
@@ -138,7 +157,7 @@ async function request(url: string, init: RequestInit | undefined, fetcher: Fetc
 export async function listFootnoteLibrary(
   params: ListFootnoteLibraryParams = {},
   fetcher: Fetcher = fetch,
-): Promise<{ items: FootnoteLibraryItem[]; canManageShared: boolean }> {
+): Promise<{ items: FootnoteLibraryItem[]; canManageShared: boolean; isAuthenticated: boolean }> {
   const search = new URLSearchParams();
   if (params.q?.trim()) search.set('q', params.q.trim());
   if (params.category) search.set('category', params.category);
@@ -151,15 +170,23 @@ export async function listFootnoteLibrary(
   if (!Array.isArray(result.items) || !result.items.every(isValidItem) || typeof result.canManageShared !== 'boolean') {
     throw Error('주석 라이브러리 목록의 구조가 올바르지 않습니다.');
   }
-  return { items: result.items, canManageShared: result.canManageShared };
+  return {
+    items: result.items,
+    canManageShared: result.canManageShared,
+    isAuthenticated: typeof result.isAuthenticated === 'boolean' ? result.isAuthenticated : true,
+  };
 }
 
 export async function loadAllFootnoteLibrary(
   options: { force?: boolean } = {},
   fetcher: Fetcher = fetch,
-): Promise<{ items: FootnoteLibraryItem[]; canManageShared: boolean }> {
+): Promise<{ items: FootnoteLibraryItem[]; canManageShared: boolean; isAuthenticated: boolean }> {
   if (!options.force && cachedSnapshot) {
-    return { items: cachedSnapshot.items, canManageShared: cachedSnapshot.canManageShared };
+    return {
+      items: cachedSnapshot.items,
+      canManageShared: cachedSnapshot.canManageShared,
+      isAuthenticated: cachedSnapshot.isAuthenticated,
+    };
   }
   if (inflightRequest && fetcher === fetch) {
     return inflightRequest;

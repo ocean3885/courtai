@@ -8,7 +8,15 @@ export async function GET(request: NextRequest) {
     const userId = await getUserIdFromRequest(request);
     if (!userId) return NextResponse.json({ error: '인증이 필요합니다.' }, { status: 401 });
     const records = (await query(`
-      SELECT id, title, court, case_number, data->>'version' AS version, data->>'editor' AS editor, updated_at
+      SELECT
+        id,
+        title,
+        court,
+        case_number,
+        data->>'version' AS version,
+        data->>'editor' AS editor,
+        NULLIF(data#>>'{input,distributionDate}', '') AS distribution_date,
+        updated_at
       FROM auction_distribution_cases
       WHERE user_id = $1
       ORDER BY updated_at DESC, id DESC

@@ -25,9 +25,10 @@ test('모든 사례의 배당표와 HWPX는 같은 채권 순서와 연속 잔�
     }
     const pages = distributionPages(data,result);
     const tables = pages.filter(p => p.table);
-    assert.equal(tables.length, Math.ceil((result.draft.rows.length + Number(result.draft.remainder > 0n)) / 3));
+    const paidRows = result.draft.rows.filter(r => r.paid > 0n);
+    assert.equal(tables.length, Math.max(1, Math.ceil((paidRows.length + Number(result.draft.remainder > 0n)) / 3)));
     let rest = result.available;
-    result.draft.rows.forEach((row,i) => {
+    paidRows.forEach((row,i) => {
       const rows = tables[Math.floor(i / 3)].table.rows;
       const value = label => rows.find(r => r.cells[0].text === label).cells[i%3+1].text;
       assert.equal(value('채 권 자'),row.name);
@@ -209,4 +210,25 @@ test('배당표는 A4 본문 높이를 지키고 공탁 기입란과 서명란�
   assert.match(xml,/사법보좌관/);
   assert.doesNotMatch(xml,/전자서명완료/);
   assert.match(xml,/기타 \(미분류\)/);
+});
+
+test('배당액이 0원인 후순위 채권자는 배당표 열과 HWPX에서 제외하고 전원 0원이어도 1쪽을 안전하게 출력한다', () => {
+  const { pages, cell, xml } = sample(50000000n, [
+    ['mortgage', 50000000, 0, 60000000, 50000000n, 50000000n],
+    ['general', 20000000, 0, 0, 20000000n, 0n],
+    ['provisional', 10000000, 0, 10000000, 10000000n, 0n],
+    ['general', 5000000, 0, 0, 5000000n, 0n],
+  ]);
+  const tables = pages.filter((p) => p.table);
+  assert.equal(tables.length, 1);
+  assert.equal(cell(0, '채 권 자'), '채권자0');
+  assert.equal(cell(0, '배 당 액'), '50,000,000');
+  assert.equal(cell(1, '채 권 자'), '');
+  assert.equal(cell(2, '채 권 자'), '');
+  assert.doesNotMatch(xml, /채권자1|채권자2|채권자3/);
+
+  const empty = sample(0n, [['general', 10000000, 0, 0, 10000000n, 0n]]);
+  assert.equal(empty.pages.filter((p) => p.table).length, 1);
+  assert.equal(empty.cell(0, '채 권 자'), '');
+  assert.doesNotMatch(empty.xml, /채권자0/);
 });

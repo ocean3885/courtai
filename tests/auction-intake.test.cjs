@@ -12,6 +12,11 @@ const { splitEssentialAndAdvanced } = load('src/app/auction-distribution/claimGr
 const { CaseFacts } = load('src/app/auction-distribution/CaseBasis.tsx');
 const { baseline } = load('src/lib/auction/standards.ts');
 const { newIntake } = load('src/lib/auction/intake.ts');
+const {
+  collectDistributionDateOptions,
+  filterAndSortSavedCases,
+  UNSET_DISTRIBUTION_DATE,
+} = load('src/app/auction-distribution/savedCasesFilter.ts');
 const MortgageReview = load('src/app/auction-distribution/MortgageReview.tsx').default;
 const fact = (value) => ({ value, status: 'verified', source: '' });
 
@@ -244,4 +249,46 @@ test('신규 국세 기본값·자동 보완(교부청구액·가산금)·접힘
   assert.match(html, /압류·참가압류 등기일/);
   assert.doesNotMatch(html, /압류·참가압류 등기일 해당 없음/);
   assert.doesNotMatch(html, /추가 자료 및 예외 요건/);
+});
+
+test('불러오기 모달 배당기일 옵션 집계·복합 필터링·정렬 동작 확인', () => {
+  const cases = [
+    { id: 1, title: '2025타경1001', court: '서울중앙지방법원', version: '3', distribution_date: '2026-05-14', updated_at: '2026-05-01T10:00:00Z' },
+    { id: 2, title: '2025타경1002', court: '수원지방법원', version: '3', distribution_date: '2026-05-21', updated_at: '2026-05-02T10:00:00Z' },
+    { id: 3, title: '2025타경1003', court: '서울중앙지방법원', version: '3', distribution_date: '2026-05-14', updated_at: '2026-05-03T10:00:00Z' },
+    { id: 4, title: '2025타경1004', court: '인천지방법원', version: '3', distribution_date: null, updated_at: '2026-05-04T10:00:00Z' },
+    { id: 5, title: '2025타경1005', court: '부산지방법원', version: '3', distribution_date: '', updated_at: '2026-05-05T10:00:00Z' },
+  ];
+
+  const options = collectDistributionDateOptions(cases);
+  assert.deepEqual(options.dates, [
+    { value: '2026-05-21', count: 1 },
+    { value: '2026-05-14', count: 2 },
+  ]);
+  assert.equal(options.unsetCount, 2);
+
+  assert.deepEqual(
+    filterAndSortSavedCases(cases, { distributionDate: '2026-05-14' }).map((c) => c.id),
+    [1, 3],
+  );
+  assert.deepEqual(
+    filterAndSortSavedCases(cases, { distributionDate: UNSET_DISTRIBUTION_DATE }).map((c) => c.id),
+    [4, 5],
+  );
+  assert.deepEqual(
+    filterAndSortSavedCases(cases, { distributionDate: '2026-05-14', search: '1003' }).map((c) => c.id),
+    [3],
+  );
+  assert.deepEqual(
+    filterAndSortSavedCases(cases, { search: '2026-05-21' }).map((c) => c.id),
+    [2],
+  );
+  assert.deepEqual(
+    filterAndSortSavedCases(cases, { sort: 'dateDesc' }).map((c) => c.id),
+    [2, 1, 3, 4, 5],
+  );
+  assert.deepEqual(
+    filterAndSortSavedCases(cases, { sort: 'dateAsc' }).map((c) => c.id),
+    [1, 3, 2, 4, 5],
+  );
 });

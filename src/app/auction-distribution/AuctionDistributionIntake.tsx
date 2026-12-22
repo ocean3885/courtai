@@ -16,7 +16,7 @@ import { CaseBasis, CaseFacts, TaxRows, useCaseReview } from './CaseBasis';
 
 import { resolveRuleDate } from '@/lib/auction/prepare';
 import { supportedClaimKinds } from './intakeDefaults';
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useMemo, useState, useRef } from 'react';
 import { ClaimBasis } from './ClaimBasis';
 import { CalculationGuide, CalculationInfo } from './CalculationInfo';
 import { active as effective } from '@/lib/auction/standards';
@@ -55,7 +55,14 @@ import {
   type Fact,
 } from '@/lib/auction-distribution-v2';
 
-type SavedCase = { id: number; title: string; court: string; version: string; editor?: string; updated_at: string };
+import {
+  collectDistributionDateOptions,
+  filterAndSortSavedCases,
+  UNSET_DISTRIBUTION_DATE,
+  type SavedCase,
+  type SavedCaseSort,
+} from './savedCasesFilter';
+
 type StepTab = 'case' | 'creditors' | 'report';
 
 const quickAddKinds: readonly { kind: ClaimKindV2; label: string }[] = [
@@ -92,6 +99,8 @@ export default function AuctionDistributionIntake() {
   const [showExampleModal, setShowExampleModal] = useState(false);
   const [showGuideModal, setShowGuideModal] = useState(false);
   const [loadSearch, setLoadSearch] = useState('');
+  const [loadDateFilter, setLoadDateFilter] = useState('');
+  const [loadSort, setLoadSort] = useState<SavedCaseSort>('updated');
 
   const example = data.rules?.sample || data.exampleNumber;
 
@@ -511,6 +520,7 @@ export default function AuctionDistributionIntake() {
           court: toSave.court,
           version: String(payload.version),
           editor: toSave.editor ?? 'guided',
+          distribution_date: toSave.distributionDate || null,
           updated_at: now.toISOString(),
         },
         ...current.filter((item) => item.id !== body.id),
@@ -547,11 +557,17 @@ export default function AuctionDistributionIntake() {
     }
   }
 
-  const filteredSaved = savedCases.filter((item) => {
-    const q = loadSearch.trim().toLowerCase();
-    if (!q) return true;
-    return [item.title, item.court].join(' ').toLowerCase().includes(q);
-  });
+  const distributionDateOptions = useMemo(() => collectDistributionDateOptions(savedCases), [savedCases]);
+  const hasLoadFilter = Boolean(loadSearch.trim() || loadDateFilter);
+  const filteredSaved = useMemo(
+    () =>
+      filterAndSortSavedCases(savedCases, {
+        search: loadSearch,
+        distributionDate: loadDateFilter,
+        sort: loadSort,
+      }),
+    [savedCases, loadSearch, loadDateFilter, loadSort],
+  );
 
   const statusLabel = failed
     ? '저장 실패'
@@ -606,26 +622,28 @@ export default function AuctionDistributionIntake() {
               연습 사례{example ? ` (${lessonNumber(example)})` : ''}
             </button>
             {status !== 'guest' && (
-              <button
-                type="button"
-                className={secondaryButton}
-                onClick={() => {
-                  setLoadSearch('');
-                  setShowLoadModal(true);
-                }}
-                disabled={busy || status === 'loading'}
-              >
-                불러오기
-              </button>
+              <>
+                <button
+                  type="button"
+                  className={secondaryButton}
+                  onClick={() => {
+                    setLoadSearch('');
+                    setShowLoadModal(true);
+                  }}
+                  disabled={busy || status === 'loading'}
+                >
+                  불러오기
+                </button>
+                <button
+                  type="button"
+                  className={primaryButton}
+                  onClick={saveCase}
+                  disabled={busy || moneyError || status === 'loading'}
+                >
+                  {busy ? '처리 중…' : preserve ? '사본 저장' : failed ? '다시 저장' : recordId ? '수정 저장' : '저장'}
+                </button>
+              </>
             )}
-            <button
-              type="button"
-              className={primaryButton}
-              onClick={saveCase}
-              disabled={busy || moneyError || status === 'guest' || status === 'loading'}
-            >
-              {busy ? '처리 중…' : preserve ? '사본 저장' : failed ? '다시 저장' : recordId ? '수정 저장' : '저장'}
-            </button>
             <button type="button" className={secondaryButton} onClick={newCase} disabled={busy}>
               새 사건
             </button>
@@ -1846,10 +1864,13 @@ export default function AuctionDistributionIntake() {
       {/* 모달 1: 저장된 사건 불러오기 */}
       {showLoadModal && (
         <div className="auction-no-print fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="flex max-h-[80vh] w-full max-w-xl flex-col overflow-hidden rounded-[4px] border border-[#dce2e8] bg-white shadow-xl">
+          <div className="flex max-h-[80vh] w-full max-w-2xl flex-col overflow-hidden rounded-[4px] border border-[#dce2e8] bg-white shadow-xl">
             <div className="border-b border-[#dce2e8] bg-[#f4f6f8] px-4 py-3">
               <div className="mb-2.5 flex items-center justify-between">
-                <h3 className="text-[15px] font-bold text-[#17365d]">저장된 사건 불러오기 ({savedCases.length}건)</h3>
+                <h3 className="text-[15px] font-bold text-[#17365d]">
+                  저장된 사건 불러오기 (
+                  {hasLoadFilter ? `${filteredSaved.length}건 / 전체 ${savedCases.length}건` : `${savedCases.length}건`})
+                </h3>
                 <button
                   type="button"
                   onClick={() => setShowLoadModal(false)}
@@ -1859,17 +1880,73 @@ export default function AuctionDistributionIntake() {
                   ✕
                 </button>
               </div>
-              <input
-                type="text"
-                placeholder="사건명 또는 법원으로 검색"
-                value={loadSearch}
-                onChange={(e) => setLoadSearch(e.target.value)}
-                className={inputClass}
-              />
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                <input
+                  type="text"
+                  placeholder="사건명, 법원 또는 배당기일 검색"
+                  value={loadSearch}
+                  onChange={(e) => setLoadSearch(e.target.value)}
+                  className={`${inputClass} sm:flex-1`}
+                />
+                <select
+                  aria-label="배당기일 필터"
+                  value={loadDateFilter}
+                  onChange={(e) => setLoadDateFilter(e.target.value)}
+                  className={`${inputClass} sm:w-48`}
+                >
+                  <option value="">전체 배당기일</option>
+                  {distributionDateOptions.dates.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.value} ({option.count}건)
+                    </option>
+                  ))}
+                  {distributionDateOptions.unsetCount > 0 && (
+                    <option value={UNSET_DISTRIBUTION_DATE}>
+                      배당기일 미입력 ({distributionDateOptions.unsetCount}건)
+                    </option>
+                  )}
+                </select>
+                <select
+                  aria-label="사건 정렬"
+                  value={loadSort}
+                  onChange={(e) => setLoadSort(e.target.value as SavedCaseSort)}
+                  className={`${inputClass} sm:w-36`}
+                >
+                  <option value="updated">최근 수정순</option>
+                  <option value="dateDesc">배당기일 최신순</option>
+                  <option value="dateAsc">배당기일 빠른순</option>
+                </select>
+                {hasLoadFilter && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLoadSearch('');
+                      setLoadDateFilter('');
+                    }}
+                    className={`${secondaryButton} shrink-0`}
+                  >
+                    초기화
+                  </button>
+                )}
+              </div>
             </div>
             <div className="flex-1 space-y-2 overflow-y-auto p-4">
               {filteredSaved.length === 0 ? (
-                <p className="py-8 text-center text-sm text-[#4b6086]">저장된 경매배당 사건이 없습니다.</p>
+                <div className="py-8 text-center text-sm text-[#4b6086]">
+                  <p>{savedCases.length === 0 ? '저장된 경매배당 사건이 없습니다.' : '조건에 맞는 저장 사건이 없습니다.'}</p>
+                  {hasLoadFilter && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLoadSearch('');
+                        setLoadDateFilter('');
+                      }}
+                      className={`${secondaryButton} mt-3`}
+                    >
+                      필터 초기화
+                    </button>
+                  )}
+                </div>
               ) : (
                 filteredSaved.map((item) => (
                   <div
@@ -1886,7 +1963,7 @@ export default function AuctionDistributionIntake() {
                         )}
                       </div>
                       <p className="mt-0.5 text-xs text-[#4b6086]">
-                        {item.court || '법원 미입력'} ·{' '}
+                        배당기일 {item.distribution_date || '미입력'} · {item.court || '법원 미입력'} ·{' '}
                         {item.version === '3' ? '계산 저장본' : item.version === '2' ? '입력 초안' : '구형(지원 종료)'}
                       </p>
                     </div>

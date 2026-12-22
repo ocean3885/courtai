@@ -34,6 +34,7 @@ export function DistributionPreview({data,result,onClose}: {
   data: AuctionCaseV2; result: AuctionReview; onClose: () => void;
 }) {
   const pages = useMemo(() => distributionPages(data,result), [data,result]);
+  const excludedZeroCount = result.draft ? result.draft.rows.filter((row) => row.paid === 0n).length : 0;
   const root = useRef<HTMLDivElement>(null);
   const [error,setError] = useState('');
   useEffect(() => {
@@ -74,12 +75,17 @@ export function DistributionPreview({data,result,onClose}: {
         <button type="button" className="viewer-button" onClick={onClose}>닫기</button>
       </div>
       <p className="mt-1 text-xs">입력 자료로 만든 검토용 초안입니다. 법원·담당계·부동산 표시는 ① 사건·기준에서 입력할 수 있습니다.</p>
+      {excludedZeroCount > 0 && (
+        <p className="mt-1 text-xs text-[#4b6086]">
+          배당액이 없는 후순위 채권자 {excludedZeroCount}건은 배당표에서 제외했습니다.
+        </p>
+      )}
       {result.draft && result.draft.remainder > 0n && <p className="mt-1 text-xs text-amber-900">{surplusNotice}</p>}
       {error && <p role="alert" className="text-red-700">{error}</p>}
     </div>
     <DocumentViewer>{pages.map((page,i) => <article className="ad-paper" key={i}>
       <DistributionPaper page={page}/>
-      <div className="ad-page-number">{pages.length}-{i+1}</div>
+      <div className="ad-page-number">{i + 1}</div>
     </article>)}</DocumentViewer>
   </div>,document.body);
 }

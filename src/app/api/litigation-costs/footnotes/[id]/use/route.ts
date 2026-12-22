@@ -12,20 +12,30 @@ function validId(id: string): boolean {
 export async function POST(request: NextRequest, { params }: RouteContext) {
   try {
     const user = await getUserFromRequest(request);
-    if (!user) return NextResponse.json({ error: '인증이 필요합니다.' }, { status: 401 });
     const { id } = await params;
     if (!validId(id)) return NextResponse.json({ error: '주석을 찾을 수 없습니다.' }, { status: 404 });
 
-    const row = (await query<{ id: number; use_count: number; last_used_at: Date | string | null }>(
-      `
-        UPDATE __SCHEMA__.litigation_footnote_library
-        SET use_count = use_count + 1, last_used_at = CURRENT_TIMESTAMP
-        WHERE id = $1 AND (user_id = $2 OR scope = 'shared')
-        RETURNING id, use_count, last_used_at
-      `,
-      [id, user.id],
-      { direct: true },
-    )).rows[0];
+    const row = user
+      ? (await query<{ id: number; use_count: number; last_used_at: Date | string | null }>(
+          `
+            UPDATE __SCHEMA__.litigation_footnote_library
+            SET use_count = use_count + 1, last_used_at = CURRENT_TIMESTAMP
+            WHERE id = $1 AND (user_id = $2 OR scope = 'shared')
+            RETURNING id, use_count, last_used_at
+          `,
+          [id, user.id],
+          { direct: true },
+        )).rows[0]
+      : (await query<{ id: number; use_count: number; last_used_at: Date | string | null }>(
+          `
+            UPDATE __SCHEMA__.litigation_footnote_library
+            SET use_count = use_count + 1, last_used_at = CURRENT_TIMESTAMP
+            WHERE id = $1 AND scope = 'shared'
+            RETURNING id, use_count, last_used_at
+          `,
+          [id],
+          { direct: true },
+        )).rows[0];
     if (!row) return NextResponse.json({ error: '주석을 찾을 수 없습니다.' }, { status: 404 });
 
     return NextResponse.json({

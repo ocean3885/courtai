@@ -23,13 +23,22 @@ const SELECT_COLUMNS =
 export async function GET(request: NextRequest) {
   try {
     const user = await getUserFromRequest(request);
-    if (!user) return NextResponse.json({ error: '인증이 필요합니다.' }, { status: 401 });
-
     const { q, category, scope, sort } = parseFootnoteSearchQuery(request.nextUrl.searchParams);
+
+    if (!user && scope === 'personal') {
+      return NextResponse.json({
+        items: [],
+        canManageShared: false,
+        isAuthenticated: false,
+      });
+    }
+
     const conditions: string[] = [];
     const params: unknown[] = [];
 
-    if (scope === 'personal') {
+    if (!user) {
+      conditions.push(`scope = 'shared'`);
+    } else if (scope === 'personal') {
       params.push(user.id);
       conditions.push(`user_id = $${params.length} AND scope = 'personal'`);
     } else if (scope === 'shared') {
@@ -62,7 +71,8 @@ export async function GET(request: NextRequest) {
     const rows = (await query<FootnoteLibraryRow>(sql, params, { direct: true })).rows;
     return NextResponse.json({
       items: rows.map(row => formatFootnoteLibraryRow(row, user)),
-      canManageShared: user.role === 'ADMIN',
+      canManageShared: user?.role === 'ADMIN',
+      isAuthenticated: Boolean(user),
     });
   } catch (error) {
     console.error('Footnote library list error:', error);
