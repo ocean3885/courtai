@@ -65,16 +65,17 @@ function mixed() {
   );
   return data;
 }
-test('주택가액 한도 차이가 실제 배당에 영향을 주면 저장 결과도 보류한다', () => {
+test('주택가액 입력 없이 배당재원 절반을 적용하고 저장 시에도 같은 한도를 사용한다', () => {
   const data = mixed();
+  delete data.housingValue;
   const result = reviewDistribution(data);
-  assert.equal(result.draft, undefined);
-  assert.match(result.reviews.flatMap((r) => r.issues).join(), /주택가액과 배당 가능액/);
-  assert.ok(!prepareSave(intakeSave(data, 1)).snapshot.draft);
+  assert.equal(result.draft.rows.find(r => r.kind === 'small').claim, 24000000n);
+  const saved = prepareSave(intakeSave(data, 1));
+  assert.equal(saved.snapshot.draft.rows.find(r => r.kind === 'small').paid, '24000000');
 });
-test('한도 차이가 없거나 소액보증금보다 두 한도가 모두 크면 입력 순서와 무관하게 배당한다', () => {
+test('과거 주택가액은 무시하고 입력 순서와 무관하게 배당한다', () => {
   for (const [value, deposit, paid] of [
-    ['48000000', '30000000', 24000000n],
+    ['10000000', '30000000', 24000000n],
     ['50000000', '20000000', 20000000n],
   ]) {
     const data = mixed();
@@ -108,12 +109,13 @@ test('기존 세목의 시행일은 추정하지 않으며 중복·충돌 및 �
   assert.ok(compareLegacy(baseline, [], [tax, tax]).every((r) => r.state === 'review'));
 });
 
-test('연습 사례에서 비용을 바꿔도 주택가액 판정이 유지된다', () => {
+test('연습 사례에서 비용을 바꾸면 순재원과 최우선 한도를 다시 계산한다', () => {
   const data = load('src/lib/auction/examples.ts').practice(3);
   data.enforcementCost = '2000000';
   const result = reviewDistribution(data);
-  assert.equal(result.draft, undefined);
-  assert.match(result.reviews.flatMap((r) => r.issues).join(), /주택가액과 배당 가능액/);
+  assert.equal(result.available, 48000000n);
+  assert.equal(result.draft.rows.find(r => r.kind === 'small').paid, 24000000n);
+  assert.match(result.reviews.flatMap(r => r.reasons).join(), /법원실무제요.*48,000,000원.*24,000,000원/);
 });
 
 test('신규 사건의 세목은 관리자 기준표에 등록된 적용 기간에만 배당한다', () => {

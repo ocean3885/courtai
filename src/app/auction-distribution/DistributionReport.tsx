@@ -63,7 +63,7 @@ export function DistributionReport({ data, result, showDraft, edit, navigate }: 
         <table className={tableStyle} aria-label="배당표 초안">
           <thead><tr><th className="text-left">순위</th><th className="text-left">채권자</th><th className="text-left">배당이유</th><th className="text-left">기준일</th>
           {['신고액','배당기준액','배당액','잔여액','배당비율','미배당액'].map(s => <th className="text-right" key={s}>{s}</th>)}</tr></thead>
-          <tbody>{entries.creditors.map(({row, reason, reported, balance, percent},i) => {
+          <tbody>{entries.creditors.map(({row, original, reason, reported, balance, percent},i) => {
             const review = byKey.get(row.claimKey ?? '');
             const key = JSON.stringify([row.claimKey,i]);
             const expanded = opened === key;
@@ -86,21 +86,21 @@ export function DistributionReport({ data, result, showDraft, edit, navigate }: 
           </tr>
           {expanded && review && <tr id={id}><td colSpan={10} className="whitespace-normal text-left">
             <div className="sticky left-2 w-[calc(100cqw-1.25rem)] max-w-full space-y-2 [overflow-wrap:anywhere]">
-              <ClaimBasis result={result} review={review} date={data.rules?.date} expanded invalid={false} selected={row}/>
+              <ClaimBasis result={result} review={review} date={data.rules?.date} expanded invalid={false} selected={original}/>
               <button type="button" className="text-[#137975] underline" onClick={() => edit(review.creditorIndex,review.key)}>이 채권 수정</button>
             </div>
           </td></tr>}
           </Fragment>;
           })}</tbody>
           <tfoot><tr><td colSpan={5} className="text-left">{surplus ? '채권자 소계' : '합계'}</td>
-            <td className="text-right">{formatWon(draft.rows.reduce((sum,r) => sum + r.claim, 0n))}</td>
+            <td className="text-right">{formatWon(entries.creditors.reduce((sum,{row}) => sum + row.claim, 0n))}</td>
             <td className="text-right">{formatWon(draft.distributed)}</td><td>{formatWon(draft.remainder)}</td><td></td>
-            <td className="text-right">{formatWon(draft.rows.reduce((sum,r) => sum + r.unpaid, 0n))}</td>
+            <td className="text-right">{formatWon(entries.creditors.reduce((sum,{row}) => sum + row.unpaid, 0n))}</td>
           </tr>
           {surplus && <tr>
             <td className="text-left">{surplus.priority}</td><td className="text-left">{surplus.name}</td>
             <td className="text-left">{surplus.reason}</td><td colSpan={3}></td>
-            <td>{formatWon(surplus.amount)}</td><td>{formatWon(0n)}</td><td colSpan={2}></td>
+            <td>{formatWon(surplus.amount)}</td><td>{formatWon(0n)}</td><td>{surplus.percent}</td><td></td>
           </tr>}
           {surplus && <tr><td colSpan={6} className="text-left">합계</td><td>{formatWon(available)}</td><td>{formatWon(0n)}</td><td colSpan={2}></td></tr>}
           </tfoot>
@@ -112,6 +112,14 @@ export function DistributionReport({ data, result, showDraft, edit, navigate }: 
         <p>집행비용 {formatWon(result.cost)} 포함 총 재원 {formatWon(result.proceeds)} · 제외 {excluded}건</p>
         {draft.remainder > 0n && <p className="text-xs text-[#4b6086]">{surplusNotice}</p>}
       </div>
+      {entries.creditors.some(e => e.original.derivativeKind === 'pledge' && e.row.claimKey !== e.original.claimKey) && (
+        <p className="text-xs leading-5 text-[#4b6086]">
+          원 근저당권의 배당액을 질권자와 근저당권자에게 나누어 표시했습니다. 표의 순위는 수령 순서이며 원래 담보권 순위는 계산 근거에서 확인할 수 있습니다.
+        </p>
+      )}
+      {draft.rows.some(row => row.substitute) && <p className="text-xs leading-5 text-[#4b6086]">
+        당해세 대신 변제액은 수령인 명의로 따로 표시하고 나머지 보증금에서 차감했습니다. 원래 신고액은 계산 근거에서 확인할 수 있습니다.
+      </p>}
       <p className="text-xs leading-5 text-[#4b6086]">배당비율과 미배당액은 한도 등을 반영한 배당기준액으로 계산합니다. 한 권리가 여러 순위로 나뉘거나 신고액이 미확인인 경우 —로 표시합니다. 원 미만 잔액은 소수점 잔여분이 큰 순서, 같으면 계산 목록 순서로 배정합니다. 지급·공탁 및 매수인 인수 여부는 별도로 확인하세요.</p>
       {reviews.some(r => r.reasons.some(s => s.includes('공탁') || s.includes('제외') || s.includes('미산입') || s.includes('1/2'))) &&
         <ul className="space-y-1 border-l-2 border-amber-500 pl-3 text-xs text-amber-900">

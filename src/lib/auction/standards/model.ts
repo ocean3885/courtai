@@ -65,5 +65,5 @@ export function bands(
   }));
 }
 
-// 소액임차인 전체의 최우선변제 한도. 산정 기초가 다른 경우의 보류 판단은 review에서 수행한다.
-export const smallTenantCap = (value: bigint) => value / 2n;
+// 법원실무제요 · 주택·상가 공통. 기타 재원을 더하고 집행비용을 뺀 단일 배당재원 기준.
+export const smallTenantCap = (available: bigint) => available / 2n;

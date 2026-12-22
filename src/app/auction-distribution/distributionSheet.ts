@@ -75,7 +75,7 @@ export function distributionPages(data: AuctionCaseV2, result: AuctionReview): S
   if (surplus) {
     const value = amount(surplus.amount);
     columns.push([short('소유자', surplus.name, 34), value, '0', '0', value, String(surplus.priority),
-      surplus.reason, '0', value, '0', '', '']);
+      surplus.reason, '0', value, '0', surplus.percent, '']);
   }
   // The first two bands are labels. Three creditor columns use the remaining width.
   const labels = [3600, 10100];
@@ -127,7 +127,7 @@ export function distributionPages(data: AuctionCaseV2, result: AuctionReview): S
     pages.push({table:{ columnWidths, rows, treatAsChar:true, pageBreak:'NONE', pageBreakBefore:page>0,
       cellMargin:{left:280, right:280, top:65, bottom:65} }});
   }
-  if (paidCreditors.some(({ row: p }) => p.derivativeKind || p.substitute || p.agency || p.recipient)) {
+  if (draft.rows.some(p => p.paid && (p.derivativeKind || p.substitute || p.agency || p.recipient))) {
     notes.push('실제 수령인별 예상 지급액 (공탁액 제외)', ...(draft.payouts ?? []).map(p => p.name + '   ' + amount(p.amount) + '원'));
   }
   const annex = (title: string, content: string) => {

@@ -158,7 +158,6 @@ export function practice(number: Example) {
       });
     }
   }
-  if (number === 3) data.housingValue = data.salePrice;
   if (number === 1 || number === 3) return data;
   const tenant = data.creditors[3];
   data.creditors = [];
@@ -250,7 +249,6 @@ export function practice(number: Example) {
     data.enforcementCost='2000000';
     bank('2022-01-05',7000);
   } else if (number === 105 || number === 119) {
-    data.housingValue=data.salePrice;
     bank('2023-01-05',8000);
     const c=renter('임차인 갑',16000);
     if(number===119){
@@ -258,7 +256,6 @@ export function practice(number: Example) {
       c.events.push({id:'increase',kind:'depositIncrease',amount:'30000000',date:'2024-01-05',note:'증액분 확정일자',source});
     }
   } else if (number === 108) {
-    data.housingValue=data.salePrice;
     bank('2023-05-01',6000);
     for(const name of ['임차인 갑','임차인 을']){
       const c=renter(name,3000);
@@ -299,7 +296,6 @@ export function practice(number: Example) {
     attachment(600,'2020-11-05'); tax(500,'2020-10-05','2020-12-05');
     tax(300,'2020-08-05','2021-02-05',true); bank('2020-09-05',1300);
   } else if (number === 4) {
-    data.housingValue = data.salePrice;
     tax(1200,'2024-11-05','2020-09-05',false,true); bank('2020-10-05',60000,54000);
     const c = tenant.claims[0];
     c.claimedPrincipal = '140000000'; c.facts.depositAmount = verified(c.claimedPrincipal);
@@ -329,7 +325,6 @@ export function practice(number: Example) {
       ownAuction:'no',extinguished:'yes',statementFiled:'yes',partialTransfer:'no',
     }),{laterStatementDate:'2024-12-20',amountAsOf:'2025-06-10'});
   } else if (number === 122) {
-    data.housingValue=data.salePrice;
     insert('임차인 갑','housingTenant',8000,{
       depositAmount:'80000000',rentArrears:'0',deliveryDate:'2020-03-01',moveInDate:'2020-03-01',fixedDate:'2020-03-05',
       possessionMaintained:'no',registrationMaintained:'no',priorLease:'no',corporate:'no',

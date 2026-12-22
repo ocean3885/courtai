@@ -2,6 +2,7 @@ import type { ClaimKindV2 } from '../auction-distribution-v2';
 import { laws } from './standards/model';
 import { monthlyRentMultiplier } from './standards/commercial';
 import { substitutionFrom } from './standards/tax';
+const tenantCapGuide = '법원실무제요에 따라 매각대금에 이자·몰수된 매수신청보증금 등 배당재원을 더하고 집행비용을 뺀 금액의 1/2을 소액임차인 전체의 최우선변제 한도로 적용합니다.';
 export const supportedClaimKinds: readonly ClaimKindV2[] = [
   'mortgage',
   'securityRegistration',
@@ -37,10 +38,10 @@ const tax = {
 };
 export const guides: Partial<Record<ClaimKindV2, Guide>> = {
   commercialTenant: {
-    version: '1.3',
+    version: '1.4',
     basis: laws.commercial,
     entry: '인도일, 사업자등록 신청일, 선행 임차권등기, 배당요구 및 대항요건 유지를 확인합니다. 첫 개시결정 등기 전에 마친 본인 임차권등기가 매각으로 소멸하면 당연배당을 검토합니다. 실제 배당요구일은 선택 입력하며, 등기까지 대항요건을 유지했는지에 따라 순위가 달라집니다. 개시결정 이후 임차권등기는 종기 내 배당요구가 필요합니다.',
-    amount: '환산보증금 = 보증금 + (부가가치세 포함 월 차임 × ' + String(monthlyRentMultiplier) + '). 이 금액으로 적용 범위와 소액임차인 해당 여부를 판단합니다. 월 차임 환산액은 배당받을 보증금에 더하지 않습니다.',
+    amount: '환산보증금 = 보증금 + (부가가치세 포함 월 차임 × ' + String(monthlyRentMultiplier) + '). 이 금액으로 적용 범위와 소액임차인 해당 여부를 판단합니다. 월 차임 환산액은 배당받을 보증금에 더하지 않습니다. ' + tenantCapGuide,
     order: '최우선변제분과 확정일자(또는 임차권등기일)에 따른 잔액을 구분합니다.',
     check: '적용 범위를 벗어나거나 지역 기준을 확인할 수 없으면 별도로 검토합니다.',
   },
@@ -112,13 +113,13 @@ export const guides: Partial<Record<ClaimKindV2, Guide>> = {
     check: '일부 이전·질권, 확정일과 추가 대출, 일반 저당권의 지연손해금 범위를 확인합니다.',
   },
   housingTenant: {
-    version: '2.4',
+    version: '2.5',
     basis: '17~24쪽 · 주택임대차보호법 제3조의2·제3조의3·제8조, ' + laws.housing,
     entry: '인도·전입, 유지 여부와 배당요구를 확인합니다. 첫 개시결정 등기 전에 마친 본인 임차권등기가 매각으로 소멸하면 당연배당을 검토합니다. 실제 배당요구일은 선택 입력하며, 등기까지 대항요건을 유지했는지에 따라 순위가 달라집니다. 개시결정 이후 임차권등기는 종기 내 배당요구가 필요합니다.',
-    amount: '지역·기준일별 보증금 상한으로 소액임차인 여부를 판단합니다. 최우선변제액에는 지역별 보호 한도와 주택가액 제한을 적용합니다. 잔여 보증금 = 인정 보증금 − 최우선변제 대상액. 선순위 담보권 설정일에 따라 보호액이 달라질 수 있습니다.',
+    amount: '지역·기준일별 보증금 상한으로 소액임차인 여부를 판단합니다. 최우선변제액에는 지역별 보호 한도를 적용합니다. ' + tenantCapGuide + ' 잔여 보증금 = 인정 보증금 − 최우선변제 대상액. 선순위 담보권 설정일에 따라 보호액이 달라질 수 있습니다.',
     order: '소액 최우선분은 최우선 임금과 동순위입니다. 잔액은 대항력 발생일과 확정일자 중 늦은 날(임차권등기명령으로 취득·단절된 경우 임차권등기일)을 기준으로 비교합니다.',
     check:
-      '주택가액과 배당 가능액에 각각 1/2 한도를 적용해 최우선변제액이 달라지면 산정 근거가 확인될 때까지 배당표를 보류합니다.',
+      '임대인 소유 대지를 포함하되 토지 저당권 설정 후 신축한 건물은 건물의 환가대금만 적용합니다. 분할매각 시 목적물별 재원과 이미 변제받은 금액을 확인합니다.',
   },
   wage: {
     version: '4.3',

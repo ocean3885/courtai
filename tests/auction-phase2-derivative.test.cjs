@@ -296,3 +296,24 @@ test('질권·대위권 보수적 보류 경계: 특약, 압류 경합, 복수 �
   assert.equal(unlinkedParent.draft, undefined);
   assert.match(unlinkedParent.reviews[0].issues.join(' '), /일부 이전·질권 부기등기/);
 });
+
+test('질권 분리 후 신고 원금이 비어 있으면 원 근저당권의 피담보 원금을 보존한다', () => {
+  const { distributionEntries } = load('src/app/auction-distribution/distributionEntries.ts');
+  const data = prepareCaseForReview(baseCase('50000000', [
+    mortgageCreditor('c1', '은행', '100000000', '120000000'),
+    derivativeCreditor('c2', '질권자', {
+      parentClaimId: 'c1:q1', subType: 'pledge', registrationDate: '2022-03-01',
+      registrationReceipt: '12345', securedAmount: '40000000', maximumAmount: '50000000', derivativeSeizure: 'no',
+    }),
+  ]));
+  const { creditors: [holder, parent] } = distributionEntries(data, reviewDistribution(data));
+  assert.equal(holder.maximum, 120000000n);
+  assert.equal(holder.reported, 40000000n);
+  assert.match(holder.reason, /2022\.03\.01\.제12345호/);
+  assert.equal(parent.reported, 100000000n);
+  assert.deepEqual(parent.parts, [100000000n, 0n, 0n]);
+  assert.equal(parent.maximum, 80000000n);
+  assert.equal(parent.row.claim, 60000000n);
+  assert.equal(parent.row.paid, 10000000n);
+  assert.equal(parent.percent, '16.67 %');
+});

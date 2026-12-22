@@ -67,6 +67,7 @@ function housingCase(cost) {
   tenant.facts.fixedDate = fact('2023-08-06');
   const live = structuredClone(guided);
   delete live.rules;
+  live.editor = 'live';
   live.housingValue = live.salePrice;
   const [m, t] = live.creditors.map((c) => c.claims[0]);
   delete m.facts.securedInterest;
@@ -96,20 +97,16 @@ function housingCase(cost) {
   const available = 50000000n - BigInt(cost);
   for (const result of [a, unified]) {
     const issues = result.reviews.flatMap((r) => r.issues);
-    if (cost === 2000000) {
-      assert.equal(result.draft, undefined);
-      assert.match(issues.join(), /주택가액과 배당 가능액/);
-    } else {
-      assert.ok(result.draft, JSON.stringify([result.issues, issues]));
-      assert.equal(result.draft.distributed + result.draft.remainder, available);
-    }
+    assert.ok(result.draft, JSON.stringify([result.issues, issues]));
+    assert.equal(result.draft.rows.find(r => r.kind === 'small').paid, available / 2n);
+    assert.equal(result.draft.distributed + result.draft.remainder, available);
   }
   assert.equal(b.payout + b.deposit + b.surplus, available);
   console.log(
     '집행비용',
     cost,
     '통합',
-    unified.draft?.rows.map((r) => [r.name, r.kind, r.paid]) ?? '한도 근거 확인 전 보류',
+    unified.draft.rows.map((r) => [r.name, r.kind, r.paid]),
     '통합 전 참고값',
     b.rows.map((r) => [r.name, r.kind, r.paid]),
   );

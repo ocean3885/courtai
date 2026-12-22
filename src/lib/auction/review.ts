@@ -537,13 +537,12 @@ function examine(
 
 function splitTenants(tenants: Tenant[], parts: Part[], available: bigint, data: AuctionCaseV2, catalog: Catalog) {
   const availableCap = smallTenantCap(available);
-  if(data.rules && tenants.some(t=>t.house&&t.small)){
-    const sum=tenants.reduce((n,t)=>n+t.small,0n);
-    const housing=data.housingValue?money(data.housingValue):undefined;
-    if (!housing || min(sum,smallTenantCap(housing))!==min(sum,availableCap)){
-      for(const t of tenants.filter(t=>t.house&&t.small))t.review.issues.push(!housing?
-        '대지 포함 주택가액을 입력하세요.':'주택가액과 배당 가능액의 차이로 최우선변제액이 달라집니다. 주택가액의 절반은 '+formatWon(smallTenantCap(housing))+
-        ', 배당 가능액의 절반은 '+formatWon(availableCap)+'입니다. 산정 근거를 확인할 때까지 배당표를 보류합니다.');
+  if (data.tenantFundNeedsSplit) {
+    const affected = tenants.filter(t => t.small > 0n);
+    if (affected.length) {
+      for (const t of affected) {
+        t.review.issues.push('건물과 대지의 배당재원을 구분해야 합니다. 해당 재원과 기변제액을 확인하기 전에는 전체 금액에 최우선변제 한도를 적용할 수 없습니다.');
+      }
       return;
     }
   }
@@ -552,7 +551,10 @@ function splitTenants(tenants: Tenant[], parts: Part[], available: bigint, data:
   const securities = parts.filter(p => p.kind === 'mortgage' || p.kind === 'fixed').map(p => p.date);
   tenants.forEach(({ review, small, net, fixed, effective, house, converted, increases, eligibleDate, priorityFromLeaseReg }, i) => {
     const amount = shares[i].paid;
-    if (small > amount) review.reasons.push('배당재단 1/2 한도 적용 · 최우선 ' + formatWon(amount));
+    if (small > 0n) review.reasons.push(
+      '법원실무제요 · 실제 배당할 금액 ' + formatWon(available) + ' × 1/2 = 전체 최우선변제 한도 ' +
+      formatWon(availableCap) + ' (원 미만 버림) · 이 임차인 한도 적용액 ' + formatWon(amount),
+    );
     const cutoffs = new Map<string,bigint>();
     if (data.rules && amount) {
       const dates = [...securities,...tenants.filter(t => t.review !== review && t.fixed).map(t => t.fixed > t.effective ? t.fixed : t.effective)];

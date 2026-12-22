@@ -103,11 +103,11 @@ test('목록 금액은 임금 원금 합계와 권리별 입력액을 표시하�
   assert.equal(amountLabel(claim('provisional', { faceAmount: '9000' })), '9000');
   assert.equal(amountLabel(claim('localTax', { taxPrincipal: '5000' })), '5000');
 });
-test('주택가액은 필요한 사건에 한해 안내하고 가압류 요구일은 등기 순서로 구분한다', () => {
+test('주택가액을 요구하지 않고 가압류 요구일은 등기 순서로 구분한다', () => {
   const { data } = taxes();
   data.buildingType = 'housing';
   assert.ok(!caseGuide(data, []).includes('주택가액 (대지 포함)'));
-  assert.ok(caseGuide(data, ['대지 포함 주택가액을 입력하세요.']).includes('주택가액 (대지 포함)'));
+  assert.ok(!caseGuide(data, ['대지 포함 주택가액을 입력하세요.']).includes('주택가액 (대지 포함)'));
   const c = claim('provisional', { registrationDate: '2024-01-10', registrationReceipt: '4', openingReceipt: '5' });
   assert.ok(!claimGuide(c, data, baseline).includes('가압류 배당요구일'));
   c.facts.registrationReceipt = fact('6');

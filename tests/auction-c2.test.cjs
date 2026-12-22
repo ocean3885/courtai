@@ -77,10 +77,20 @@ check('S01 개시 전 요구', [bank(), house({}, early)], /개시결정 등기 
 check('S01 임차권등기', [bank(), house({ leaseRegistrationDate: '2023-04-01' })], /임차권등기/);
 check('S02 두 임차인과 은행', [house(), bank(), house()], [12.5, 25, 12.5]);
 check('S02 동일 가구', [house({ household: '가' }), house({ household: '가' })], /같은 가구/);
-check('S02 한도에 영향을 주는 재원 차이', [house(), bank()], /주택가액과 배당 가능액/, {
+check('S02 과거 주택가액이 순재원보다 커도 순재원 기준', [house(), bank()], [25,25], {
   changes: { housingValue: '60000000' },
 });
 check('S02 한도에 영향 없는 재원 차이', [house(), bank()], [30, 30], { fund: 70, changes: { housingValue: '80000000' } });
+for (const [label, tenant] of [['주택', house], ['상가', shop]]) {
+  check(label + ' · 기타 재원과 비용을 반영한 홀수 금액의 절반', [tenant(), bank()], [10, 10.000001], {
+    fund: 20.000001,
+    changes: { housingValue: undefined, salePrice: '21000000', otherProceeds: '1000001',
+      fundDetails: ['1','400000','600000','0'], enforcementCost: '2000000' },
+  });
+  check(label + ' · 재원 구분 필요 시 전체 금액으로 산정하지 않음', [tenant(), bank()], /건물과 대지의 배당재원/, {
+    changes: { tenantFundNeedsSplit: true },
+  });
+}
 check('S03 임금과 소액보증금 동순위', [wage(), house()], [20, 10], { fund: 30 });
 check('S03 임금과 소액 안분 후 담보권 잔액', [wage(), house(), bank()], [30, 30, 10], { fund: 70 });
 check('S03 소유자와 사용자 불일치', [wage({ employerName: '을' }), house()], /현재 소유자/);

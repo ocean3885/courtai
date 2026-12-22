@@ -5,6 +5,12 @@ import { isApplication } from '@/lib/auction/participation';
 const compact = (text?: string) => text?.replace(/\s+/g, ' ').trim() ?? '';
 const date = (value: string) => value && value.replaceAll('-', '.') + '.';
 
+export function substitutionReason(target: Part, tax: Part) {
+  const right = target.jeonse ? '주거용 전세권자'
+    : target.label === '임차권등기 보증금' ? '임차권등기 임차인' : '확정일자부임차인';
+  return right + '\n(' + compact(tax.name) + '\n당해세 변제분\n법정기일 ' + date(tax.date) + ')';
+}
+
 export function distributionReason(row: Part, claim?: AuctionClaimV2) {
   if (!claim) return row.label;
   const verified = (key: string) => {
@@ -26,6 +32,9 @@ export function distributionReason(row: Part, claim?: AuctionClaimV2) {
 
   const receipt = verified('registrationReceipt');
   const registration = date(row.date) + (/^\d+$/.test(receipt) ? '제' + receipt + '호' : '');
+  if (claim.kind === 'pledgeSubrogation' && row.kind === 'mortgage') {
+    return row.label + '\n(' + registration + ')';
+  }
   if (row.kind === 'mortgage' || (claim.kind === 'jeonse' && row.kind === 'fixed')) {
     const type = verified('mortgageType');
     const right = claim.kind !== 'mortgage' ? row.label

@@ -11,7 +11,7 @@ import {
   region,
   type Rules,
 } from '@/lib/auction/rules';
-import { baseline, taxList, type Catalog, type TaxKind } from '@/lib/auction/standards';
+import { baseline, smallTenantCap, taxList, type Catalog, type TaxKind } from '@/lib/auction/standards';
 import { useContext, useMemo, useState, type ReactNode } from 'react';
 import {
   type AuctionCaseV2,
@@ -75,7 +75,7 @@ export function CaseBasis({
           {example === 1
             ? '순위 검증용으로 금액과 일부 날짜를 가정했습니다. 종기 후 지방세 추가분은 제외합니다.'
             : example === 3
-              ? '주택가액을 배당 가능액과 같다고 가정한 연습용 사례입니다. 실제 사건에서는 주택가액의 범위를 확인하세요.'
+              ? '집행비용을 공제한 실제 배당할 금액의 절반이 소액임차인 전체의 최우선변제 한도입니다.'
               : example === '6b'
                 ? '가압류 배당액은 원 단위로 안분합니다.'
                 : '자료에 없는 상세 날짜·세목·증빙 조건은 예제용으로 가정했습니다.'}
@@ -102,31 +102,30 @@ export function CaseBasis({
       {showRules &&
         rules &&
         (() => {
-          const hasHousingTenant = data.buildingType === 'housing' || !!data.housingValue || data.creditors.some((c) => c.claims.some((q) => q.kind === 'housingTenant'));
+          const hasTenant = data.creditors.some(c => c.claims.some(q =>
+            q.kind === 'housingTenant' || q.kind === 'commercialTenant'));
           const showBasisBanner = Boolean(data.buildingType && data.buildingType !== 'other');
           const toggleLabel = overrideOpen ? '닫기' : rules.date ? '기준일 변경' : '직접 지정';
           return (
             <div className="space-y-2.5 border-t border-[#dce2e8] pt-2.5 text-[13px]">
-              {hasHousingTenant && (
-                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-                  <div className="min-w-0">
-                    <Field
-                      label={rules.sample ? '주택가액 (대지 포함 · 연습 초기값)' : '주택가액 (대지 포함)'}
-                      type="money"
-                      value={data.housingValue || ''}
-                      onChange={(v) => updateCase('housingValue', v)}
-                    />
-                    <p className="mt-1 text-xs text-[#4b6086]">소액임차인 최우선변제 한도 검토 시 필요합니다.</p>
-                    {data.salePrice && !invalidAmount(data.salePrice) && data.housingValue !== data.salePrice && (
-                      <button
-                        type="button"
-                        className="mt-1 min-h-0! text-xs font-medium text-[#137975] underline"
-                        onClick={() => updateCase('housingValue', data.salePrice)}
-                      >
-                        매각대금 {formatWon(BigInt(data.salePrice))} 적용
-                      </button>
+              {(hasTenant || data.tenantFundNeedsSplit) && (
+                <div className="space-y-1 text-xs leading-5 text-[#4b6086]">
+                  <p>주택·상가 소액임차인 전체의 최우선변제 한도는 실제 배당할 금액의 1/2입니다.
+                    {!data.tenantFundNeedsSplit && review.result.available > 0n && (
+                      <strong className="ml-1 text-[#0d5c59]">
+                        {formatWon(review.result.available)} × 1/2 = {formatWon(smallTenantCap(review.result.available))}
+                      </strong>
                     )}
-                  </div>
+                  </p>
+                  <label className="flex items-start gap-2">
+                    <input type="checkbox" className="mt-1" checked={!!data.tenantFundNeedsSplit}
+                      onChange={e => updateCase('tenantFundNeedsSplit', e.target.checked)} />
+                    건물과 대지의 배당재원을 따로 계산해야 합니다
+                  </label>
+                  <p>임대인 소유 대지는 원칙적으로 포함합니다. 분할매각, 다른 소유자의 대지, 나대지에 저당권 설정 후 신축한 건물 등은 재원 구분이 필요합니다.</p>
+                  {data.tenantFundNeedsSplit && (
+                    <p className="text-amber-900">소액임차인이 있으면 배당표 생성을 보류합니다. 분할매각 시 먼저 변제받은 금액도 확인하세요.</p>
+                  )}
                 </div>
               )}
               {showBasisBanner ? (
@@ -138,7 +137,7 @@ export function CaseBasis({
                           basis.since + ' 시행표',
                           basis.law,
                           '소액 상한 ' + formatWon(basis.threshold),
-                          '최우선 한도 ' + formatWon(basis.limit),
+                          '개별 최우선 한도 ' + formatWon(basis.limit),
                           basis.scope ? '상가 적용 한도 ' + formatWon(basis.scope) : '',
                         ]
                           .filter(Boolean)

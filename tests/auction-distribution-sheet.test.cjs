@@ -25,7 +25,13 @@ test('모든 사례의 배당표와 HWPX는 같은 채권 순서와 연속 잔�
     }
     const pages = distributionPages(data,result);
     const tables = pages.filter(p => p.table);
-    const paidRows = result.draft.rows.filter(r => r.paid > 0n);
+    const paidRows = result.draft.rows.flatMap(r => {
+      const sub = r.substitute ?? 0n;
+      return [
+        ...(sub ? [{ ...r, name: r.beneficiary, paid: sub }] : []),
+        ...(r.paid > sub ? [{ ...r, paid: r.paid - sub }] : []),
+      ];
+    });
     assert.equal(tables.length, Math.max(1, Math.ceil((paidRows.length + Number(result.draft.remainder > 0n)) / 3)));
     let rest = result.available;
     paidRows.forEach((row,i) => {
@@ -92,7 +98,8 @@ test('샘플 1 · 잉여금은 마지막 소유자 열에만 표시하고 별도
   assert.equal(cell(2,'채 권 자'),'소유자 갑');
   assert.equal(cell(2,'배 당 순 위'),'3');
   for (const label of ['원 금','계','배 당 액']) assert.equal(cell(2,label),'99,572,618');
-  assert.equal(cell(2,'배 당 비 율'),'');
+  assert.equal(cell(2,'배 당 비 율'),'100 %');
+  assert.equal(cell(2,'이 유'),'소유자(잉여금)');
   assert.match(cell(2,'공 탁 번 호\n(공 탁 일)'),/년 금제/);
   assert.match(xml,/소유자\(잉여금\)/);
   assert.doesNotMatch(xml,/별도 채무자/);
@@ -231,4 +238,32 @@ test('배당액이 0원인 후순위 채권자는 배당표 열과 HWPX에서 �
   assert.equal(empty.pages.filter((p) => p.table).length, 1);
   assert.equal(empty.cell(0, '채 권 자'), '');
   assert.doesNotMatch(empty.xml, /채권자0/);
+});
+
+test('당해세 일부만 대신 변제하면 같은 순위에서 수령인을 분리하고 잔액을 다음 페이지로 이어간다', () => {
+  const { distributionEntries } = load('src/app/auction-distribution/distributionEntries.ts');
+  const data = practice(4);
+  const tax = data.creditors[0].claims[0];
+  tax.kind = 'localTax';
+  tax.facts.taxItem.value = '재산세';
+  data.creditors[0].name = '시청';
+  data.creditors.splice(1,1);
+  data.salePrice = '150000000';
+  const prepared = prepareCaseForReview(data);
+  const result = reviewDistribution(prepared);
+  const before = structuredClone(result.draft);
+  const { creditors } = distributionEntries(prepared,result);
+  assert.deepEqual(creditors.map(({row, balance}) => [row.name,row.priority,row.claim,row.paid,balance]), [
+    ['임차인 갑',1,48000000n,48000000n,102000000n],
+    ['임차인 갑',2,2000000n,2000000n,100000000n],
+    ['시청',2,10000000n,10000000n,90000000n],
+    ['임차인 갑',3,90000000n,90000000n,0n],
+  ]);
+  assert.ok(creditors.every(e => e.percent === '100 %' && e.row.unpaid === 0n));
+  const pages = distributionPages(prepared,result);
+  assert.equal(pages.filter(p => p.table).length,2);
+  const xml = section(pages);
+  assert.match(xml,/당해세 변제분/);
+  assert.match(xml,/임차인 갑\s+140,000,000원/);
+  assert.deepEqual(result.draft,before);
 });

@@ -47,7 +47,6 @@ export function caseGuide(d: AuctionCaseV2, issues: string[]) {
     if (d.creditors.some((c) => c.claims.some((q) => q.kind.endsWith('Tenant'))))
       need('소재지 (보호 지역)', d.location || d.rules?.zone);
   }
-  if (issues.some((x) => x.includes('대지 포함 주택가액'))) need('주택가액 (대지 포함)', d.housingValue);
   if (d.ownershipTransferDate || d.previousOwnerName || d.rules?.previousAcquired || d.rules?.arrears?.length) {
     need('현재 소유자', d.ownerName);
     need('전 소유자', d.previousOwnerName);

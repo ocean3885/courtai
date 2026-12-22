@@ -206,6 +206,7 @@ export type AuctionClaimV2 = {
 };
 export type AuctionCreditorV2 = { id: string; name: string; claims: AuctionClaimV2[] };
 export type AuctionCaseV2 = {
+  tenantFundNeedsSplit?: boolean;
   priorityDate?: string; housingValue?: string; priorityRegion?: string;
   manualDeposit?: string; manualLimit?: string; manualSource?: string;
   version: 2;
@@ -281,6 +282,7 @@ function validateShape(value: unknown, live: boolean): boolean {
     (data.exampleNumber !== undefined && data.exampleNumber !== 1 && data.exampleNumber !== 3) ||
     (data.housingValue !== undefined && !data.rules) || ['priorityDate','priorityRegion','manualDeposit','manualLimit','manualSource'].some(key => data[key] !== undefined)) return false;
   if (data.version !== 2 ||
+    (data.tenantFundNeedsSplit !== undefined && typeof data.tenantFundNeedsSplit !== 'boolean') ||
     (data.auctionDivision !== undefined && !validText(data.auctionDivision, 20)) ||
     (data.fundDetails !== undefined && (!Array.isArray(data.fundDetails) || data.fundDetails.length !== 4 || !data.fundDetails.every(validMoney))) ||
     (data.priorityDate !== undefined && !validDate(data.priorityDate)) ||

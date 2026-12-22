@@ -162,7 +162,7 @@ export default function AuctionDistributionIntake() {
 
   const reviewsByKey = new Map(result.reviews.map(r=>[r.key,r]));
   const caseMissing = caseGuide(data,[...result.issues,...result.reviews.flatMap(r=>r.issues)]);
-  const caseMoneyError = [data.salePrice,data.otherProceeds,data.enforcementCost,data.housingValue,
+  const caseMoneyError = [data.salePrice,data.otherProceeds,data.enforcementCost,
     data.rules?.previousLimit,...(data.rules?.arrears||[]).map(r=>r.amount)].some(invalidAmount);
   const checks = data.creditors.map((creditor,i)=>creditor.claims.map((claim,j)=>{
     const row=reviewsByKey.get(JSON.stringify([creditor.id,claim.id]));
