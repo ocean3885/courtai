@@ -69,9 +69,9 @@ test('1심 주문 반영 후 삭제 버튼 옆에 요약이 표시되며 원문�
   const { stages, render } = setup();
   stages[0].rules = [];
   stages[0].members = { a: { role: '원고' }, b: { role: '피고' }, c: { role: '피고' }, d: { role: '피고' } };
-  const confirm = nodes(render(), n => n.type === 'button' && text(n) === '이 주문 확인·반영')[0];
+  const choose = nodes(render(), n => n.type === 'button' && text(n) === '피고 전부 부담 (100%)')[0];
   assert.equal(nodes(render(), n => n.type === 'button' && text(n) === '주문 1 삭제').length, 0);
-  confirm.props.onClick();
+  choose.props.onClick();
 
   const header = () => nodes(render(), n => n.type === 'div' && Array.isArray(n.props.children) &&
     n.props.children.some(child => child?.type === 'button' && text(child) === '주문 1 삭제'))[0];
@@ -91,17 +91,18 @@ test('1심 주문 반영 후 삭제 버튼 옆에 요약이 표시되며 원문�
   assert.doesNotMatch(text(header()), /판결문 원문 참고/);
 });
 
-test('화면에서 항소심 주문 확인 → 총비용 선택 → 비율 변경 시 관계별 최종 적용과 1심 참여자 보존', () => {
+test('화면에서 항소심 총비용 선택 → 비율 변경 시 관계별 최종 적용과 1심 참여자 보존', () => {
   const { stages, render, appealSection } = setup();
   stages[1].members = { a: { role: '피항소인' }, c: { role: '항소인' }, d: { role: '항소인' } };
   const click = title => {
     const button = nodes(appealSection(), n => n.type === 'button' && text(n) === title)[0];
     assert(button, title); button.props.onClick();
   };
-  click('이 주문 확인·반영');
-  assert.deepEqual(stages[1].rules[0].right, ['c', 'd']);
   const scope = nodes(appealSection(), n => n.type === 'select')[0];
   scope.props.onChange({ target: { value: '소송총비용' } });
+  assert.deepEqual(stages[1].rules[0].right, ['c', 'd']);
+  assert.equal(stages[1].rules[0].mode, '');
+  assert.match(text(appealSection()), /입력 상태: 입력 중/);
   click('비율로 분담');
   const fractionInputs = nodes(appealSection(), n => n.type === 'input' && n.props.inputMode === 'numeric');
   fractionInputs[0].props.onChange({ target: { value: '2' } });
@@ -122,7 +123,7 @@ test('주문 대상 체크박스는 참여자 목록과 독립적이며 부담 �
   const buttons = title => nodes(appealSection(), n => n.type === 'button' && text(n) === title);
   assert.equal(buttons('신청인 전부 부담 (100%)').length, 0);
   assert.equal(buttons('원문으로 기록').length, 0);
-  buttons('이 주문 확인·반영')[0].props.onClick();
+  buttons('상대방 전부 부담 (100%)')[0].props.onClick();
   Object.assign(stages[1].rules[0], { n: '50', d: '100' });
   const labels = nodes(appealSection(), n => n.type === 'label' && text(n) === 'd');
   nodes(labels[0], n => n.type === 'input')[0].props.onChange({ target: { checked: false } });
@@ -320,4 +321,43 @@ test('신규 반소는 참여자만 지정하고 대상이 다른 두 주문의 
   button('본소·반소 구분').props.onClick();
   assert.deepEqual(stage.rules.map(r => r.right), [['c', 'd'], ['c']]);
   assert.equal(button('본소·반소 동일').props.disabled, true);
+});
+
+for (const level of ['1심', '항소심', '상고심']) {
+  test(level + ' 미선택 주문은 메모만으로 확정되지 않고 부담 방식과 비율을 입력하면 자동 반영된다', () => {
+    const { stages, render } = setup();
+    const stage = stages[level === '1심' ? 0 : 1];
+    Object.assign(stage, { level, rules: [], orderInput: 'pending' });
+    const section = () => nodes(render(), n => n.props.id === 'lc-orders-' + stage.id)[0];
+    const click = title => nodes(section(), n => n.type === 'button' && text(n) === title)[0].props.onClick();
+    assert.match(text(section()), /입력 상태: 미입력/);
+    assert.doesNotMatch(text(section()), /이 주문 확인·반영/);
+    assert.equal(nodes(section(), n => n.type === 'button' && n.props['aria-pressed'] === true).length, 0);
+    nodes(section(), n => n.type === 'textarea')[0].props.onChange({ target: { value: '판결문 확인 중' } });
+    assert.equal(stage.rules[0].mode, '');
+    assert.match(text(section()), /입력 상태: 입력 중/);
+    const { calculateLitigationCosts } = load('src/app/litigation-costs/litigationCalculation.ts');
+    assert.match(calculateLitigationCosts(parties, stages, []).errors.join(' '), /부담 방식을 선택하세요/);
+    click('비율로 분담');
+    assert.match(text(section()), /입력 상태: 입력 중/);
+    const ratio = () => nodes(section(), n => n.type === 'input' && n.props.inputMode === 'numeric');
+    ratio()[0].props.onChange({ target: { value: '1' } });
+    ratio()[1].props.onChange({ target: { value: '3' } });
+    assert.match(text(section()), /입력 상태: 입력 완료/);
+    assert.equal(stage.rules[0].text, '판결문 확인 중');
+    click('각자 부담');
+    assert.equal(stage.rules[0].mode, '각자 부담');
+    assert.equal(stage.rules.length, 1);
+    click('주문 1 삭제');
+    assert.match(text(section()), /입력 상태: 미입력/);
+  });
+}
+
+test('기존 주문 없이 상급심 적용을 해제하면 임의의 부담 방식을 생성하지 않는다', () => {
+  const { stages, render } = setup();
+  Object.assign(stages[0], { rules: [], orderInput: 'inherit' });
+  const skip = nodes(render(), n => n.type === 'label' && text(n).includes('1심 주문 입력 생략'))[0];
+  nodes(skip, n => n.type === 'input')[0].props.onChange({ target: { checked: false } });
+  assert.deepEqual(stages[0].rules, []);
+  assert.equal(stages[0].orderInput, 'pending');
 });

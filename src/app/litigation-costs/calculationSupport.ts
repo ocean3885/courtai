@@ -20,6 +20,7 @@ export function calculationSupportIssues(stages: Stage[], parties?: Party[]): st
         issues.push(`${level} · 모든 당사자가 반소에 참여하면 일부반소 선택을 해제하세요.`);
     }
     stage.rules.forEach((rule, ruleIndex) => {
+      if (!rule.mode) issues.push(`${level} 주문 ${ruleIndex + 1} · 부담 방식을 선택하세요.`);
       if ((!isExpansionStampOrder(stage, rule) && (rule.scope === '선택 비용' || rule.targetStageIds !== undefined || rule.targetCostIds !== undefined)) ||
         rule.leftLiability || rule.rightLiability || rule.mode === '원문만 기록')
         issues.push(`${level} 주문 ${ruleIndex + 1} · 지정 비용 범위·공동소송인 분담·원문 주문은 입력·저장할 수 있습니다. 이 주문의 자동 계산과 PDF 인쇄는 아직 지원하지 않습니다.`);

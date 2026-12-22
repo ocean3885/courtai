@@ -214,6 +214,7 @@ export type AuctionCaseV2 = {
   rules?: Rules;
   exampleNumber?: 1 | 3;
   court: string; caseNumber: string; auctionType: '' | 'compulsory' | 'security'; applicantName: string;
+  auctionDivision?: string; fundDetails?: string[];
   propertyLabel: string; location: string; buildingType: '' | 'housing' | 'commercial' | 'other';
   ownerName: string; debtorName: string; previousOwnerName: string; ownershipTransferDate: string;
   coOwned: '' | 'yes' | 'no'; shareDetails: string;
@@ -281,6 +282,8 @@ function validateShape(value: unknown, live: boolean): boolean {
     (data.exampleNumber !== undefined && data.exampleNumber !== 1 && data.exampleNumber !== 3) ||
     (data.housingValue !== undefined && !data.rules) || ['priorityDate','priorityRegion','manualDeposit','manualLimit','manualSource'].some(key => data[key] !== undefined)) return false;
   if (data.version !== 2 ||
+    (data.auctionDivision !== undefined && !validText(data.auctionDivision, 20)) ||
+    (data.fundDetails !== undefined && (!Array.isArray(data.fundDetails) || data.fundDetails.length !== 4 || !data.fundDetails.every(validMoney))) ||
     (data.priorityDate !== undefined && !validDate(data.priorityDate)) ||
     (data.priorityRegion !== undefined && !has(['', '1', '2', '3', '4', 'manual'], data.priorityRegion)) ||
     (data.manualSource !== undefined && !validText(data.manualSource)) ||

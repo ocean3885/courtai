@@ -1,6 +1,8 @@
 'use client';
 
 import './workspace.css';
+import { DistributionPreview } from './DistributionPreview';
+import { fundDifference, fundLabels } from './distributionSheet';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { useLinkedCase } from './useLinkedCase';
 import { applications, participation } from '@/lib/auction/participation';
@@ -84,6 +86,8 @@ export default function AuctionDistributionIntake() {
 
   const [step, setStep] = useState<StepTab>('case');
   const [activeClaimIdx, setActiveClaimIdx] = useState(0);
+  const [showPreview, setShowPreview] = useState(false);
+  const excessDetails = fundDifference(data) < 0n;
   const [showLoadModal, setShowLoadModal] = useState(false);
   const [showExampleModal, setShowExampleModal] = useState(false);
   const [showGuideModal, setShowGuideModal] = useState(false);
@@ -575,7 +579,9 @@ export default function AuctionDistributionIntake() {
 
   return (
     <div className="auction-workspace w-full px-4 py-3 text-[#17365d] md:px-6">
-      <style>{'@media print { @page { size: A4 landscape; margin: 10mm; } }'}</style>
+      {showPreview && result.draft && !excessDetails
+        ? <DistributionPreview data={prepared} result={result} onClose={() => setShowPreview(false)} />
+        : <style>{'@media print { @page { size: A4 landscape; margin: 10mm; } }'}</style>}
 
       {/* 상단 2단 sticky 툴바 + 폴더형 3단계 탭 */}
       <div className="auction-no-print md:sticky md:top-14 z-20 mb-3 overflow-hidden rounded-[4px] border border-[#dce2e8] bg-white/95 backdrop-blur">
@@ -867,6 +873,26 @@ export default function AuctionDistributionIntake() {
               <CaseBasis data={data} updateCase={updateCase} review={review} frozen={frozen} section="rules" />
             </section>
 
+            <details className="rounded border border-[#dce2e8] bg-white p-3.5" open={excessDetails || undefined}>
+              <summary className="cursor-pointer text-sm font-bold text-[#17365d]">▪ 배당표 기재사항 · 부동산의 표시 (선택)</summary>
+              <div className="mt-3 grid gap-2.5 sm:grid-cols-3">
+                <Field label="법원" value={data.court} onChange={v => updateCase('court', v)} />
+                <Field label="담당계" placeholder="경매5계" maxLength={20} value={data.auctionDivision ?? ''} onChange={v => updateCase('auctionDivision', v)} />
+                <SelectField label="경매 종류" value={data.auctionType} options={[
+                  {value:'',label:'선택'}, {value:'security',label:'부동산임의경매'}, {value:'compulsory',label:'부동산강제경매'},
+                ]} onChange={v => updateCase('auctionType', v as AuctionCaseV2['auctionType'])} />
+              </div>
+              <div className="mt-3 [&_textarea]:min-h-24">
+                <Field type="memo" label="부동산의 표시 (별지)" placeholder="물건별 소재지, 지번, 면적, 건물 내역 등을 입력하세요." value={data.propertyLabel} onChange={v => updateCase('propertyLabel', v)} />
+              </div>
+              <p className="mt-3 text-xs text-[#4b6086]">위 기타 배당재원 합계에 포함된 금액만 구분해 입력하세요. 차액은 기타(미분류)로 표시됩니다.</p>
+              <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                {fundLabels.map((label,i) => <Field key={label} type="money" label={label} value={data.fundDetails?.[i] ?? ''}
+                  onChange={v => updateCase('fundDetails', fundLabels.map((_,j) => i === j ? v : data.fundDetails?.[j] ?? ''))} />)}
+              </div>
+              {excessDetails && <p role="alert" className="text-sm text-red-700">세부 금액이 기타 배당재원 합계를 초과합니다. 명세를 확인하세요.</p>}
+            </details>
+
             {/* 카드 3: 소유권 이전·전 소유자 체납국세·기타 (기본 접힘) */}
             <details
               open={ownershipOpen}
@@ -877,7 +903,6 @@ export default function AuctionDistributionIntake() {
               </summary>
               <div className="mt-3 space-y-2.5">
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-                  <Field label="법원" value={data.court} onChange={(value) => updateCase('court', value)} />
                   <Field label="채무자" value={data.debtorName} onChange={(value) => updateCase('debtorName', value)} />
                   <Field label="현재 소유자" value={data.ownerName} onChange={(value) => updateCase('ownerName', value)} />
                   <Field
@@ -1790,8 +1815,11 @@ export default function AuctionDistributionIntake() {
               >
                 ← ② 채권자·권리 입력
               </button>
-              <button type="button" className={primaryButton} onClick={() => window.print()}>
-                인쇄
+              {(!result.draft || excessDetails) && <span className="text-xs text-amber-900">
+                {excessDetails ? '① 사건·기준에서 기타 배당재원 명세를 확인하세요.' : '배당표 계산을 완료하면 미리볼 수 있습니다.'}
+              </span>}
+              <button type="button" className={primaryButton} disabled={!result.draft || excessDetails} onClick={() => setShowPreview(true)}>
+                배당표 미리보기
               </button>
             </nav>
           </div>

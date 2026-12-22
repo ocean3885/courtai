@@ -30,7 +30,7 @@ export function OrderOverview({ stages, parties, label, unsupported, locate }: P
           const inherited = s.orderInput === 'inherit';
           if (!s.rules.length) return <tr key={s.id}>
             <th scope="row"><button type="button" onClick={() => locate('lc-orders-' + s.id)}>{level(i)} 설정</button></th>
-            <td colSpan={3}>{inherited ? '상급심 주문 적용 · 종전 주문 생략' : '판결문에 따라 주문을 확인하고 반영하세요.'}</td>
+            <td colSpan={3}>{inherited ? '상급심 주문 적용 · 종전 주문 생략' : '판결문에 맞는 부담 방식을 선택하세요.'}</td>
             <td>{inherited ? '생략' : '미입력'}</td>
           </tr>;
           return s.rules.map((r, j) => {
@@ -46,8 +46,8 @@ export function OrderOverview({ stages, parties, label, unsupported, locate }: P
                 r.appealPart && r.appealPart + ' 불복분'].filter(Boolean).join(' · ')}</td>
               <td>{orderDescription(r, sides)}</td>
               <td>{issues.length ? <button type="button" className="lc-order-warning" title={issues.join(' ')}
-                onClick={() => locate(orderInputId(s.id, r.id))}>{issues.some(m => m.includes('중복')) ? '중복 확인' : '입력 확인'}</button>
-                : limited ? '기록 전용' : '입력됨'}</td>
+                onClick={() => locate(orderInputId(s.id, r.id))}>{issues.some(m => m.includes('중복')) ? '중복 확인' : '입력 중'}</button>
+                : limited ? '기록 전용' : '입력 완료'}</td>
             </tr>;
           });
         })}</tbody>

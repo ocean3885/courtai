@@ -19,6 +19,11 @@ export function suggestedOrder(stage: Stage, parties: Party[], index: number, id
   };
 }
 
+// Prefill participants and scope only. Neither liability nor a ratio may be inferred from editing those fields.
+export function blankOrder(stage: Stage, parties: Party[], index: number, id: string): Rule {
+  return { ...suggestedOrder(stage, parties, index, id), mode: '', n: '', d: '' };
+}
+
 export function patchOrder(stage: Stage, rule: Rule, patch: Partial<Rule>): Rule[] {
   const updated = { ...rule, ...patch, id: rule.id };
   for (const side of ['left', 'right'] as const) {
@@ -75,12 +80,13 @@ export function orderDescription(rule: Rule, { left = '신청인 측', right = '
       if (d === BigInt(0) || n > d) return '부담 비율 입력 확인 필요';
       return `${left} ${n}/${d} · ${right} ${d - n}/${d}`;
     }
-    default: return rule.mode;
+    default: return rule.mode || '부담 방식 미선택';
   }
 }
 
 export function orderIssues(stage: Stage, rule: Rule, parties: Party[]): string[] {
   const issues: string[] = [];
+  if (!rule.mode) issues.push('부담 방식을 선택하세요.');
   const counterIds = counterPartyIds(stage, parties);
   if (counterIds && rule.claim === '반소' && [...rule.left, ...rule.right].some(id => !counterIds.includes(id)))
     issues.push(isNewAppealCounter(stage) ? '신규 반소의 부담 주문에는 반소 당사자를 지정하세요.' : '일부반소의 부담 주문에는 반소 당사자를 지정하세요.');

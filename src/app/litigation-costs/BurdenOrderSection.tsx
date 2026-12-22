@@ -6,7 +6,7 @@ import { isReviewBurdenMode, reviewBurdenBasis, reviewBurdenClaim, reviewBurdenD
 import { counterPartyIds } from './appealCounter';
 import { isApplicantSideParty, type Cost, type Party, type Rule, type Stage, stageLevel } from './caseInput';
 import { burden } from './costReview';
-import { canSplitPartyOrder, splitPartyOrder, orderInputId, separateBurdenPreset, judgmentSides, splitClaimOrders, matchingClaimTargets, canSelectOrderParty, conflictingOrderPairs, orderDescription, orderIssues, orderScopeIssues, patchOrder, percentageFraction, suggestedOrder, summarizeOrders } from './burdenOrders';
+import { blankOrder, canSplitPartyOrder, splitPartyOrder, orderInputId, separateBurdenPreset, judgmentSides, splitClaimOrders, matchingClaimTargets, canSelectOrderParty, conflictingOrderPairs, orderDescription, orderIssues, orderScopeIssues, patchOrder, percentageFraction, suggestedOrder, summarizeOrders } from './burdenOrders';
 import { calculationSupportIssues } from './calculationSupport';
 import { isExpansionStampOrder } from './claimExpansions';
 import { stampCostLabel } from './stampCosts';
@@ -84,6 +84,7 @@ function ClaimControls({ stage, rules, sides, linked, update }: {
   const modes = burdenModes(sides);
   const chip = button + ' aria-pressed:border-blue-600 aria-pressed:bg-blue-50 aria-pressed:text-blue-900 disabled:opacity-50';
   const preview = (rule: Rule) => {
+    if (!rule.mode) return rule.claim + ' 부담 방식 미선택';
     const part = rule.claim + '에 관한 부분은 ';
     if (rule.mode === '각자 부담') return part + '각자 부담한다.';
     if (rule.mode === '비율로 분담') return part + orderDescription(rule, sides);
@@ -121,6 +122,7 @@ function ClaimControls({ stage, rules, sides, linked, update }: {
           <label className="lc-field font-semibold"><span>{rule.claim} 부담 방식</span>
             <select className={input} aria-label={rule.claim + ' 부담 방식'} value={rule.mode}
               onChange={e => change({ mode: e.target.value })}>
+              <option value="" disabled>부담 방식 선택</option>
               {modes.map(([value, title]) => <option key={value} value={value}>{title}</option>)}
             </select>
           </label>
@@ -129,7 +131,7 @@ function ClaimControls({ stage, rules, sides, linked, update }: {
       })}
     </div>}
     <div aria-live="polite" className="space-y-1 rounded-lg bg-blue-50 p-3 text-sm text-blue-950">
-      <strong>주문 미리보기{!stage.rules.length && ' (반영 전)'}</strong>
+      <strong>주문 미리보기</strong>
       {combined ? <p>{main.scope} 중 본소에 관한 부분은 {main.mode === '1측 전부 부담' ? sides.left : sides.right}가, 반소에 관한 부분은 {counter.mode === '1측 전부 부담' ? sides.left : sides.right}가 각 부담한다.</p>
         : rules.map(rule => <p key={rule.id}>{rule.scope} 중 {preview(rule)}</p>)}
     </div>
@@ -147,7 +149,7 @@ function OrderEditor({ stage, stages, index, rule, parties, label, change, sides
   const filingIds = counterPartyIds(stage, parties);
   const counterOnly = Boolean(filingIds && rule.claim === '반소');
   const orderParties = (ids: string[]) => counterOnly ? ids.filter(id => filingIds?.includes(id)) : ids;
-  const issues = [...orderIssues(stage, rule, parties), ...orderScopeIssues(rule, stages)];
+  const issues = stage.rules.length ? [...orderIssues(stage, rule, parties), ...orderScopeIssues(rule, stages)] : [];
   const mode = reviewBurdenMode(level);
   const availableModes = mode ? [...modes, [mode, mode] as const] : modes;
   const selectedIds = [...rule.left, ...rule.right];
@@ -267,6 +269,7 @@ function OrderEditor({ stage, stages, index, rule, parties, label, change, sides
       {rule.mode === '원문만 기록' && <p className="rounded bg-amber-50 p-3 text-xs text-amber-900">
         자동 계산과 PDF 인쇄를 하려면 판결문에 맞는 부담 방식을 선택하세요.
       </p>}
+      {!paired && !stage.rules.length && <p className="text-sm font-medium text-blue-800">판결문에 맞는 부담 방식을 선택하세요. 선택과 수정 내용은 자동 반영됩니다.</p>}
       {!paired && <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
         {availableModes.map(([value, title]) => <button key={value} type="button" aria-pressed={rule.mode === value}
           disabled={value === mode && conflictingOrderPairs(stage, { ...rule, claim: reviewBurdenClaim(stage), appealPart: undefined }).length > 0}
@@ -346,7 +349,7 @@ function OrderShare({ rule, owner, applicant }: { rule: Rule; owner: string; app
 function OrderFold({ stage, rule, number, parties, stages, children }: {
   stage: Stage; rule: Rule; number: number; parties: Party[]; stages: Stage[]; children: ReactNode;
 }) {
-  const errors = [...orderIssues(stage, rule, parties), ...orderScopeIssues(rule, stages)];
+  const errors = stage.rules.length ? [...orderIssues(stage, rule, parties), ...orderScopeIssues(rule, stages)] : [];
   // Keep the user's open/closed choice while editing, including after the last error clears.
   const [initiallyOpen] = useState(stage.rules.length <= 1 || errors.length > 0);
   return <details id={orderInputId(stage.id, rule.id)} tabIndex={-1} open={initiallyOpen} className="lc-order-fold">
@@ -385,9 +388,11 @@ export function BurdenOrderSection({ stages, applicationCosts = [], parties, lab
         const level = stageLevel(stage, index);
         const canOmit = index < stages.length - 1;
         const omitted = stage.rules.length === 0 && stage.orderInput === 'inherit';
-        const orders = stage.rules.length ? stage.rules : [suggestedOrder(stage, parties, index, stage.id + '-order')];
+        const incomplete = stage.rules.some(rule => orderIssues(stage, rule, parties).length || orderScopeIssues(rule, stages).length);
+        const status = omitted ? '상급심 주문 적용' : !stage.rules.length ? '미입력' : incomplete ? '입력 중' : '입력 완료';
+        const orders = stage.rules.length ? stage.rules : [blankOrder(stage, parties, index, stage.id + '-order')];
         const sides = judgmentSides(stages, stage, parties);
-        const simple = stage.counter && orders.every(r => !r.appealPart && burdenModes(sides).some(([mode]) => mode === r.mode));
+        const simple = stage.counter && orders.every(r => !r.appealPart && (!r.mode || burdenModes(sides).some(([mode]) => mode === r.mode)));
         const paired = Boolean(simple && orders.length === 2 && ['본소', '반소'].every(claim => orders.some(r => r.claim === claim)));
         const controls = paired || (simple && orders.length === 1 && orders[0].claim === '본소와 반소');
         const linked = Boolean(stage.rules.some(r =>
@@ -396,7 +401,7 @@ export function BurdenOrderSection({ stages, applicationCosts = [], parties, lab
             Object.values(row).some(ref => ref.stageId === stage.id && ref.ruleId === r.id)))));
         return <div key={stage.id} id={'lc-orders-' + stage.id} tabIndex={-1} className="space-y-4 rounded-lg border border-slate-200 bg-slate-50/50 p-4">
           <h3 className="text-sm font-bold text-slate-900">{level} 판결 주문 {stage.number && <span className="font-normal text-slate-500">({stage.number})</span>}</h3>
-          <p className="text-xs font-semibold text-slate-600">입력 상태: {omitted ? '상급심 주문 적용' : stage.rules.length ? '직접 입력' : '미입력'}</p>
+          <p aria-live="polite" className="text-xs font-semibold text-slate-600">입력 상태: {status}</p>
           {(canOmit || omitted) && <label className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700">
             <input type="checkbox" checked={omitted} onChange={e => {
               if (e.target.checked) {
@@ -411,7 +416,7 @@ export function BurdenOrderSection({ stages, applicationCosts = [], parties, lab
                       left: rule.left.filter(id => participating.has(id)),
                       right: rule.right.filter(id => participating.has(id)),
                     }))
-                  : [suggestedOrder(stage, parties, index, crypto.randomUUID())], 'entered', []);
+                  : [], previous?.length ? 'entered' : 'pending', []);
               }
             }} />
             {level} 주문 입력 생략 (상급심 {level === '항소심' ? '소송총비용·항소 이후 총비용' : '소송총비용'} 주문 적용)
@@ -462,24 +467,10 @@ export function BurdenOrderSection({ stages, applicationCosts = [], parties, lab
             <OrderFold stage={stage} rule={rule} number={orderIndex + 1} parties={parties} stages={stages}>
             <OrderEditor sides={sides} paired={paired} stage={stage} stages={stages} index={index} rule={rule} parties={parties} label={label}
               change={patch => onUpdateStageRules(stage.id, patchOrder(stage, rule, patch), 'entered')} />
-            {!stage.rules.length && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-200 bg-blue-50/50 px-3 py-2">
-                <span className="text-xs text-slate-700">
-                  위 {level} 주문 내용을 확인한 뒤 버튼을 눌러 반영하세요.
-                </span>
-                <button
-                  type="button"
-                  className="cursor-pointer rounded-md bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white shadow-2xs transition hover:bg-blue-700"
-                  onClick={() => onUpdateStageRules(stage.id, [rule])}
-                >
-                  이 주문 확인·반영
-                </button>
-              </div>
-            )}
             </OrderFold>
           </div>)}
           {stage.rules.length > 0 && <button type="button" className={button} onClick={() => {
-            const next = suggestedOrder(stage, parties, index, crypto.randomUUID());
+            const next = blankOrder(stage, parties, index, crypto.randomUUID());
             onUpdateStageRules(stage.id, [...stage.rules, { ...next, left: [], right: [] }]);
             locate?.(orderInputId(stage.id, next.id));
           }}>+ 적용 대상이 다른 주문 추가</button>}
