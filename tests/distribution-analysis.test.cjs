@@ -169,6 +169,80 @@ test('conversion, ownership and special rights require review', () => {
   assert.equal(analyze(provisional({ ordinaryRight: 'no' })).pending, 1);
   assert.equal(reviewProvisional({ ...data, ownershipTransferDate: '2024-01-01' }, provisional()).parts[0].status, 'review');
 });
+test('converted provisional pays directly and splits excess within deadline', () => {
+  const timely = analyze(
+    provisional({ convertedToExecution: 'yes' }, { auctionApplicationDate: data.demandDeadline }),
+  );
+  assert.equal(timely.pending, 0);
+  assert.equal(timely.total, 110000000n);
+  assert.deepEqual(
+    timely.rows[0].parts.map((p) => [p.kind, p.amount, p.settlement]),
+    [
+      ['attachment', 80000000n, 'pay'],
+      ['ordinary', 30000000n, 'pay'],
+    ],
+  );
+
+  const late = analyze(
+    provisional({ convertedToExecution: 'yes' }, { auctionApplicationDate: '2024-05-01' }),
+  );
+  assert.equal(late.pending, 0);
+  assert.equal(late.total, 80000000n);
+  assert.deepEqual(
+    late.rows[0].parts.map((p) => [p.kind, p.amount, p.settlement]),
+    [['attachment', 80000000n, 'pay']],
+  );
+
+  const laterTimely = analyze(
+    provisional(
+      { registrationDate: '2024-02-01', convertedToExecution: 'yes' },
+      { auctionApplicationDate: data.demandDeadline },
+    ),
+  );
+  assert.equal(laterTimely.pending, 0);
+  assert.equal(laterTimely.total, 110000000n);
+  assert.ok(laterTimely.rows[0].parts.every((p) => p.settlement === 'pay'));
+
+  const unreported = analyze(
+    provisional(
+      { convertedToExecution: 'yes', reported: 'no' },
+      { auctionApplicationDate: '2024-03-01', claimedPrincipal: '', claimedInterest: '', claimedCosts: '' },
+    ),
+  );
+  assert.equal(unreported.pending, 0);
+  assert.equal(unreported.total, 80000000n);
+  assert.equal(unreported.rows[0].parts[0].settlement, 'pay');
+
+  const withCosts = analyze(
+    provisional(
+      { convertedToExecution: 'yes' },
+      { auctionApplicationDate: '2024-03-01', claimedCosts: '500000' },
+    ),
+  );
+  assert.equal(withCosts.rows[0].parts[0].status, 'candidate');
+  assert.equal(withCosts.rows[0].parts[1].status, 'review');
+
+  const lateLower = analyze(
+    provisional(
+      { convertedToExecution: 'yes', reported: 'no' },
+      { auctionApplicationDate: '2024-05-01', claimedPrincipal: '50000000', claimedInterest: '0', claimedCosts: '0' },
+    ),
+  );
+  assert.equal(lateLower.pending, 0);
+  assert.equal(lateLower.total, 50000000n);
+  assert.doesNotMatch(lateLower.rows[0].parts[0].reason, /미신고/);
+
+  const lateHigher = analyze(
+    provisional(
+      { convertedToExecution: 'yes', reported: 'no' },
+      { auctionApplicationDate: '2024-05-01', claimedPrincipal: '110000000', claimedInterest: '0', claimedCosts: '0' },
+    ),
+  );
+  assert.equal(lateHigher.pending, 0);
+  assert.equal(lateHigher.total, 80000000n);
+  assert.doesNotMatch(lateHigher.rows[0].parts[0].reason, /미신고/);
+  assert.match(lateHigher.rows[0].parts[0].reason, /종기 후 본압류 이전 · 가압류 한도 유지/);
+});
 test('relative mortgage order and separate secured excess', () => {
   const r = analyze(provisional(), lien);
   assert.match(r.rows[0].unsecured.relations[0].relation, /동순위/);

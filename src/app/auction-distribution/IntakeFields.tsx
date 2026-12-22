@@ -244,6 +244,7 @@ export function FactField({
           data-fact-control="true"
           rows={1}
           maxLength={1000}
+          placeholder={definition.placeholder}
           value={current.value}
           onChange={(e) => commit(e.target.value)}
           className={`${inputClass} resize-y`}
@@ -256,6 +257,7 @@ export function FactField({
             type={definition.type}
             maxLength={definition.type === 'date' ? 10 : 1000}
             aria-invalid={!!isInvalidDate}
+            placeholder={definition.placeholder}
             value={current.value}
             onChange={(e) => commit(e.target.value)}
             className={inputClass}

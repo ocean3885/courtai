@@ -162,17 +162,29 @@ export function reviewProvisional(data: AuctionCaseV2, c: AuctionClaimV2) {
     deadline = data.demandDeadline,
     opening = data.firstRegistrationDate;
   const order = receiptOrder(date, v('registrationReceipt'), opening, v('openingReceipt'));
+  const converted = v('convertedToExecution') === 'yes';
+  const convertedDate = c.auctionApplicationDate.trim();
+  const convertedDateValid =
+    converted &&
+    !!convertedDate &&
+    (!date || convertedDate >= date) &&
+    (!data.distributionDate || convertedDate <= data.distributionDate);
+  const convertedTimely = convertedDateValid && !!deadline && convertedDate <= deadline;
   const submitted = v('titleSubmittedDate'),
     obtained = v('titleObtainedDate');
   const proof = !!submitted && !!obtained && obtained <= submitted;
   const expanded = proof && !!deadline && submitted <= deadline && v('titleAttached') === 'yes';
   let excluded = '';
   if (!order) issues.push('가압류와 개시결정의 등기일 및 같은 날 접수번호 확인 필요');
-  else if (order < 0) notes.push('선행 가압류 · 별도 요구 불필요');
+  else if (order < 0) notes.push(convertedDateValid ? '선행 가압류 · 본압류 이전' : '선행 가압류 · 별도 요구 불필요');
   else if (!deadline) issues.push('배당요구 종기 확인 필요');
   else if (date > deadline) excluded = '종기 후 가압류 집행';
+  else if (converted && !convertedDate) {
+    // 본압류 이전일 미입력 오류는 아래에서 별도 안내
+  } else if (convertedTimely) notes.push('후행 가압류 · 종기 내 본압류 이전(경매신청)');
   else if (v('demandFiled') === 'no' && c.demandDate) issues.push('배당요구 여부와 날짜 불일치');
-  else if (v('demandFiled') === 'no' || c.demandDate > deadline) excluded = '후행 가압류 · 종기 내 요구 없음';
+  else if (v('demandFiled') === 'no' || c.demandDate > deadline)
+    excluded = converted ? '후행 가압류 · 종기 내 본압류 이전 또는 배당요구 없음' : '후행 가압류 · 종기 내 요구 없음';
   else if (!c.demandDate) issues.push('후행 가압류의 배당요구일 확인 필요');
   else
     notes.push(
@@ -188,9 +200,14 @@ export function reviewProvisional(data: AuctionCaseV2, c: AuctionClaimV2) {
   if (order === 1 && c.demandDate && c.demandDate < opening) issues.push('경매개시 전 요구의 유효성을 검토하세요.');
   if (data.ownershipTransferDate && date <= data.ownershipTransferDate)
     issues.push('가압류 후 소유권 이전 · 전소유자 책임재산 범위 검토');
-  if (v('ordinaryRight') !== 'yes' || !v('underlyingRight')) issues.push('피보전채권 성격과 우선변제권 소명 여부 확인 필요');
+  if (v('ordinaryRight') !== 'yes') issues.push('피보전채권 성격과 우선변제권 소명 여부 확인 필요');
   if (!v('convertedToExecution')) issues.push('본압류 이전 여부 확인 필요');
-  if (v('convertedToExecution') === 'yes') issues.push('본압류 이전의 집행 범위와 동일 채권 중복 검토');
+  if (converted) {
+    if (!convertedDate) issues.push('본압류 이전일(경매신청일)을 입력하세요.');
+    else if (date && convertedDate < date) issues.push('본압류 이전일은 가압류 등기일 이후여야 합니다.');
+    else if (data.distributionDate && convertedDate > data.distributionDate)
+      issues.push('본압류 이전일은 배당기일 이전이어야 합니다.');
+  }
   if ((submitted && !proof) || (v('titleAttached') === 'yes' && !proof)) issues.push('집행권원 취득일·제출일 확인 필요');
   if (proof && submitted <= deadline && !v('titleAttached')) issues.push('종기 내 집행권원 첨부 신고의 적법성 확인 필요');
   if (proof && submitted > deadline) notes.push('종기 후 집행권원 제출 · 가압류 한도 유지');
@@ -200,17 +217,33 @@ export function reviewProvisional(data: AuctionCaseV2, c: AuctionClaimV2) {
     costs = money(c.claimedCosts);
   const total =
     principal === undefined || interest === undefined || costs === undefined ? undefined : principal + interest + costs;
+  const hasClaimed = Boolean(
+    c.claimedPrincipal.trim() ||
+      (c.claimedInterest.trim() && c.claimedInterest.trim() !== '0') ||
+      (c.claimedCosts.trim() && c.claimedCosts.trim() !== '0'),
+  );
+  const hasReported = v('reported') === 'yes' || (converted && hasClaimed);
+  const convertedExpanded = convertedTimely && hasReported;
+  const canExpand = expanded || convertedExpanded;
   if (!face) issues.push('가압류 청구금액을 확인하세요.');
   let base = face && total !== undefined ? minimum(face, total) : undefined;
-  if (v('reported') === 'no' && !expanded) {
+  if (converted && !hasReported) {
+    base = face;
+    notes.push('본압류 이전 · 가압류 청구금액 적용');
+  } else if (v('reported') === 'no' && !hasReported && !canExpand) {
     base = face;
     notes.push('미신고 · 가압류 청구액 잠정 적용');
     if (total !== undefined && face && total < face)
       issues.push('입력 채권액이 청구액보다 작습니다. 미신고 여부를 확인하세요.');
-  } else if (!total || v('reported') !== 'yes') issues.push('신고 여부와 원금·이자·비용 확인 필요');
-  if (face && total !== undefined && total > face && !expanded) notes.push('가압류 청구금액 한도 적용 · 초과분 제외');
-  if (expanded) notes.push('종기 내 동일 채권 집행권원 첨부 신고');
-  const payout = proof && !!data.distributionDate && submitted <= data.distributionDate && v('paymentProof') === 'yes';
+  } else if (!total || !hasReported) issues.push('신고 여부와 원금·이자·비용 확인 필요');
+  if (face && total !== undefined && total > face && !canExpand)
+    notes.push(converted ? '종기 후 본압류 이전 · 가압류 한도 유지' : '가압류 청구금액 한도 적용 · 초과분 제외');
+  if (convertedExpanded && face && total !== undefined && total > face)
+    notes.push('종기 내 본압류 이전 · 초과분 일반채권 분리');
+  else if (expanded) notes.push('종기 내 동일 채권 집행권원 첨부 신고');
+  const payout =
+    convertedDateValid ||
+    (proof && !!data.distributionDate && submitted <= data.distributionDate && v('paymentProof') === 'yes');
   let settlement: Settlement = payout ? 'pay' : 'deposit';
   if (
     (v('depositStatus') === 'yes' && payout) ||
@@ -232,7 +265,7 @@ export function reviewProvisional(data: AuctionCaseV2, c: AuctionClaimV2) {
       settlement: status === 'candidate' ? settlement : 'review',
     },
   ];
-  if (expanded && face && total && total > face) {
+  if (canExpand && face && total && total > face) {
     const beyond = total - face;
     const uncertain = !!costs || !!excluded;
     parts.push({
@@ -240,7 +273,11 @@ export function reviewProvisional(data: AuctionCaseV2, c: AuctionClaimV2) {
       amount: beyond,
       status: uncertain ? 'review' : status,
       settlement: uncertain || status !== 'candidate' ? 'review' : settlement,
-      reason: uncertain ? '초과분의 비용·별도 참가 범위 확인' : '집행권원상 초과분 · 가압류 선행 효력 제외',
+      reason: uncertain
+        ? '초과분의 비용·별도 참가 범위 확인'
+        : convertedExpanded
+          ? '본압류 이전 초과분 · 가압류 선행 효력 제외'
+          : '집행권원상 초과분 · 가압류 선행 효력 제외',
     });
   }
   const relations = data.creditors.flatMap((creditor, i) =>

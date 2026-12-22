@@ -7,7 +7,6 @@ export const claimKinds = {
   provisional: '가압류채권',
   mortgage: '저당권·근저당권',
   jeonse: '전세권',
-  registeredLease: '등기된 임차권',
   securityRegistration: '담보가등기',
   housingTenant: '주택임차인',
   commercialTenant: '상가건물임차인',
@@ -28,6 +27,7 @@ export type FieldDefinition = {
   type: 'text' | 'date' | 'money' | 'choice' | 'memo';
   options?: readonly { value: string; label: string }[];
   hint?: string;
+  placeholder?: string;
 };
 
 const yesNo = [
@@ -41,34 +41,33 @@ const choice = (key: string, label: string, options = yesNo): FieldDefinition =>
 
 export const claimFields: Record<ClaimKindV2, readonly FieldDefinition[]> = {
   general: [
-    field('titleType','집행권원 종류'), choice('executoryCopy','집행력 확인'),
+    { ...field('titleType','집행권원 종류'), placeholder: '예) 확정판결, 지급명령, 공정증서' }, choice('executoryCopy','집행력 확인'),
     field('titleObtainedDate','집행력 취득일','date'),
     choice('ordinaryRight','일반채권임을 확인'),
     choice('principalOnly','원금만 청구'),
-    choice('interestAllowed','집행권원 및 청구서에 이자·지연손해금 포함'),
-    choice('costAllowed','별도 청구 가능한 비용 확인'),
+    { ...choice('interestAllowed','집행권원 및 청구서에 이자·지연손해금 포함'), hint: '미확인으로 두면 입력한 이자를 포함해 계산합니다. 제외할 때만 ‘아니오’를 선택하세요.' },
+    { ...choice('costAllowed','별도 청구 가능한 비용 확인'), hint: '미확인으로 두면 입력한 비용을 포함해 계산합니다. 제외할 때만 ‘아니오’를 선택하세요.' },
     choice('calculateInterest','단일 연이율로 이자 계산'),
     field('interestRate','연이율 (%)','text','예시 5 또는 4.75 · 365일 단리, 양 끝날 포함, 원 미만 버림'),
-    field('interestStart','이자 기산일','date'), field('interestEnd','이자 산정 종료일','date','비우면 배당기일을 사용합니다.'),
+    field('interestStart','이자 기산일','date'), field('interestEnd','이자 산정 종료일 (선택)','date','비우면 배당기일을 사용합니다.'),
     choice('limited','일부 또는 특정 총액으로 한정 청구'),
     choice('extension','후속 계산서로 적법한 추가 배당요구'),
-    field('applicationWording','경매신청서·배당요구서 청구 문구','memo'),
+    { ...field('applicationWording','청구 문구 메모 (선택)','memo'), placeholder: '예) 경매신청서·배당요구서 청구 문구' },
   ],
   provisional: [
     field('registrationDate','가압류 등기일','date'), field('registrationReceipt','등기 접수번호'),
     field('openingReceipt','첫 경매개시결정 등기 접수번호'),
-    field('faceAmount','가압류 청구금액','money'), field('underlyingRight','피보전채권 종류'),
+    field('faceAmount','가압류 청구금액','money'), { ...field('underlyingRight','피보전채권 종류 (선택)'), placeholder: '예) 대여금, 구상금, 카드대금' },
     choice('ordinaryRight','일반채권임을 확인'),choice('convertedToExecution','본압류로 이전'),
     choice('demandFiled','후행 가압류 배당요구 제출'),
     choice('reported','채권액 신고 여부'),
-    field('titleObtainedDate','집행권원 취득일','date'),field('titleSubmittedDate','집행권원 제출일','date'),
+    field('titleObtainedDate','집행권원 취득일','date'),field('titleSubmittedDate','집행권원 제출일 (선택)','date'),
     choice('titleAttached','동일 채권의 집행권원을 첨부한 적법한 채권신고'),
     choice('paymentProof','지급 가능한 확정판결 등 제출 확인'),
     choice('depositStatus','배당금 공탁 검토'),
   ],
   mortgage: mortgageFields,
   jeonse: [field('registrationDate', '전세권 등기일', 'date'), field('registrationReceipt', '등기 접수번호'), field('depositAmount', '전세금', 'money'), field('propertyScope', '권리 목적물 범위'), choice('survivesSale', '매수인 인수 여부'), choice('alsoTenant', '임차인 지위와 중첩')],
-  registeredLease: [field('registrationDate', '임차권 등기일', 'date'), field('registrationReceipt', '등기 접수번호'), field('depositAmount', '보증금', 'money'), field('propertyScope', '권리 목적물 범위'), choice('survivesSale', '매수인 인수 여부'), choice('alsoTenant', '임차인 지위와 중첩')],
   securityRegistration: [field('registrationDate', '담보가등기일', 'date'), choice('isSecurity', '담보가등기 여부'), field('reportNoticeDate', '채권신고 최고일', 'date'), field('reportDeadline', '신고 기한', 'date'), field('reportDate', '채권신고일', 'date'), field('securedAmount', '피담보채권액', 'money')],
   housingTenant: [field('contractDate', '임대차계약일', 'date'), field('depositAmount', '보증금', 'money'),
     field('household', '가정공동생활 그룹', 'text', '같은 가정은 같은 이름으로 입력하세요. 공란은 개별 계산합니다.'),
@@ -111,7 +110,6 @@ export const guidedFields: Record<ClaimKindV2, readonly FieldDefinition[]> = {
   provisional: [choice('ordinaryDebt', '피보전채권이 일반채권임을 확인'), field('registrationDate', '가압류 등기일', 'date'), field('registrationReceipt', '등기 접수번호'), field('faceAmount', '가압류 청구금액', 'money'), field('underlyingRight', '피보전채권 종류'), choice('convertedToExecution', '본압류로 이전'), field('titleObtainedDate', '집행권원 취득일', 'date'), field('titleSubmittedDate', '집행권원 제출일', 'date'), choice('depositStatus', '배당금 공탁 검토')],
   mortgage: [requestLimit, field('registrationDate', '설정등기일', 'date'), field('registrationReceipt', '등기 접수번호'), field('maximumAmount', '채권최고액', 'money'), field('securedPrincipal', '실제 피담보 원금', 'money'), field('securedInterest', '실제 피담보 이자·지연손해금', 'money'), choice('ownAuction', '이 권리로 경매신청'), field('applicationScope', '경매신청서 청구 범위', 'memo'), field('claimFixedDate', '피담보채권 확정 관련일', 'date'), choice('partialTransfer', '일부 이전 또는 질권 부기등기')],
   jeonse: [choice('residential', '주거용 건물 전세권'), field('registrationDate', '전세권 등기일', 'date'), field('registrationReceipt', '등기 접수번호'), field('depositAmount', '전세금', 'money'), field('propertyScope', '권리 목적물 범위'), choice('survivesSale', '매수인 인수 여부'), choice('alsoTenant', '임차인 지위와 중첩')],
-  registeredLease: [field('registrationDate', '임차권 등기일', 'date'), field('registrationReceipt', '등기 접수번호'), field('depositAmount', '보증금', 'money'), field('propertyScope', '권리 목적물 범위'), choice('survivesSale', '매수인 인수 여부'), choice('alsoTenant', '임차인 지위와 중첩')],
   securityRegistration: [field('registrationDate', '담보가등기일', 'date'), choice('isSecurity', '담보가등기 여부'), field('reportNoticeDate', '채권신고 최고일', 'date'), field('reportDeadline', '신고 기한', 'date'), field('reportDate', '채권신고일', 'date'), field('securedAmount', '피담보채권액', 'money')],
   housingTenant: [...tenantLimits, field('contractDate', '임대차계약일', 'date'), field('depositAmount', '보증금', 'money'), field('deliveryDate', '주택 인도·점유 시작일', 'date'), choice('possessionMaintained', '점유 유지 여부'), field('moveInDate', '전입신고일', 'date'), choice('registrationMaintained', '전입 유지 여부'), field('fixedDate', '확정일자', 'date'), field('leaseRegistrationDate', '임차권등기일', 'date'), field('rentArrears', '연체 차임', 'money')],
   commercialTenant: [...tenantLimits, field('commercialLimit', '상가 적용범위 환산보증금 상한', 'money'), field('contractDate', '임대차계약일', 'date'), field('depositAmount', '보증금', 'money'), field('monthlyRent', '월 차임', 'money'), field('deliveryDate', '건물 인도·점유 시작일', 'date'), choice('possessionMaintained', '점유 유지 여부'), field('businessApplicationDate', '사업자등록 신청일', 'date'), choice('registrationMaintained', '등록 유지 여부'), field('fixedDate', '확정일자', 'date'), field('fixedDateIssuer', '확정일자 부여 기관'), field('leaseRegistrationDate', '임차권등기일', 'date'), field('rentArrears', '연체 차임', 'money')],
@@ -179,7 +177,7 @@ export const eventKinds = {
 export type EventKind = keyof typeof eventKinds;
 export const claimEventKinds: Record<ClaimKindV2, readonly EventKind[]> = {
   general: ['other'], provisional: ['other'], mortgage: ['other','additionalLoan'],
-  jeonse: ['other'], registeredLease: ['depositIncrease', 'other'], securityRegistration: ['other'],
+  jeonse: ['other'], securityRegistration: ['other'],
   housingTenant: ['depositIncrease', 'other'], commercialTenant: ['depositIncrease', 'other'],
   wage: ['wagePeriod', 'subrogation', 'other'],
   nationalTax: ['taxPeriod', 'other'], localTax: ['taxPeriod', 'other'],
@@ -188,7 +186,7 @@ export const claimEventKinds: Record<ClaimKindV2, readonly EventKind[]> = {
 
 export const guidedEventKinds: Record<ClaimKindV2, readonly EventKind[]> = {
   general: ['other'], provisional: ['other'], mortgage: ['other'],
-  jeonse: ['other'], registeredLease: ['depositIncrease', 'other'], securityRegistration: ['other'],
+  jeonse: ['other'], securityRegistration: ['other'],
   housingTenant: ['depositIncrease', 'other'], commercialTenant: ['depositIncrease', 'other'],
   wage: ['wagePeriod', 'subrogation', 'other'],
   nationalTax: ['taxPeriod', 'other'], localTax: ['taxPeriod', 'other'],

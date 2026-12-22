@@ -44,7 +44,15 @@ export function distributionEntries(data: AuctionCaseV2, result: AuctionReview) 
     const claim = claims.get(row.claimKey ?? '');
     const split = (counts.get(row.claimKey ?? '') ?? 0) > 1;
     // A split right has one statement. Only its allocated slices belong in the individual columns.
-    const unreported = claim?.kind === 'provisional' && claim.facts.reported?.value === 'no';
+    const convertedWithClaimed = Boolean(
+      claim?.kind === 'provisional' &&
+        claim.facts.convertedToExecution?.value === 'yes' &&
+        (claim.claimedPrincipal.trim() ||
+          (claim.claimedInterest.trim() && claim.claimedInterest.trim() !== '0') ||
+          (claim.claimedCosts.trim() && claim.claimedCosts.trim() !== '0')),
+    );
+    const unreported =
+      claim?.kind === 'provisional' && claim.facts.reported?.value === 'no' && !convertedWithClaimed;
     const reported = split || unreported ? undefined : statements.get(row.claimKey ?? '') || undefined;
     const parts = unreported ? undefined : components(row, claim, result, reported ?? row.claim);
     const maximum = row.kind === 'mortgage' ? money(claim?.facts.maximumAmount?.value)

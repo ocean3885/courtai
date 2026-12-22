@@ -37,9 +37,7 @@ test('supportedClaimKinds excludes unsupported kinds and keeps all 12 active kin
     'publicCharge',
   ];
   assert.deepEqual([...supportedClaimKinds], expected);
-  for (const excluded of ['registeredLease', 'other']) {
-    assert.equal(supportedClaimKinds.includes(excluded), false);
-  }
+  assert.equal(supportedClaimKinds.includes('other'), false);
 });
 
 test('확인된 주택 복합 사건은 선택 금액을 비워도 배당액 유지', () => {

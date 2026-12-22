@@ -165,21 +165,28 @@ export function claimGuide(c: AuctionClaimV2, d: AuctionCaseV2, catalog: Catalog
         if (v('claimFixedDate')) requireFacts('fixedReason');
         if (v('mortgageType') === 'ordinary' && Number(v('delayInterest')) > 0) requireFacts('annualDelay');
         break;
-      case 'provisional':
+      case 'provisional': {
+        const converted = v('convertedToExecution') === 'yes';
         requireFacts(
           'registrationDate',
           'faceAmount',
-          'underlyingRight',
           'ordinaryRight',
           'reported',
           'convertedToExecution',
         );
-        if (order === 1 && v('demandFiled') !== 'no') need('가압류 배당요구일', c.demandDate);
+        if (converted) need('본압류 이전일 (경매신청일)', c.auctionApplicationDate);
+        const needsLaterDemand =
+          order === 1 &&
+          v('demandFiled') !== 'no' &&
+          (!converted ||
+            (!!c.auctionApplicationDate && !!d.demandDeadline && c.auctionApplicationDate > d.demandDeadline));
+        if (needsLaterDemand) need('가압류 배당요구일', c.demandDate);
         if (v('reported') === 'yes') need('실제 신고 원금', c.claimedPrincipal);
         if (v('paymentProof') === 'yes' || v('titleSubmittedDate') || v('titleAttached') === 'yes')
           requireFacts('titleObtainedDate', 'titleSubmittedDate');
         if (v('titleSubmittedDate') && v('titleSubmittedDate') <= d.demandDeadline) requireFacts('titleAttached');
         break;
+      }
       case 'general':
         if (c.participationRoute === 'auction') need('경매신청일', c.auctionApplicationDate);
         else {
@@ -189,10 +196,8 @@ export function claimGuide(c: AuctionClaimV2, d: AuctionCaseV2, catalog: Catalog
         }
         need('신고 원금', c.claimedPrincipal);
         requireFacts('titleType', 'executoryCopy', 'titleObtainedDate', 'ordinaryRight', 'principalOnly', 'limited');
-        if (v('principalOnly') !== 'yes') {
-          if (Number(c.claimedInterest) || v('calculateInterest') === 'yes') requireFacts('interestAllowed');
-          if (v('calculateInterest') === 'yes') requireFacts('interestRate', 'interestStart');
-          if (Number(c.claimedCosts)) requireFacts('costAllowed');
+        if (v('principalOnly') !== 'yes' && v('calculateInterest') === 'yes') {
+          requireFacts('interestRate', 'interestStart');
         }
         if (v('limited') === 'yes') {
           need('최초 신청액', c.initialRequestedAmount);
@@ -213,8 +218,8 @@ export function claimGuide(c: AuctionClaimV2, d: AuctionCaseV2, catalog: Catalog
     v('ownAuction') !== 'yes'
   )
     requireFacts('registrationReceipt', 'openingReceipt');
-  if (['jeonse', 'mortgage', 'securityRegistration'].includes(c.kind) && v('registrationDate') && d.creditors.some(owner =>
-    owner.claims.some(other => other !== c && ['jeonse', 'mortgage', 'securityRegistration'].includes(other.kind) &&
+  if (['jeonse', 'mortgage', 'securityRegistration', 'provisional'].includes(c.kind) && v('registrationDate') && d.creditors.some(owner =>
+    owner.claims.some(other => other !== c && ['jeonse', 'mortgage', 'securityRegistration', 'provisional'].includes(other.kind) &&
       other.facts.registrationDate?.value === v('registrationDate')))) requireFacts('registrationReceipt');
   return [...labels];
 }

@@ -34,6 +34,7 @@ export function participation(data: AuctionCaseV2, c: AuctionClaimV2) {
   const earlyLease = lease && data.editor === 'unified' && prior(v('leaseRegistrationDate'));
   const publicDebt = ['nationalTax', 'localTax', 'publicCharge'].includes(c.kind);
   const application = isApplication(c);
+  const converted = c.kind === 'provisional' && v('convertedToExecution') === 'yes';
   const order = receiptOrder(v('registrationDate'), v('registrationReceipt'), first, v('openingReceipt'));
   const secured = c.kind === 'mortgage' || c.kind === 'provisional';
   const registered =
@@ -50,6 +51,9 @@ export function participation(data: AuctionCaseV2, c: AuctionClaimV2) {
     optional = seizure;
   } else if (application) {
     basis = '경매신청';
+    optional = true;
+  } else if (converted) {
+    basis = '가압류 → 본압류 이전';
     optional = true;
   } else if (registered) {
     const reason = lease
@@ -72,8 +76,10 @@ export function participation(data: AuctionCaseV2, c: AuctionClaimV2) {
     c.kind === 'pledgeSubrogation' ? '' : label + ' ' + (date || '미입력') + (timing ? ' (' + timing + ')' : '');
   const explanation = application
     ? '신청일 ' + (c.auctionApplicationDate || '미입력')
-    : earlyLease
-      ? '임차권등기일 ' + v('leaseRegistrationDate')
-      : '';
+    : converted
+      ? '본압류 이전일 ' + (c.auctionApplicationDate || '미입력')
+      : earlyLease
+        ? '임차권등기일 ' + v('leaseRegistrationDate')
+        : '';
   return { basis, record, explanation, optional, earlyLease, application, registered, publicDebt, late };
 }

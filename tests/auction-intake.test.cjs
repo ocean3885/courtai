@@ -12,6 +12,8 @@ const { splitEssentialAndAdvanced } = load('src/app/auction-distribution/claimGr
 const { CaseFacts } = load('src/app/auction-distribution/CaseBasis.tsx');
 const { baseline } = load('src/lib/auction/standards.ts');
 const { newIntake } = load('src/lib/auction/intake.ts');
+const { distributionReason } = load('src/app/auction-distribution/distributionReason.ts');
+const { distributionEntries } = load('src/app/auction-distribution/distributionEntries.ts');
 const {
   collectDistributionDateOptions,
   filterAndSortSavedCases,
@@ -291,4 +293,129 @@ test('불러오기 모달 배당기일 옵션 집계·복합 필터링·정렬 �
     filterAndSortSavedCases(cases, { sort: 'dateAsc' }).map((c) => c.id),
     [1, 3, 2, 4, 5],
   );
+});
+
+test('신규 가압류 기본값 프리셋·피보전채권 선택화·접힘 없음 및 즉시 공탁 배당 확인', () => {
+  const data = {
+    ...newIntake(),
+    salePrice: '100000000',
+    coOwned: 'no',
+    firstRegistrationDate: '2024-03-01',
+    demandDeadline: '2024-05-01',
+    distributionDate: '2024-08-01',
+  };
+  const claim = newClaim(data, 'provisional');
+  assert.equal(claim.facts.ordinaryRight.value, 'yes');
+  assert.equal(claim.facts.convertedToExecution.value, 'no');
+  assert.equal(claim.facts.reported.value, 'no');
+
+  // 선행 가압류는 등기일과 청구금액만 입력해도(피보전채권 종류 미입력) 즉시 공탁 배당 계산 가능
+  claim.facts.registrationDate = fact('2024-01-15');
+  claim.facts.faceAmount = fact('30000000');
+  data.creditors = [{ id: 'p1', name: '가압류권자', claims: [claim] }];
+
+  const reviewed = reviewDistribution(prepareCaseForReview(data));
+  assert.deepEqual(reviewed.issues, []);
+  assert.equal(reviewed.draft?.distributed, 30000000n);
+  assert.equal(reviewed.draft?.deposit, 30000000n);
+
+  const { essential, advanced } = splitEssentialAndAdvanced('provisional', intakeFields.provisional);
+  assert.deepEqual(advanced, []);
+  assert.deepEqual(
+    essential.slice(0, 3).map((f) => f.key),
+    ['registrationDate', 'faceAmount', 'reported'],
+  );
+});
+
+test('신규 가압류 본압류 이전 전환 시 직접 지급·초과분 분리·배당이유 표기 확인', () => {
+  const data = {
+    ...newIntake(),
+    salePrice: '100000000',
+    coOwned: 'no',
+    firstRegistrationDate: '2024-03-01',
+    demandDeadline: '2024-05-01',
+    distributionDate: '2024-08-01',
+  };
+  const claim = newClaim(data, 'provisional');
+  claim.facts.registrationDate = fact('2024-01-15');
+  claim.facts.faceAmount = fact('30000000');
+  claim.facts.convertedToExecution = fact('yes');
+  claim.auctionApplicationDate = '2024-04-01';
+  data.creditors = [{ id: 'p1', name: '가압류권자', claims: [claim] }];
+
+  const baseReviewed = reviewDistribution(prepareCaseForReview(data));
+  assert.deepEqual(baseReviewed.issues, []);
+  assert.equal(baseReviewed.draft?.distributed, 30000000n);
+  assert.equal(baseReviewed.draft?.deposit, 0n);
+  assert.equal(baseReviewed.draft?.payout, 30000000n);
+  assert.match(distributionReason(baseReviewed.draft.rows[0], claim), /가압류채권\(본압류 이전\)/);
+
+  claim.claimedPrincipal = '40000000';
+  const excessReviewed = reviewDistribution(prepareCaseForReview(data));
+  assert.deepEqual(excessReviewed.issues, []);
+  assert.equal(excessReviewed.draft?.distributed, 40000000n);
+  assert.equal(excessReviewed.draft?.deposit, 0n);
+  assert.equal(excessReviewed.draft?.payout, 40000000n);
+  const provisionalRow = excessReviewed.draft.rows.find((r) => r.kind === 'provisional');
+  const generalRow = excessReviewed.draft.rows.find((r) => r.kind === 'general');
+  assert.equal(excessReviewed.draft.rows.length, 2);
+  assert.equal(provisionalRow?.claim, 30000000n);
+  assert.equal(generalRow?.claim, 10000000n);
+  assert.match(distributionReason(provisionalRow, claim), /가압류채권\(본압류 이전\)/);
+  assert.match(distributionReason(generalRow, claim), /본압류 이전 초과분/);
+
+  const { creditors } = distributionEntries(prepareCaseForReview(data), excessReviewed);
+  const provEntry = creditors.find((entry) => entry.row.kind === 'provisional');
+  assert.ok(provEntry?.parts);
+  assert.equal(provEntry.parts[0], 30000000n);
+});
+
+test('신규 일반채권 기본값 프리셋·최소 4칸 입력 계산·이자/비용 자동 보완·접힘 없음 확인', () => {
+  const data = {
+    ...newIntake(),
+    salePrice: '100000000',
+    coOwned: 'no',
+    firstRegistrationDate: '2024-03-01',
+    demandDeadline: '2024-05-01',
+    distributionDate: '2024-08-01',
+  };
+  const claim = newClaim(data, 'general');
+  assert.equal(claim.participationRoute, 'demand');
+  assert.equal(claim.facts.executoryCopy.value, 'yes');
+  assert.equal(claim.facts.ordinaryRight.value, 'yes');
+  assert.equal(claim.facts.principalOnly.value, 'no');
+  assert.equal(claim.facts.limited.value, 'no');
+  assert.equal(claim.facts.calculateInterest.value, 'no');
+
+  // 4칸(배당요구일·신고 원금·집행권원 종류·집행력 취득일)만 입력해도 즉시 배당 계산 완료
+  claim.demandDate = '2024-04-01';
+  claim.claimedPrincipal = '30000000';
+  claim.facts.titleType = fact('확정판결');
+  claim.facts.titleObtainedDate = fact('2024-02-01');
+  data.creditors = [{ id: 'g1', name: '일반채권자', claims: [claim] }];
+
+  const baseReviewed = reviewDistribution(prepareCaseForReview(data));
+  assert.deepEqual(baseReviewed.issues, []);
+  assert.equal(baseReviewed.draft?.distributed, 30000000n);
+
+  // 이자·비용 입력 시 interestAllowed/costAllowed 자동 보완('yes')
+  claim.claimedInterest = '2000000';
+  claim.claimedCosts = '500000';
+  const prepared = prepareCaseForReview(data);
+  const preparedClaim = prepared.creditors[0].claims[0];
+  assert.equal(preparedClaim.facts.interestAllowed.value, 'yes');
+  assert.equal(preparedClaim.facts.costAllowed.value, 'yes');
+  const autoReviewed = reviewDistribution(prepared);
+  assert.deepEqual(autoReviewed.issues, []);
+  assert.equal(autoReviewed.draft?.distributed, 32500000n);
+
+  // 명시적으로 'no' 선택 시 자동 보완하지 않고 제외
+  claim.facts.interestAllowed = fact('no');
+  const excludedReviewed = reviewDistribution(prepareCaseForReview(data));
+  assert.deepEqual(excludedReviewed.issues, []);
+  assert.equal(excludedReviewed.draft?.distributed, 30500000n);
+
+  const { essential, advanced } = splitEssentialAndAdvanced('general', intakeFields.general);
+  assert.deepEqual(advanced, []);
+  assert.equal(essential[0].key, 'titleType');
 });

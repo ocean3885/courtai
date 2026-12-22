@@ -35,7 +35,15 @@ export function distributionReason(row: Part, claim?: AuctionClaimV2) {
   if (claim.kind === 'general' || claim.kind === 'provisional') {
     const attachment = compact(claim.attachmentCaseNumber);
     const title = compact(claim.titleCaseNumber);
-    const right = row.kind === 'provisional' ? '가압류채권' : verified('titleType') || row.label;
+    const converted = claim.kind === 'provisional' && verified('convertedToExecution') === 'yes';
+    const right =
+      row.kind === 'provisional'
+        ? converted
+          ? '가압류채권(본압류 이전)'
+          : '가압류채권'
+        : converted
+          ? '본압류 이전 초과분'
+          : verified('titleType') || row.label;
     return describe(right, attachment || (row.kind === 'provisional' ? registration : ''), title);
   }
   return describe(compact(row.label), date(row.date));

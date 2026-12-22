@@ -77,6 +77,31 @@ export function newClaim(data: AuctionCaseV2, kind: ClaimKindV2) {
       },
     };
   }
+  if (kind === 'provisional') {
+    const preset = (value: string) => ({ value, status: 'verified' as const, source: '' });
+    return {
+      ...base,
+      facts: {
+        ordinaryRight: preset('yes'),
+        convertedToExecution: preset('no'),
+        reported: preset('no'),
+      },
+    };
+  }
+  if (kind === 'general') {
+    const preset = (value: string) => ({ value, status: 'verified' as const, source: '' });
+    return {
+      ...base,
+      participationRoute: 'demand' as const,
+      facts: {
+        executoryCopy: preset('yes'),
+        ordinaryRight: preset('yes'),
+        principalOnly: preset('no'),
+        limited: preset('no'),
+        calculateInterest: preset('no'),
+      },
+    };
+  }
   return base;
 }
 

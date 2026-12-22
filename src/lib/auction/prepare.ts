@@ -31,6 +31,25 @@ function prepareClaim(claim: AuctionClaimV2) {
     next.claimedCosts ||= '0';
     if (claim.kind !== 'general' || facts.calculateInterest?.value !== 'yes') next.claimedInterest ||= '0';
   }
+  if (claim.kind === 'general' && facts.principalOnly?.value !== 'yes') {
+    const hasPositiveDigits = (raw: string) => /^\d{1,15}$/.test(raw) && BigInt(raw) > 0n;
+    const interestRaw = next.claimedInterest?.trim() || '0';
+    const costsRaw = next.claimedCosts?.trim() || '0';
+    if (
+      (hasPositiveDigits(interestRaw) || facts.calculateInterest?.value === 'yes') &&
+      !facts.interestAllowed?.value &&
+      facts.interestAllowed?.status !== 'notApplicable'
+    ) {
+      facts.interestAllowed = { value: 'yes', status: 'verified', source: '미입력 시 이자 포함 기본 적용' };
+    }
+    if (
+      hasPositiveDigits(costsRaw) &&
+      !facts.costAllowed?.value &&
+      facts.costAllowed?.status !== 'notApplicable'
+    ) {
+      facts.costAllowed = { value: 'yes', status: 'verified', source: '미입력 시 비용 포함 기본 적용' };
+    }
+  }
   if (claim.kind === 'general' || claim.kind === 'wage') next.participationRoute ||= 'demand';
   if (['nationalTax', 'localTax'].includes(claim.kind)) {
     if (facts.seizureKind?.value === 'none' && !facts.seizureDate?.value) {
