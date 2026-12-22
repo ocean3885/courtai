@@ -1542,6 +1542,23 @@ export default function AuctionDistributionIntake() {
                                 <UnsecuredCard row={activeRow} />
                               )}
 
+                              {(activeClaim.kind === 'general' || activeClaim.kind === 'provisional') && (
+                                <details key={activeClaim.id} className="rounded border border-[#dce2e8] px-3 py-2">
+                                  <summary className="cursor-pointer text-xs font-medium text-[#4b6086]">
+                                    배당표에 표시할 사건번호 (선택)
+                                    {(activeClaim.attachmentCaseNumber || activeClaim.titleCaseNumber) && ' · 입력됨'}
+                                  </summary>
+                                  <p className="mt-2 text-xs text-[#4b6086]">법원명과 사건번호를 함께 입력하세요. 배당이유에만 표시되며 배당순위나 본압류 이행 판단에는 사용하지 않습니다.</p>
+                                  <div className="mt-2 grid min-w-0 gap-2 sm:grid-cols-2">
+                                    <Field label="가압류 사건번호" maxLength={100} placeholder="예) 대전지법 2024카단1234"
+                                      value={activeClaim.attachmentCaseNumber ?? ''}
+                                      onChange={attachmentCaseNumber => updateClaim(active.id, activeClaim.id, { attachmentCaseNumber })} />
+                                    <Field label="집행권원 사건번호" maxLength={100} placeholder="예) 대전지법 2024차전1234"
+                                      value={activeClaim.titleCaseNumber ?? ''}
+                                      onChange={titleCaseNumber => updateClaim(active.id, activeClaim.id, { titleCaseNumber })} />
+                                  </div>
+                                </details>
+                              )}
                               </MissingLabels.Provider>
                               {!!activeIssues?.length && (
                                 <details className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">

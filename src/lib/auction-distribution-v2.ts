@@ -203,6 +203,7 @@ export type AuctionClaimV2 = {
   participationRoute: '' | 'auction' | 'demand' | 'registration' | 'other';
   auctionApplicationDate: string; demandDate: string; rightReportDate: string;
   evidenceType: string; evidenceDate: string; evidenceSubmittedDate: string;
+  attachmentCaseNumber?: string; titleCaseNumber?: string;
   notes: string; facts: Record<string, Fact>; events: ClaimEvent[];
 };
 export type AuctionCreditorV2 = { id: string; name: string; claims: AuctionClaimV2[] };
@@ -318,6 +319,7 @@ function validateShape(value: unknown, live: boolean): boolean {
       const claim = item as Record<string, unknown>;
       if (!validId(claim.id) || claimIds.has(claim.id) || !has(Object.keys(claimKinds), claim.kind) ||
         !['debtorName', 'evidenceType'].every(key => validText(claim[key], 200)) ||
+        !['attachmentCaseNumber', 'titleCaseNumber'].every(key => claim[key] === undefined || validText(claim[key], 100)) ||
         !validText(claim.notes, 2000) ||
         !['claimedPrincipal', 'claimedInterest', 'claimedCosts', 'initialRequestedAmount', 'laterStatementAmount'].every(key => validMoney(claim[key])) ||
         !['amountAsOf', 'laterStatementDate', 'auctionApplicationDate', 'demandDate', 'rightReportDate', 'evidenceDate', 'evidenceSubmittedDate'].every(key => validDate(claim[key])) ||

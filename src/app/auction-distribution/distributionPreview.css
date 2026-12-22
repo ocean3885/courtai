@@ -3,23 +3,37 @@
   position: relative;
   width: 210mm;
   min-height: 296mm;
-  padding: 26mm 20mm 18mm;
-  font: 10pt/1.25 "Batang", "Noto Serif CJK KR", "Malgun Gothic", serif;
+  padding: 30mm 20mm 14mm;
+  font: 10pt/1.16 "Batang", "Noto Serif CJK KR", "Malgun Gothic", serif;
   color: black;
   background: white;
   overflow-wrap: anywhere;
   word-break: break-all;
 }
 .ad-paper table { table-layout: fixed; width: 100%; border: 1.5pt solid; border-collapse: collapse; text-align: center; }
-.ad-paper td { border: .6pt solid; padding: 1pt 3pt; white-space: pre-wrap; vertical-align: middle; }
-.ad-fund { display: flex; justify-content: space-between; width: 55%; margin-left: 6%; font-variant-numeric: tabular-nums; }
-.ad-paper .ad-number { text-align: right; font-size: 9pt; font-variant-numeric: tabular-nums; }
+.ad-paper td { border: .6pt solid; padding: .65pt 3pt; white-space: pre-wrap; vertical-align: middle; }
+.ad-fund { display: flex; justify-content: space-between; width: 49%; margin-left: 6%; font-size: 10.5pt; font-variant-numeric: tabular-nums; }
+.ad-paper .ad-number { text-align: right; font-size: 10.5pt; padding-right: 6pt; font-variant-numeric: tabular-nums; }
 .ad-paper tr:first-child td { text-align: center; }
-.ad-paper tr:first-child td div:first-child { font-size: 12pt; letter-spacing: .2em; font-weight: bold; }
-.ad-paper tr:first-child td div:nth-child(2), .ad-annex h3 { text-align: center; font-size: 17pt; font-weight: bold; margin: 5pt 0; }
-.ad-paper tr:first-child td div:last-child { font-size: 9pt; }
-.ad-annex { margin-top: 14mm; line-height: 1.65; }
-.ad-page-number { position: absolute; bottom: 9mm; width: 170mm; font-size: 9pt; text-align: center; }
+.ad-paper tr:first-child td div:first-child,
+.ad-paper tr:first-child td div:nth-child(2), .ad-annex h3 {
+  font-size: 14pt;
+  font-weight: bold;
+  text-align: center;
+}
+.ad-paper tr:first-child td div:nth-child(2) { margin: 9pt 0; }
+.ad-paper tr:first-child td div:last-child { text-align: left; font-size: 10pt; }
+.ad-paper tr:last-child td { font-size: 11pt; line-height: 1.5; }
+.ad-annex { margin-top: 14mm; line-height: 1.35; }
+.ad-annex h3 { margin-bottom: 4pt; }
+.ad-annex-content {
+  white-space: pre-wrap;
+  margin-top: 8pt;
+  padding: 12pt 20pt 22pt;
+  border-block: .7pt dashed black;
+  min-height: 18mm;
+}
+.ad-page-number { position: absolute; bottom: 8mm; font-size: 9pt; width: 170mm; font-size: 9pt; text-align: center; }
 @media screen {
   body:has(.ad-preview) { overflow: hidden; }
   .ad-preview { position: fixed; inset: 0; z-index: 200; display: flex; flex-direction: column; background: #e9eef3; color: #17365d; outline: none; }

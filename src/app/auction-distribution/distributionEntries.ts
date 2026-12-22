@@ -1,6 +1,7 @@
 import type { AuctionCaseV2, AuctionClaimV2 } from '@/lib/auction-distribution-v2';
 import { formatPercent } from '@/lib/auction-distribution';
 import type { AuctionReview } from '@/lib/auction/review';
+import { distributionReason } from './distributionReason';
 import type { Part } from '@/lib/auction/priority';
 
 const money = (s?: string) => s && /^\d{1,16}$/.test(s) ? BigInt(s) : 0n;
@@ -50,7 +51,7 @@ export function distributionEntries(data: AuctionCaseV2, result: AuctionReview) 
       : row.kind === 'provisional' ? money(claim?.facts.faceAmount?.value) : 0n;
     balance -= row.paid;
     priority = Math.max(priority, row.priority);
-    return { row, claim, parts, maximum, balance, reported,
+    return { row, reason: distributionReason(row, claim), parts, maximum, balance, reported,
       percent: formatPercent(row.paid, row.claim) };
   });
   if (balance < 0n || balance !== draft.remainder || available - balance !== draft.distributed)

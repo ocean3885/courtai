@@ -14,16 +14,16 @@ export function DistributionPaper({page}: {page: SheetPage}) {
   if (!('table' in page)) return <div className="ad-annex">
     <h3>{page.title}</h3>
     <div className="text-right">{page.reference}</div>
-    <div className="mt-2 whitespace-pre-wrap border-y border-dashed py-5">{page.lines.join('\n')}</div>
+    <div className="ad-annex-content">{page.lines.join('\n')}</div>
   </div>;
   return <table aria-label="배당표">
     <colgroup>{page.table.columnWidths.map((w,i) => <col key={i} style={{width:w/HWPX_BODY_WIDTH*100+'%'}} />)}</colgroup>
     <tbody>{page.table.rows.map((r,i) => <tr key={i} style={{height:(r.height ?? 0)/100+'pt'}}>
       {r.cells.map((cell,j) => <td key={j} colSpan={cell.colSpan} rowSpan={cell.rowSpan}
         className={cell.paraPr === PARA_PR.TABLE_RIGHT ? 'ad-number' : cell.paraPr === PARA_PR.TABLE_CENTER ? '' : 'text-left'}
-        style={{fontSize:cell.charPr === CHAR_PR.TABLE_REMARK ? '8.5pt' : undefined}}>
-        {cell.paragraphs ? cell.paragraphs.map((p,k) => <div key={k}>{p.text}</div>) : cell.colSpan === 3 && cell.text?.startsWith('금 ')
-          ? <div className="ad-fund"><span>금</span><span>{cell.text.slice(1).trim()}</span></div>
+        style={{fontSize:cell.charPr === CHAR_PR.TABLE_REMARK ? '8.5pt' : cell.charPr === CHAR_PR.TABLE_TEXT ? '9.5pt' : undefined}}>
+        {cell.paragraphs ? cell.paragraphs.map((p,k) => <div key={k}>{p.text}</div>) : cell.colSpan === 3 && cell.text?.trimStart().startsWith('금')
+          ? <div className="ad-fund"><span>금</span><span>{cell.text.trim().slice(1).trim()}</span></div>
           : cell.text}
       </td>)}
     </tr>)}</tbody>

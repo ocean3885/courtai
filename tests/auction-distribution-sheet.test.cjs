@@ -92,7 +92,7 @@ test('샘플 1 · 잉여금은 마지막 소유자 열에만 표시하고 별도
   assert.equal(cell(2,'배 당 순 위'),'3');
   for (const label of ['원 금','계','배 당 액']) assert.equal(cell(2,label),'99,572,618');
   assert.equal(cell(2,'배 당 비 율'),'');
-  assert.equal(cell(2,'공 탁 번 호\n(공 탁 일)'),'');
+  assert.match(cell(2,'공 탁 번 호\n(공 탁 일)'),/년 금제/);
   assert.match(xml,/소유자\(잉여금\)/);
   assert.doesNotMatch(xml,/별도 채무자/);
 });
@@ -146,4 +146,67 @@ test('실제 검토 결과에서 한도 적용 전 신고액을 보존하고 분
     result.draft.remainder += 1n;
     assert.throws(() => distributionPages(data,result), /잔액/);
   }
+});
+
+test('배당이유는 해당 권리의 신청 여부와 등기 접수번호, 교부청구, 당해세 판단을 반영한다', () => {
+  const { distributionReason } = load('src/app/auction-distribution/distributionReason.ts');
+  const fact = value => ({status:'verified',value});
+  const c = {kind:'mortgage', demandDate:'2024-12-01', facts:{
+    ownAuction:fact('yes'), mortgageType:fact('maximum'), registrationReceipt:fact('27944'),
+  }};
+  const row = {kind:'mortgage',date:'2013-12-16',label:'담보권',receipt:'27944'};
+  assert.equal(distributionReason(row,c),'신청채권자\n(근저당권\n2013.12.16.제27944호)');
+  c.facts.ownAuction = fact('no');
+  c.facts.registrationReceipt.status = 'unknown';
+  assert.equal(distributionReason(row,c),'배당요구권자\n(근저당권\n2013.12.16.)');
+  const tax = {kind:'localTax',facts:{collectionRequestDate:fact('2024-07-01')}};
+  const ordinary = {kind:'tax',date:'2024-06-10'};
+  assert.equal(distributionReason(ordinary,tax),'교부권자\n(조세 법기 2024.06.10.)');
+  assert.equal(distributionReason({...ordinary,kind:'propertyTax'},tax),'교부권자\n(당해세)');
+  tax.facts.collectionRequestDate.status = 'notApplicable';
+  assert.equal(distributionReason({...ordinary,seizure:'2024-06-11'},tax),'압류권자\n(조세 법기 2024.06.10.)');
+});
+
+test('사건번호는 저장 후 배당이유에만 표시하고 본압류 이행이나 배당액 변경을 유발하지 않는다', () => {
+  const { intakeSave, readIntakeRecord } = load('src/lib/auction/intake.ts');
+  const { prepareSave } = load('src/lib/auction/storage.ts');
+  const data = practice(112);
+  const before = reviewDistribution(prepareCaseForReview(data));
+  const c = data.creditors.flatMap(o=>o.claims).find(c=>c.kind==='provisional');
+  c.attachmentCaseNumber = '전주 24카단12622';
+  c.titleCaseNumber = '서울중앙24가소1920382';
+  const saved = prepareSave(intakeSave(data,1));
+  const opened = prepareCaseForReview(readIntakeRecord(JSON.parse(JSON.stringify(saved))).data);
+  const after = reviewDistribution(opened);
+  assert.deepEqual(after.draft.rows,before.draft.rows);
+  const pages = distributionPages(opened,after);
+  const reasons = pages[0].table.rows.find(r=>r.cells[0].text==='이 유').cells.map(c=>c.text);
+  assert.ok(reasons.includes('가압류채권\n전주 24카단12622\n서울중앙24가소1920382'));
+  assert.match(section(pages),/전주 24카단12622.*서울중앙24가소1920382/s);
+  assert.doesNotMatch(section(pages),/본압류 이행/);
+  c.titleCaseNumber = '긴법원명'.repeat(10)+'2024가소123';
+  const prepared = prepareCaseForReview(data);
+  const long = distributionPages(prepared,reviewDistribution(prepared));
+  assert.match(long[long.length-1].lines.join(''),/2024가소123/);
+  assert.match(section(long),/상세 이유 별지/);
+  c.titleCaseNumber = 'a'.repeat(101);
+  assert.equal(intakeSave(data,1),undefined);
+});
+
+test('배당표는 A4 본문 높이를 지키고 공탁 기입란과 서명란을 실제 지급 정보와 구별한다', () => {
+  const data = prepareCaseForReview(practice(103));
+  Object.assign(data,{court:'전주지방법원',caseNumber:'2025타경123',auctionDivision:'경매5계',
+    otherProceeds:'1000',fundDetails:['','','','']});
+  const pages = distributionPages(data,reviewDistribution(data));
+  const rows = pages[0].table.rows;
+  assert.ok(rows.reduce((sum,r) => sum+r.height,0) <= 66000);
+  const header = rows[0].cells[0].paragraphs;
+  assert.equal(header[0].text.replace(/\s/g,''),data.court);
+  assert.match(header[2].text,/2025타경123.*\(경매5계\)/);
+  assert.match(rows.at(-1).cells[0].text,/2025\. 6\. 10\./);
+  const xml = section(pages);
+  assert.match(xml,/년 금제/);
+  assert.match(xml,/사법보좌관/);
+  assert.doesNotMatch(xml,/전자서명완료/);
+  assert.match(xml,/기타 \(미분류\)/);
 });

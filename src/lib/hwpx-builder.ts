@@ -21,6 +21,7 @@ export const CHAR_PR = {
   TABLE_AMOUNT: 6, // 9pt
   TABLE_REMARK: 7, // 8.5pt
   FOOTNOTE: 8, // 8.5pt
+  FORM_TITLE: 10, // 14pt bold
   MUTED: 9, // 8.5pt gray
 } as const;
 
@@ -315,7 +316,7 @@ function buildHeaderXml(): string {
   };
 
   const charPropsXml = `
-    <hh:charProperties itemCnt="10">
+    <hh:charProperties itemCnt="11">
       ${charProp(CHAR_PR.BODY, 1000)}
       ${charProp(CHAR_PR.TITLE, 1700, { spacing: 5 })}
       ${charProp(CHAR_PR.META, 1050)}
@@ -326,6 +327,7 @@ function buildHeaderXml(): string {
       ${charProp(CHAR_PR.TABLE_REMARK, 850)}
       ${charProp(CHAR_PR.FOOTNOTE, 850)}
       ${charProp(CHAR_PR.MUTED, 850, { color: '#555555' })}
+      ${charProp(CHAR_PR.FORM_TITLE, 1400, { bold: true })}
     </hh:charProperties>`.trim();
 
   const paraProp = (

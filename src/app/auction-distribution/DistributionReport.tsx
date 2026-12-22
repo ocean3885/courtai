@@ -57,8 +57,12 @@ export function DistributionReport({ data, result, showDraft, edit, navigate }: 
         <table className={tableStyle} aria-label="배당표 초안">
           <thead><tr><th className="text-left">순위</th><th className="text-left">채권자</th><th className="text-left">배당이유</th><th className="text-left">기준일</th>
           {['신고액','배당기준액','배당액','잔여액','배당비율','미배당액'].map(s => <th className="text-right" key={s}>{s}</th>)}</tr></thead>
-          <tbody>{entries.creditors.map(({row, reported, balance, percent},i) => <tr key={i}>
-            <td className="text-left">{row.priority}</td><td className="text-left font-semibold text-[#17365d]">{row.name}</td><td className="text-left">{row.label}{row.settlement==='deposit'?' · 공탁':''}{row.derivativeKind && row.derivativeName ? ` · ${row.derivativeKind === 'pledge' ? '질권' : row.derivativeKind === 'fullSubrogation' ? '전부대위' : '일부대위'}: ${row.derivativeName}` : ''}</td><td className="text-left">{row.date || '—'}</td>
+          <tbody>{entries.creditors.map(({row, reason, reported, balance, percent},i) => <tr key={i}>
+            <td className="text-left">{row.priority}</td><td className="text-left font-semibold text-[#17365d]">{row.name}</td><td className="max-w-[18rem] whitespace-pre-line break-all text-left">
+              {reason}
+              {(row.kind === 'propertyTax' || row.kind === 'tax') &&
+                <span className="block text-xs text-[#4b6086]">{row.label}</span>}
+              {row.settlement==='deposit'?' · 공탁':''}{row.derivativeKind && row.derivativeName ? ` · ${row.derivativeKind === 'pledge' ? '질권' : row.derivativeKind === 'fullSubrogation' ? '전부대위' : '일부대위'}: ${row.derivativeName}` : ''}</td><td className="text-left">{row.date || '—'}</td>
             <td className="text-right">{reported === undefined ? '—' : formatWon(reported)}</td>
             <td className="text-right">{formatWon(row.claim)}</td><td className="text-right font-bold text-[#0d5c59]">{formatWon(row.paid)}</td>
             <td className="text-right">{formatWon(balance)}</td><td className="text-right">{percent}</td><td className="text-right">{formatWon(row.unpaid)}</td>
