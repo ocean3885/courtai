@@ -287,22 +287,7 @@ export default function MortgageReview({
           순위 기준 등기일 {r.priorityDate || '미입력'} · 접수번호 {r.receipt || '미입력'}
           {maximum && <> · 피담보채권 확정일 {r.fixedDate ? r.fixedDate + ' · ' + r.fixedReason : '확인 필요'}</>}
         </p>
-        <dl className="grid grid-cols-1 gap-2.5 min-[400px]:grid-cols-2 lg:grid-cols-4">
-          {Object.entries({
-            '입력 채권 합계': r.actual,
-            '담보 범위 내 채권액 (최고액 적용 전)': r.collateral,
-            '신청 범위 반영액': r.recognized,
-            '담보 우선변제 한도 적용액': r.secured,
-            ...(maximum
-              ? { '확정 후 제외 원금': r.after, '최고액 초과분': r.excess, '청구 범위 내 초과분': r.claimedExcess }
-              : {}),
-          }).map(([label, value]) => (
-            <div key={label} className="rounded-[3px] border border-[#dce2e8] bg-white px-2.5 py-1.5">
-              <dt className="text-xs text-[#4b6086]">{label}</dt>
-              <dd className="mt-0.5 font-semibold text-[#17365d] tabular-nums">{money(value)}</dd>
-            </div>
-          ))}
-        </dl>
+        <p className="font-medium text-[#17365d]">입력 채권 합계 {money(r.actual)}</p>
         {r.issues.length > 0 && (
           <ul className="list-disc space-y-1 rounded-[3px] border border-amber-200 bg-amber-50 py-2 pl-6 pr-3 text-xs text-amber-950">
             {r.issues.map((issue) => (

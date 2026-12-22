@@ -110,3 +110,25 @@ test('공탁·공단·대위자 지급분은 제외하고 여러 대신 변제 �
   assert.match(html,/공단 지급 20원/);
   assert.match(html,/대위자 지급 20원/);
 });
+
+test('일부대위는 원 담보권자와 보증기관의 수령액이 지급 명세와 일치한다', () => {
+  const result = reviewDistribution(practice(123));
+  const bank = panel(result,'국민은행');
+  assert.match(bank,/예상 배당액 80,000,000원/);
+  assert.match(bank,/대위자 지급 20,000,000원/);
+  assert.match(bank,/국민은행 예상 총수령액 60,000,000원/);
+  const agency = panel(result,'보증기관');
+  assert.match(agency,/보증기관 예상 총수령액 20,000,000원/);
+  assert.doesNotMatch(agency,/예상 배당액 0원/);
+  for (const payout of result.draft.payouts) {
+    assert.ok(panel(result,payout.name).includes('예상 총수령액 '+payout.amount.toLocaleString('ko-KR')+'원'));
+  }
+});
+
+test('근저당권 상세에서 신고액과 한도, 미산입액을 구분하고 선택적인 배당요구일 누락 안내를 생략한다', () => {
+  const html = panel(reviewDistribution(practice(103)),'신한은행');
+  assert.match(html,/신고액 130,000,000원/);
+  assert.match(html,/채권최고액 120,000,000원/);
+  assert.match(html,/제외된 금액 10,000,000원/);
+  assert.doesNotMatch(html,/배당요구일 미입력/);
+});

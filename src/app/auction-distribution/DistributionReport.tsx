@@ -1,3 +1,5 @@
+import { Fragment, useId, useState } from 'react';
+import { ClaimBasis } from './ClaimBasis';
 import { Analysis } from './Analysis';
 import type { AuctionCaseV2 } from '@/lib/auction-distribution-v2';
 import { distributionEntries, surplusNotice } from './distributionEntries';
@@ -9,7 +11,10 @@ const tableStyle = 'ad-table whitespace-nowrap text-right tabular-nums';
 export function DistributionReport({ data, result, showDraft, edit, navigate }: {
   data: AuctionCaseV2; result: AuctionReview; showDraft: boolean; edit: (index: number, claimKey: string) => void; navigate: (step: number) => void;
 }) {
+  const [opened, setOpened] = useState<string>();
+  const prefix = useId();
   const { issues, reviews, comparisons, draft, available } = result;
+  const byKey = new Map(reviews.map(r => [r.key, r]));
   const entries = showDraft && draft ? distributionEntries(data, result) : undefined;
   const surplus = entries?.surplus;
   const pending = reviews.filter(r => r.issues.length).length;
@@ -49,16 +54,28 @@ export function DistributionReport({ data, result, showDraft, edit, navigate }: 
       </ul>
       <div className="mt-2.5 flex gap-3 font-semibold text-[#137975] underline">
         <button type="button" onClick={() => navigate(0)}>사건정보 수정</button>
-        <button type="button" onClick={() => navigate(1)}>권리 입력으로 이동</button>
+        <button type="button" onClick={() => navigate(1)}>채권 입력으로 이동</button>
       </div>
     </div>}
     {showDraft && draft && entries ? <Analysis key={data.rules?.sample || data.caseNumber} data={data} result={result} draft={draft}>
-      <div className="overflow-x-auto rounded-[4px] border border-[#dce2e8]">
+      <p className="text-xs text-[#4b6086]">채권자명을 선택하면 채권액 산정, 배당순위와 예상 수령액을 확인할 수 있습니다.</p>
+      <div className="overflow-x-auto rounded-[4px] border border-[#dce2e8] [container-type:inline-size]">
         <table className={tableStyle} aria-label="배당표 초안">
           <thead><tr><th className="text-left">순위</th><th className="text-left">채권자</th><th className="text-left">배당이유</th><th className="text-left">기준일</th>
           {['신고액','배당기준액','배당액','잔여액','배당비율','미배당액'].map(s => <th className="text-right" key={s}>{s}</th>)}</tr></thead>
-          <tbody>{entries.creditors.map(({row, reason, reported, balance, percent},i) => <tr key={i}>
-            <td className="text-left">{row.priority}</td><td className="text-left font-semibold text-[#17365d]">{row.name}</td><td className="max-w-[18rem] whitespace-pre-line break-all text-left">
+          <tbody>{entries.creditors.map(({row, reason, reported, balance, percent},i) => {
+            const review = byKey.get(row.claimKey ?? '');
+            const key = JSON.stringify([row.claimKey,i]);
+            const expanded = opened === key;
+            const id = prefix + '-claim-' + i;
+            return <Fragment key={key}><tr>
+            <td className="text-left">{row.priority}</td><td className="text-left font-semibold text-[#17365d]">
+              {review ? <button type="button" className="flex items-center gap-1 text-left text-[#137975] underline underline-offset-2"
+                aria-label={row.name + ' ' + row.priority + '순위 ' + row.label + ' 계산 근거'} aria-expanded={expanded}
+                aria-controls={expanded ? id : undefined} onClick={() => setOpened(expanded ? undefined : key)}>
+                <span aria-hidden="true">{expanded ? '▾' : '▸'}</span>{row.name}
+              </button> : row.name}
+            </td><td className="max-w-[18rem] whitespace-pre-line break-all text-left">
               {reason}
               {(row.kind === 'propertyTax' || row.kind === 'tax') &&
                 <span className="block text-xs text-[#4b6086]">{row.label}</span>}
@@ -66,7 +83,15 @@ export function DistributionReport({ data, result, showDraft, edit, navigate }: 
             <td className="text-right">{reported === undefined ? '—' : formatWon(reported)}</td>
             <td className="text-right">{formatWon(row.claim)}</td><td className="text-right font-bold text-[#0d5c59]">{formatWon(row.paid)}</td>
             <td className="text-right">{formatWon(balance)}</td><td className="text-right">{percent}</td><td className="text-right">{formatWon(row.unpaid)}</td>
-          </tr>)}</tbody>
+          </tr>
+          {expanded && review && <tr id={id}><td colSpan={10} className="whitespace-normal text-left">
+            <div className="sticky left-2 w-[calc(100cqw-1.25rem)] max-w-full space-y-2 [overflow-wrap:anywhere]">
+              <ClaimBasis result={result} review={review} date={data.rules?.date} expanded invalid={false} selected={row}/>
+              <button type="button" className="text-[#137975] underline" onClick={() => edit(review.creditorIndex,review.key)}>이 채권 수정</button>
+            </div>
+          </td></tr>}
+          </Fragment>;
+          })}</tbody>
           <tfoot><tr><td colSpan={5} className="text-left">{surplus ? '채권자 소계' : '합계'}</td>
             <td className="text-right">{formatWon(draft.rows.reduce((sum,r) => sum + r.claim, 0n))}</td>
             <td className="text-right">{formatWon(draft.distributed)}</td><td>{formatWon(draft.remainder)}</td><td></td>
@@ -93,25 +118,23 @@ export function DistributionReport({ data, result, showDraft, edit, navigate }: 
           {reviews.map((r,i) => <li key={i}>{r.reasons.filter(s => /공탁|제외|미산입|1\/2/.test(s)).map(s => <p key={s}>{r.name} · {s}</p>)}</li>)}
         </ul>}
       <details className="rounded border border-[#dce2e8] bg-white px-3 py-2">
-        <summary className="cursor-pointer font-semibold text-[#17365d]">권리별 참가 근거와 배당 내역</summary>
+        <summary className="cursor-pointer font-semibold text-[#17365d]">채권별 참가 근거 및 입력 수정</summary>
         <div className="mt-2 divide-y divide-[#dce2e8]">
           {reviews.map(r => {
             const parts = draft.rows.filter(p => p.claimKey === r.key);
-            const paid = parts.reduce((total,p) => total+p.paid,0n);
+            const linked = draft.rows.some(p => p.derivativeClaimKey === r.key);
             const automatic = r.entry.registered && !r.entry.application && !r.excluded;
             return <article key={r.key} className="py-2 leading-6">
               <div className="flex flex-wrap justify-between gap-x-3 font-semibold text-[#17365d]">
                 <button type="button" className="text-left text-[#137975] underline" onClick={() => edit(r.creditorIndex,r.key)}>
                   {r.name} · {r.title}
                 </button>
-                <span className="tabular-nums">{r.excluded ? '배당 제외' : parts.length ?
-                  '인정 '+formatWon(r.admitted)+' · 배당 '+formatWon(paid) : '원 담보권 배당액에서 분배'}</span>
+                <span>{r.excluded ? '배당 제외' : parts.length ? '배당 참가' : '원 담보권 배당액에서 분배'}</span>
               </div>
-              <p>{automatic && '당연배당 · '}{[r.entry.basis,r.entry.explanation,r.entry.record].filter(Boolean).join(' · ')}</p>
+              <p>{automatic && '당연배당 · '}{[r.entry.basis,r.entry.explanation,
+                r.entry.optional && r.entry.record.endsWith('미입력') ? '' : r.entry.record].filter(Boolean).join(' · ')}</p>
               {r.excluded && <p className="text-amber-900">{r.reasons[0]}</p>}
-              {parts.map((p,i) => <p className="text-xs leading-5 text-[#4b6086]" key={i}>
-                {p.priority}순위 · {p.label} · {formatWon(p.paid)}{p.settlement==='deposit' && ' 공탁'}
-              </p>)}
+              {linked && <ClaimBasis result={result} review={r} expanded invalid={false}/>}
             </article>;
           })}
         </div>
