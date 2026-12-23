@@ -157,8 +157,10 @@ export function reviewClaimRows(data: AuctionCaseV2, extra?: LegacyChecks) {
         row.claim.kind === other.claim.kind ||
         (!!(row.unsecured || other.unsecured) &&
           [row.claim.kind, other.claim.kind].some(
-            (k) => k === 'mortgage' || k === 'housingTenant' || k === 'commercialTenant',
-          ))
+            (k) => k === 'mortgage' || k === 'housingTenant' || k === 'commercialTenant' || k === 'jeonse',
+          )) ||
+        ([row.claim.kind, other.claim.kind].includes('jeonse') &&
+          [row.claim.kind, other.claim.kind].some((k) => k === 'housingTenant' || k === 'commercialTenant'))
       );
     });
     if (row.duplicate)

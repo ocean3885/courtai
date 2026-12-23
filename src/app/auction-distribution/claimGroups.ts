@@ -133,14 +133,13 @@ const splitSpecs: Partial<Record<ClaimKindV2, SplitSpec>> = {
   jeonse: {
     essential: [
       'registrationDate',
-      'registrationReceipt',
       'depositAmount',
       'residential',
       'survivesSale',
       'alsoTenant',
       'propertyScope',
     ],
-    advanced: [],
+    advanced: ['registrationReceipt'],
   },
   publicCharge: {
     essential: [

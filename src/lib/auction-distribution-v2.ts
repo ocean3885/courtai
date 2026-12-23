@@ -128,10 +128,43 @@ const taxChecks = claimFields.nationalTax.filter(f=>['taxScope','surchargeClaime
 export const intakeFields: typeof guidedFields = {
   ...guidedFields,
   publicCharge: [...guidedFields.publicCharge,...seizureFields],
-  jeonse: guidedFields.jeonse.map((f): FieldDefinition => f.key === 'propertyScope'
-    ? { ...f, type:'choice', options:[{value:'',label:'미확인'},{value:'건물 전체',label:'매각 건물 전체'},{value:'부분 재원 확정',label:'건물 일부 · 해당 재원과 참가 채권만 입력함'},{value:'건물 일부',label:'건물 일부 · 재원 미확정'}],
-        hint:'부분 전세권은 미리 배정한 해당 부분의 재원과 참가 채권만 이 사건에 입력하세요. 재원이 미확정이면 배당표를 보류합니다.' }
-    : f.key === 'registrationReceipt' ? { ...f, hint: '같은 날 설정된 권리는 등기 접수번호를 숫자로 입력하세요.' } : f),
+  jeonse: guidedFields.jeonse.map((f): FieldDefinition => {
+    if (f.key === 'propertyScope') {
+      return {
+        ...f,
+        type: 'choice',
+        options: [
+          { value: '', label: '미확인' },
+          { value: '건물 전체', label: '매각 건물 전체' },
+          { value: '부분 재원 확정', label: '건물 일부 · 해당 재원과 참가 채권만 입력함' },
+          { value: '건물 일부', label: '건물 일부 · 재원 미확정' },
+        ],
+        hint: '부분 전세권은 미리 배정한 해당 부분의 재원과 참가 채권만 이 사건에 입력하세요. 재원이 미확정이면 배당표를 보류합니다.',
+      };
+    }
+    if (f.key === 'registrationReceipt') {
+      return { ...f, hint: '같은 날 설정된 권리는 등기 접수번호를 숫자로 입력하세요.' };
+    }
+    if (f.key === 'residential') {
+      return {
+        ...f,
+        hint: '주거용 건물 전세권만 자동 배당(당해세 대신 변제 포함)을 지원합니다. 상가·업무용 전세권은 별도 검토합니다.',
+      };
+    }
+    if (f.key === 'survivesSale') {
+      return {
+        ...f,
+        hint: '후순위 전세권이거나 최선순위 전세권이 종기 내 배당요구로 소멸하면 ‘아니오’를 선택하세요. 매수인 인수 시 배당에서 제외·별도 검토합니다.',
+      };
+    }
+    if (f.key === 'alsoTenant') {
+      return {
+        ...f,
+        hint: '주택임대차보호법상 대항력·확정일자·소액임차인 지위를 겸유한 경우 ‘예’를 선택해 별도 검토하세요.',
+      };
+    }
+    return f;
+  }),
   commercialTenant: [
     ...guidedFields.commercialTenant.map((f): FieldDefinition => {
       if (f.key === 'monthlyRent') {

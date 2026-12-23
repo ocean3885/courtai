@@ -135,6 +135,18 @@ export function newClaim(data: AuctionCaseV2, kind: ClaimKindV2) {
       },
     };
   }
+  if (kind === 'jeonse') {
+    const preset = (value: string) => ({ value, status: 'verified' as const, source: '' });
+    return {
+      ...base,
+      facts: {
+        ...(data.buildingType !== 'commercial' ? { residential: preset('yes') } : {}),
+        survivesSale: preset('no'),
+        alsoTenant: preset('no'),
+        propertyScope: preset('건물 전체'),
+      },
+    };
+  }
   return base;
 }
 

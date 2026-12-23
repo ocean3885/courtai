@@ -316,6 +316,54 @@
       "created_at": "2026-12-23T07:35:52.154Z",
       "sender": "ios",
       "is_cancelled": false
+    },
+    {
+      "id": "d8457e30-dc4f-4e22-8a2c-1d0d2ed23e0f",
+      "role": "agent",
+      "content": "상가건물임차인(`commercialTenant`) 입력폼 전체 정비(방안 A)를 완료했습니다.\n\n### 주요 변경 내역\n\n1. **치명적 결함 해소 (UI 보류 해소)**\n   - [IntakeFields.tsx](https://github.com/ocean3885/courtai/blob/main/src/app/auction-distribution/IntakeFields.tsx#L357-L384), [CaseBasis.tsx](https://github.com/ocean3885/courtai/blob/main/src/app/auction-distribution/CaseBasis.tsx#L569-L573): 종기 후 배당요구 시 `임차권등기일` 하단에 **`임차권등기 없음 (종기 후 배당요구 · 배당 제외 확인)`** 체크박스를 조건부 노출해 `notApplicable` 확인 후 정상 배당 제외 처리가 가능하도록 수정했습니다.\n   - [CaseBasis.tsx](https://github.com/ocean3885/courtai/blob/main/src/app/auction-distribution/CaseBasis.tsx#L671-L690), [AuctionDistributionIntake.tsx](https://github.com/ocean3885/courtai/blob/main/src/app/auction-distribution/AuctionDistributionIntake.tsx#L1740-L1749): 연습 사례 109나 구 저장본의 숨겨진 `claimedPrincipal` 등이 입력 보증금과 충돌할 때 안내 배너와 **`이전 신고액 비우기`** 버튼을 제공합니다.\n\n2. **검증·상태 정합성 보완**\n   - [claims.ts](https://github.com/ocean3885/courtai/blob/main/src/lib/auction/claims.ts#L158-L162): 동일 채권자의 `commercialTenant + 일반채권/가압류` 조합도 중복 채권 감지 대상에 포함했습니다.\n   - [inputGuide.ts](https://github.com/ocean3885/courtai/blob/main/src/app/auction-distribution/inputGuide.ts#L43-L55), [L82-L97](https://github.com/ocean3885/courtai/blob/main/src/app/auction-distribution/inputGuide.ts#L82-L97): `caseGuide`가 건물 유형 불일치(`주택`으로 둔 채 상가임차인 등록 등)를 감지하고, 좌측 목록 `amountLabel`이 보증금 증액·연체차임 공제 후 순보증금을 표시하도록 개선했습니다.\n   - [AuctionDistributionIntake.tsx](https://github.com/ocean3885/courtai/blob/main/src/app/auction-distribution/AuctionDistributionIntake.tsx#L406-L423), [CaseBasis.tsx](https://github.com/ocean3885/courtai/blob/main/src/app/auction-distribution/CaseBasis.tsx#L494-L505): `확정일자` 삭제 시 `fixedDateIssuer`를 자동 정리하고 입력 시 `관할 세무서`를 기본 채움하며, `임차권등기일` 삭제 시 하위 플래그를 정리하고 기존 대항요건이 있을 때만 `본인 등기까지 기존 대항요건 유지`를 노출합니다.\n\n3. **프리셋 · 실시간 환산보증금 요약 · 라벨/배치 정비**\n   - [auction-intake.ts](https://github.com/ocean3885/courtai/blob/main/src/lib/auction-intake.ts#L67-L77): 신규 `commercialTenant`에 `possessionMaintained: 'yes'`, `registrationMaintained: 'yes'`, `priorLease: 'no'` 기본 프리셋을 추가했습니다.\n   - [CaseBasis.tsx](https://github.com/ocean3885/courtai/blob/main/src/app/auction-distribution/CaseBasis.tsx#L649-L756): 실시간 **환산보증금(`보증금 + 월 차임 × 100`) · 지역별 적용 상한 초과/소액임차인 여부 · 연체차임 공제 후 배당 대상 보증금 요약 바**, **건물 유형 원클릭 `'상가건물'` 전환 배너**, 기준표 미수록 기간 안내 문구를 추가했습니다.\n   - [auction-distribution-v2.ts](https://github.com/ocean3885/courtai/blob/main/src/lib/auction-distribution-v2.ts#L135-L171), [claimGroups.ts](https://github.com/ocean3885/courtai/blob/main/src/app/auction-distribution/claimGroups.ts#L50-L67), [AuctionDistributionIntake.tsx](https://github.com/ocean3885/courtai/blob/main/src/app/auction-distribution/AuctionDistributionIntake.tsx#L1486-L1578): `월 차임 (선택)`, `연체 차임 (선택)`, `사업자등록 유지 여부`, `선행 임차권등기 후 임차`, `확정일자 부여 기관` placeholder/힌트, 임차권등기 시 대항요건·확정일자 `(선택)` 표기, `보증금 증액`의 `증액분 확정일자`/`증빙 출처 (필수)` 라벨 및 상가 임차인명 placeholder를 정비했습니다.\n\n4. **회귀 테스트 추가** ([auction-intake.test.cjs](https://github.com/ocean3885/courtai/blob/main/tests/auction-intake.test.cjs#L422-L658))\n   - 프리셋, 필드 순서, 실시간 환산보증금(소액·상한 초과·연체차임), 건물 유형 불일치, 레거시 신고액 배너, 종기 후 `임차권등기 없음` 배당 제외, 임차권등기 조건부 필드, `amountLabel`, `상가임차인 + 일반채권` 중복 감지 테스트를 추가했습니다.\n\n### 검증 결과\n- **경매배당 전체 테스트 (`node --test tests/auction-*.test.cjs`)**: **374 / 374 통과**\n- **TypeScript (`npx tsc --noEmit`)**: 오류 없음\n- **ESLint (수정 파일 9건)**: 오류·경고 없음\n\n이어서 `전세권`이나 `공과금` 입력폼도 같은 방식으로 점검할까요?",
+      "status": "completed",
+      "model": "auto",
+      "client_type": "gemini-bridge",
+      "parent_message_id": "77bd8a98-c853-470e-b621-53aa3b4b067d",
+      "created_at": "2026-12-23T07:40:48.188Z",
+      "sender": "macOS",
+      "is_cancelled": false
+    },
+    {
+      "id": "38670451-8842-484a-afa7-6622e09245fa",
+      "role": "user",
+      "content": "전세권 입력폼 검토 요청",
+      "status": "pending",
+      "model": "auto",
+      "client_type": "gemini-bridge",
+      "parent_message_id": null,
+      "created_at": "2026-12-23T07:42:28.309Z",
+      "sender": "ios",
+      "is_cancelled": false
+    },
+    {
+      "id": "ca430856-f865-4d2c-aeb6-f59b209ad608",
+      "role": "agent",
+      "content": "`전세권` (`jeonse`) 입력폼과 연동 로직을 전체 점검했습니다.  \n동일자 접수번호 비교·당해세 대신 변제·부분 전세권 혼재 차단 등 핵심 배당 계산은 정상 작동하지만, **입력폼 배치·프리셋·중복감지·오류 메시지·목록 금액 정합성 등에서 개선이 필요한 항목 9건**과 **엔진 범위 확장 검토 사항 2건**이 확인되었습니다.\n\n---\n\n### 1. 입력폼 배치 · UX 결함\n\n1. **필드 순서 역전 및 `등기 접수번호` 상시 노출**\n   - [AuctionDistributionIntake.tsx](https://github.com/ocean3885/courtai/blob/main/src/app/auction-distribution/AuctionDistributionIntake.tsx#L1250-L1252): 선택 입력인 **`실제 신고액 (미입력 시 전세금)`** 이 `leadingEssential` 맨 첫 칸에 배치되어 **`배당요구일`·`전세권 등기일`·`전세금`보다 먼저** 나옵니다. (담보가등기는 `trailingEssential`에 배치)\n   - [claimGroups.ts](https://github.com/ocean3885/courtai/blob/main/src/app/auction-distribution/claimGroups.ts#L133-L144): `등기 접수번호`가 동일자 설정 경합이 없어도 항상 상단 필수 영역에 노출됩니다. (`담보가등기`처럼 `advanced`로 내리면 경합 시 자동 펼쳐져 입력을 유도할 수 있습니다.)\n\n2. **초기 프리셋 전무** ([auction-intake.ts](https://github.com/ocean3885/courtai/blob/main/src/lib/auction-intake.ts#L34-L139))\n   - `jeonse`는 `newClaim` 프리셋이 전혀 없어 추가할 때마다 `주거용 건물 전세권`, `매수인 인수 여부`, `임차인 지위와 중첩`, `권리 목적물 범위` 4개 선택 항목이 모두 `미확인`으로 시작합니다. (`buildingType`이 `'commercial'`이 아닐 때 `residential: 'yes'`, `survivesSale: 'no'`, `alsoTenant: 'no'`, `propertyScope: '건물 전체'` 기본 설정 권장)\n\n3. **`건물 유형` 불일치 경고 및 원클릭 전환 배너 부재** ([CaseBasis.tsx](https://github.com/ocean3885/courtai/blob/main/src/app/auction-distribution/CaseBasis.tsx#L665-L685))\n   - [review.ts](https://github.com/ocean3885/courtai/blob/main/src/lib/auction/review.ts#L266)는 주거용 전세권 계산 시 `data.buildingType === 'housing'`을 요구하지만, 새 사건 기본값은 `buildingType: ''`입니다. 상가임차인과 달리 전세권 입력폼에는 건물 유형 불일치 경고와 원클릭 **`'주택'` 변경 버튼**이 없습니다.\n\n4. **실시간 전세권 요약 · 한도 · 보류 사유 배너 부재** ([CaseBasis.tsx](https://github.com/ocean3885/courtai/blob/main/src/app/auction-distribution/CaseBasis.tsx#L649-L756))\n   - 전세금과 실제 신고액 중 적용되는 배당기준액(`min(전세금, 실제 신고액)`), 전세금 초과 신고 시 미산입 금액, 부분 전세권 안내, 비주거용·매수인 인수·임차인 중첩·개시 후 등기 등의 보류 사유가 입력폼 상단에 즉시 표시되지 않습니다.\n\n5. **핵심 판단 필드 힌트 및 채권자명 구분 부재** ([auction-distribution-v2.ts](https://github.com/ocean3885/courtai/blob/main/src/lib/auction-distribution-v2.ts#L111), [L129-L134](https://github.com/ocean3885/courtai/blob/main/src/lib/auction-distribution-v2.ts#L129-L134), [AuctionDistributionIntake.tsx](https://github.com/ocean3885/courtai/blob/main/src/app/auction-distribution/AuctionDistributionIntake.tsx#L1486-L1578))\n   - `주거용 건물 전세권`, `매수인 인수 여부`(배당요구로 매각 소멸 시 `아니오`), `임차인 지위와 중첩`에 실무 판단 기준 힌트가 없습니다.\n   - 좌측 목록과 헤더 이름 입력란에 `전세권자명` 구분이 없습니다.\n\n---\n\n### 2. 검증 · 정합성 결함\n\n6. **좌측 목록 금액(`amountLabel`)과 실제 인정액 불일치** ([inputGuide.ts](https://github.com/ocean3885/courtai/blob/main/src/app/auction-distribution/inputGuide.ts#L11-L56))\n   - [review.ts](https://github.com/ocean3885/courtai/blob/main/src/lib/auction/review.ts#L274)는 `min(전세금, 실제 신고액)`으로 배당기준액을 계산하지만, `amountLabel`에는 `jeonse` 분기가 없어 `실제 신고액 < 전세금`이어도 좌측 목록에 전세금 전액이 표시됩니다. (담보가등기는 `min(피담보채권액, 신고액)` 반영 완료)\n\n7. **동일 채권자 중복 채권 감지 누락** ([claims.ts](https://github.com/ocean3885/courtai/blob/main/src/lib/auction/claims.ts#L158-L162))\n   - 동일 채권자가 `전세권 + 일반채권/가압류`를 함께 등록한 경우 중복 감지 목록에 `jeonse`가 빠져 있습니다. (`전세권`의 `claimedPrincipal`이 비어 있으면 금액 일치 검사도 통과해 미감지)\n   - 동일 채권자가 `전세권 + 주택임차인`을 함께 등록한 경우도 `alsoTenant`를 `아니오`로 두면 중복 경고가 뜨지 않습니다.\n\n8. **7개 보류 사유가 단일 포괄 메시지로 통합 출력** ([review.ts](https://github.com/ocean3885/courtai/blob/main/src/lib/auction/review.ts#L265-L267))\n   - 개시 후 설정 / 비주거용 / 건물 유형 불일치 / 매수인 인수 / 임차인 중첩 / 배당요구일 미입력 / 종기 후 배당요구가 모두 `\"주거용 선행 전세권의 소멸, 중복 임차권 및 기한 내 배당요구를 확인하세요.\"` 한 문장으로 뭉뚱그려져 원인을 바로 알기 어렵습니다.\n\n9. **숨겨진 레거시 `claimedInterest`·`claimedCosts` 잔존 시 해소 수단 부재**\n   - [review.ts](https://github.com/ocean3885/courtai/blob/main/src/lib/auction/review.ts#L187)은 `claimedPrincipal + claimedInterest + claimedCosts`를 `reported`로 합산하지만 UI에는 `claimedPrincipal`만 노출되어, 구 저장본에 이자·비용이 남아 있으면 확인·초기화가 어렵습니다.\n\n---\n\n### 3. 법리 · 엔진 범위 확장 검토 사항 (별도 결정 필요)\n\n현재 자동 계산 엔진은 의도적으로 아래 범위로 제한되어 있습니다.\n- **후순위 소멸 전세권의 당연배당**: [review.ts](https://github.com/ocean3885/courtai/blob/main/src/lib/auction/review.ts#L265)와 [inputGuide.ts](https://github.com/ocean3885/courtai/blob/main/src/app/auction-distribution/inputGuide.ts#L196)는 최선순위 전세권의 배당요구 소멸만 전제해 **모든 전세권에 종기 내 배당요구일을 필수로 요구**합니다. (말소기준권리 이후 설정된 후순위 전세권의 배당요구 없는 당연배당·민사집행법 §148④은 미지원)\n- **비주거용(상가·업무용) 전세권**: 현재는 주거용 전세권(당해세 대신 변제 대상)만 자동 배당하고, 비주거용 전세권은 별도 검토로 보류합니다.\n\n---\n\n### 양호하게 구현된 부분\n- 동일자 설정 전세권·담보권 간 등기 접수번호 비교([priority.ts](https://github.com/ocean3885/courtai/blob/main/src/lib/auction/priority.ts#L28-L35)), 주거용 전세권 설정등기일 기준 당해세 대신 변제([distributionReason.ts](https://github.com/ocean3885/courtai/blob/main/src/app/auction-distribution/distributionReason.ts#L9)), 건물 전체·일부 혼재 차단([review.ts](https://github.com/ocean3885/courtai/blob/main/src/lib/auction/review.ts#L632-L634)), 소유권 이전 시 체납국세 기준일 반영([rules.ts](https://github.com/ocean3885/courtai/blob/main/src/lib/auction/rules.ts#L60))은 정상 동작합니다.\n\n---\n\n### 진행 제안\n- **A. 입력폼·정합성 일괄 정비 (1~9번 + 회귀 테스트)**: 현재 계산 범위를 유지하면서 필드 순서·접수번호 접힘·프리셋·실시간 요약 및 건물 유형 전환 배너·세분화된 오류 메시지·`amountLabel`·중복 감지를 한 번에 정비\n- **B. A + 후순위 전세권 당연배당 / 비주거용 전세권까지 엔진 확장**: 입력폼 정비와 함께 말소기준권리 이후 후순위 전세권의 당연배당(배당요구 선택 입력) 및 비주거용 전세권(당해세 대신 변제 제외) 자동 계산까지 함께 지원\n\n어느 방향으로 진행할까요?",
+      "status": "completed",
+      "model": "auto",
+      "client_type": "gemini-bridge",
+      "parent_message_id": "38670451-8842-484a-afa7-6622e09245fa",
+      "created_at": "2026-12-23T07:43:59.705Z",
+      "sender": "macOS",
+      "is_cancelled": false
+    },
+    {
+      "id": "e68c4833-590e-44e0-9d96-b0efced125dd",
+      "role": "user",
+      "content": "전체 입력폼 개선 \n후순위전세권 까지 지원",
+      "status": "pending",
+      "model": "auto",
+      "client_type": "gemini-bridge",
+      "parent_message_id": null,
+      "created_at": "2026-12-23T07:46:09.222Z",
+      "sender": "ios",
+      "is_cancelled": false
     }
   ]
 }

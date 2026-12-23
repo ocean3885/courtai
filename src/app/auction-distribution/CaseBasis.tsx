@@ -1,6 +1,7 @@
 import { seizureContext, seizureFields } from '@/lib/auction/seizure';
 import { formatWon } from '@/lib/auction-distribution';
 import { reviewDistribution } from '@/lib/auction/review';
+import { participation } from '@/lib/auction/participation';
 import { makeParentRef, findParentMortgage } from '@/lib/auction/derivative';
 import {
   lessonNumber,
@@ -602,8 +603,26 @@ export function CaseFacts({
   const hasHousingClaim =
     claim.kind === 'commercialTenant' &&
     data.creditors.some((c) => c.claims.some((q) => q.kind === 'housingTenant' || q.kind === 'jeonse'));
+  const hasCommercialClaim =
+    claim.kind === 'jeonse' &&
+    data.creditors.some((c) => c.claims.some((q) => q.kind === 'commercialTenant'));
   const buildingTypeLabel =
-    data.buildingType === 'housing' ? '주택' : data.buildingType === 'other' ? '기타' : '미확인';
+    data.buildingType === 'housing'
+      ? '주택'
+      : data.buildingType === 'commercial'
+        ? '상가건물'
+        : data.buildingType === 'other'
+          ? '기타'
+          : '미확인';
+  const jeonseEntry = claim.kind === 'jeonse' ? participation(data, claim) : undefined;
+  const jeonseExtraValues = [claim.claimedInterest, claim.claimedCosts];
+  const jeonseExtraInvalid = claim.kind === 'jeonse' && jeonseExtraValues.some(invalidAmount);
+  const jeonseExtraTotal =
+    claim.kind === 'jeonse' && !jeonseExtraInvalid && jeonseExtraValues.some(Boolean)
+      ? jeonseExtraValues.reduce((sum, x) => sum + BigInt(x || 0), 0n)
+      : 0n;
+  const showJeonseLegacyExtraBanner =
+    claim.kind === 'jeonse' && (jeonseExtraInvalid || jeonseExtraTotal > 0n);
 
   const fieldDisplayLabel = (definition: FieldDefinition) => {
     if (isTenant && hasLeaseReg) {
@@ -664,6 +683,167 @@ export function CaseFacts({
 
   return (
     <div className="space-y-3">
+      {claim.kind === 'jeonse' && claim.facts.residential?.value !== 'no' && data.buildingType !== 'housing' && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950"
+        >
+          <span>
+            {hasCommercialClaim
+              ? `사건의 건물 유형이 '${buildingTypeLabel}'입니다. 주거용 전세권과 상가건물임차인이 함께 있는 복합건물은 자동 배당 계산을 지원하지 않으므로 별도 검토하세요.`
+              : `사건의 건물 유형이 '주택'으로 설정되어 있지 않습니다 (현재: ${buildingTypeLabel}).`}
+          </span>
+          {!hasCommercialClaim && onChangeBuildingType && (
+            <button
+              type="button"
+              className={`${secondaryButton} min-h-0! py-1! text-xs!`}
+              onClick={() => onChangeBuildingType('housing')}
+            >
+              건물 유형을 &apos;주택&apos;으로 변경
+            </button>
+          )}
+        </div>
+      )}
+      {showJeonseLegacyExtraBanner && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950"
+        >
+          <span>
+            이전 형식의 신고 이자·비용({jeonseExtraInvalid ? '형식 오류' : formatWon(jeonseExtraTotal)})이 남아 있어
+            신고액 합계에 포함됩니다.
+          </span>
+          {onClearLegacyClaimed && (
+            <button
+              type="button"
+              className={`${secondaryButton} min-h-0! py-1! text-xs!`}
+              onClick={onClearLegacyClaimed}
+            >
+              이자·비용 비우기
+            </button>
+          )}
+        </div>
+      )}
+      {claim.kind === 'jeonse' && (() => {
+        const regDate = claim.facts.registrationDate?.value || '';
+        const postOpening = Boolean(regDate && data.firstRegistrationDate && regDate >= data.firstRegistrationDate);
+        const depositRaw = claim.facts.depositAmount?.value || '';
+        const claimedRaw = claim.claimedPrincipal || '';
+        const jeonseAmountInvalid =
+          invalidAmount(depositRaw) || invalidAmount(claimedRaw) || jeonseExtraInvalid;
+        const depositAmt = !jeonseAmountInvalid ? BigInt(depositRaw || 0) : 0n;
+        const reportedAmt = !jeonseAmountInvalid
+          ? BigInt(claimedRaw || 0) + jeonseExtraTotal
+          : 0n;
+        const admittedAmt =
+          depositAmt > 0n && reportedAmt > 0n
+            ? reportedAmt < depositAmt
+              ? reportedAmt
+              : depositAmt
+            : depositAmt;
+        const excessReported =
+          depositAmt > 0n && reportedAmt > depositAmt ? reportedAmt - depositAmt : 0n;
+        const resVal = claim.facts.residential?.value || '';
+        const survivesVal = claim.facts.survivesSale?.value || '';
+        const alsoVal = claim.facts.alsoTenant?.value || '';
+        const scopeVal = claim.facts.propertyScope?.value || '';
+        const junior = Boolean(jeonseEntry?.juniorJeonse);
+        const seniorRef = jeonseEntry?.seniorRef;
+        const lateSeniorDemand = Boolean(
+          !junior && claim.demandDate && data.demandDeadline && claim.demandDate > data.demandDeadline,
+        );
+        const holdReason =
+          postOpening ||
+          resVal === 'no' ||
+          survivesVal === 'yes' ||
+          alsoVal === 'yes' ||
+          scopeVal === '건물 일부' ||
+          lateSeniorDemand ||
+          jeonseAmountInvalid;
+        const boxClass = holdReason
+          ? 'border-amber-300 bg-amber-50/70 text-amber-950'
+          : 'border-[#b9d9d7] bg-[#f8fafb] text-[#17365d]';
+        const heading = postOpening
+          ? '개시결정 이후 등기된 전세권 (별도 검토)'
+          : junior && seniorRef
+            ? `후순위 전세권 · 매각 소멸(당연배당) — 선순위 ${seniorRef.label}(${seniorRef.date}) 이후`
+            : regDate
+              ? '최선순위 전세권 · 종기 내 배당요구 시 소멸'
+              : '주거용 전세권 (민사집행법 §91·§148)';
+        const badge = postOpening
+          ? '개시 후 등기'
+          : junior
+            ? '당연배당 · 배당요구 선택'
+            : regDate
+              ? '배당요구 필수'
+              : '';
+        return (
+          <div className={`space-y-1 rounded-[4px] border px-3 py-2 text-xs leading-5 ${boxClass}`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <strong className={holdReason ? 'text-amber-900' : 'text-[#0d5c59]'}>{heading}</strong>
+              {badge && (
+                <span
+                  className={`rounded-[2px] border px-1.5 py-0.5 text-[11px] font-semibold ${
+                    postOpening
+                      ? 'border-amber-400 bg-amber-100 text-amber-950'
+                      : junior
+                        ? 'border-[#b9d9d7] bg-[#e2f2f1] text-[#0d5c59]'
+                        : 'border-[#dce2e8] bg-white text-[#17365d]'
+                  }`}
+                >
+                  {badge}
+                </span>
+              )}
+            </div>
+            {jeonseAmountInvalid ? (
+              <p className="font-medium text-red-700">전세금 또는 실제 신고액의 금액 형식을 확인하세요.</p>
+            ) : depositAmt > 0n ? (
+              <p className="text-[#4b6086]">
+                배당기준액 <strong className="text-[#17365d]">{formatWon(admittedAmt)}</strong> (전세금{' '}
+                {formatWon(depositAmt)}
+                {reportedAmt > 0n ? ` · 실제 신고액 ${formatWon(reportedAmt)}` : ' · 신고액 미입력 시 전세금 적용'})
+              </p>
+            ) : (
+              <p className="text-[#4b6086]">
+                전세권 등기일을 입력하면 선순위 말소기준권리 대비 후순위(당연배당) 여부를 자동 판별합니다.
+              </p>
+            )}
+            {excessReported > 0n && (
+              <p className="text-amber-950">
+                실제 신고액이 전세금을 {formatWon(excessReported)} 초과해 전세금 한도({formatWon(depositAmt)})까지만
+                배당기준액에 산입됩니다.
+              </p>
+            )}
+            {resVal === 'no' && (
+              <p className="font-medium text-amber-950">
+                비주거용 전세권은 자동 배당 계산을 지원하지 않으므로 별도 검토가 필요합니다.
+              </p>
+            )}
+            {survivesVal === 'yes' && (
+              <p className="font-medium text-amber-950">
+                {junior
+                  ? "선순위 말소기준권리 이후 설정된 후순위 전세권은 매각으로 당연 소멸합니다. '매수인 인수 여부'를 '아니오'로 확인하세요."
+                  : '매수인이 인수하는 전세권은 배당 대상이 아닙니다.'}
+              </p>
+            )}
+            {alsoVal === 'yes' && (
+              <p className="font-medium text-amber-950">
+                임차인 지위와 중첩된 전세권은 중복 배당 방지 및 순위 선택을 위해 별도 검토가 필요합니다.
+              </p>
+            )}
+            {scopeVal === '부분 재원 확정' && (
+              <p className="text-[#4b6086]">
+                부분 전세권(재원 확정) · 1단계 매각대금에 해당 부분 배정액과 참가 채권만 입력하세요.
+              </p>
+            )}
+            {scopeVal === '건물 일부' && (
+              <p className="font-medium text-amber-950">
+                부분 전세권의 해당 부분 배당재원이 미확정이므로 배당표 생성이 보류됩니다.
+              </p>
+            )}
+          </div>
+        );
+      })()}
       {claim.kind === 'commercialTenant' && data.buildingType !== 'commercial' && (
         <div
           role="status"

@@ -1247,8 +1247,6 @@ export default function AuctionDistributionIntake() {
                   {!unified && ['mortgage','provisional'].includes(activeClaim.kind) && (entry?.application || activeClaim.auctionApplicationDate) &&
                     <Field label="경매신청일" type="date" value={activeClaim.auctionApplicationDate}
                       onChange={auctionApplicationDate => updateClaim(active.id,activeClaim.id,{auctionApplicationDate})} />}
-                  {activeClaim.kind === 'jeonse' && <Field label="실제 신고액 (미입력 시 전세금)" type="money" value={activeClaim.claimedPrincipal}
-                    onChange={(claimedPrincipal) => updateClaim(active.id, activeClaim.id, { claimedPrincipal })} />}
                   {['housingTenant','commercialTenant','jeonse'].includes(activeClaim.kind) && demandField}
                   {activeClaim.kind === 'general' && (
                     <>
@@ -1332,9 +1330,13 @@ export default function AuctionDistributionIntake() {
               ) : null;
 
             const trailingEssential =
-              active && activeClaim && activeClaim.kind === 'securityRegistration' ? (
+              active && activeClaim && (activeClaim.kind === 'securityRegistration' || activeClaim.kind === 'jeonse') ? (
                 <Field
-                  label="실제 신고액 (미입력 시 피담보채권액)"
+                  label={
+                    activeClaim.kind === 'jeonse'
+                      ? '실제 신고액 (미입력 시 전세금)'
+                      : '실제 신고액 (미입력 시 피담보채권액)'
+                  }
                   type="money"
                   value={activeClaim.claimedPrincipal}
                   onChange={(claimedPrincipal) =>
@@ -1496,11 +1498,13 @@ export default function AuctionDistributionIntake() {
                           ? '근로자명 미입력'
                           : claim.kind === 'commercialTenant' || claim.kind === 'housingTenant'
                             ? '임차인명 미입력'
-                            : derivType === 'pledge'
-                              ? '질권자명 미입력'
-                              : derivType === 'fullSubrogation' || derivType === 'partialSubrogation'
-                                ? '대위변제자명 미입력'
-                                : '채권자명 미입력';
+                            : claim.kind === 'jeonse'
+                              ? '전세권자명 미입력'
+                              : derivType === 'pledge'
+                                ? '질권자명 미입력'
+                                : derivType === 'fullSubrogation' || derivType === 'partialSubrogation'
+                                  ? '대위변제자명 미입력'
+                                  : '채권자명 미입력';
                         return (
                           <button type="button" key={row.key} aria-pressed={row === current}
                             onClick={() => {
@@ -1546,14 +1550,16 @@ export default function AuctionDistributionIntake() {
                                     ? '상가 임차인명'
                                     : activeClaim?.kind === 'housingTenant'
                                       ? '주택 임차인명'
-                                      : activeClaim?.kind === 'pledgeSubrogation'
-                                        ? activeClaim.facts.subType?.value === 'pledge'
-                                          ? '질권자명'
-                                          : activeClaim.facts.subType?.value === 'fullSubrogation' ||
-                                              activeClaim.facts.subType?.value === 'partialSubrogation'
-                                            ? '대위변제자명'
-                                            : '질권자 또는 대위변제자명'
-                                        : '채권자명 또는 기관명'
+                                      : activeClaim?.kind === 'jeonse'
+                                        ? '전세권자명'
+                                        : activeClaim?.kind === 'pledgeSubrogation'
+                                          ? activeClaim.facts.subType?.value === 'pledge'
+                                            ? '질권자명'
+                                            : activeClaim.facts.subType?.value === 'fullSubrogation' ||
+                                                activeClaim.facts.subType?.value === 'partialSubrogation'
+                                              ? '대위변제자명'
+                                              : '질권자 또는 대위변제자명'
+                                          : '채권자명 또는 기관명'
                               }
                               placeholder={
                                 activeClaim?.kind === 'wage'
@@ -1562,14 +1568,16 @@ export default function AuctionDistributionIntake() {
                                     ? '상가 임차인명 (예: (주)대한상사, 김임차)'
                                     : activeClaim?.kind === 'housingTenant'
                                       ? '임차인명 (예: 김임차)'
-                                      : activeClaim?.kind === 'pledgeSubrogation'
-                                        ? activeClaim.facts.subType?.value === 'pledge'
-                                          ? '질권자명 (예: OO저축은행)'
-                                          : activeClaim.facts.subType?.value === 'fullSubrogation' ||
-                                              activeClaim.facts.subType?.value === 'partialSubrogation'
-                                            ? '대위변제자명 (예: 주택도시보증공사)'
-                                            : '질권자 또는 대위변제자명'
-                                        : '채권자명 또는 기관명 (예: 국민은행, 김임차)'
+                                      : activeClaim?.kind === 'jeonse'
+                                        ? '전세권자명 (예: 김전세)'
+                                        : activeClaim?.kind === 'pledgeSubrogation'
+                                          ? activeClaim.facts.subType?.value === 'pledge'
+                                            ? '질권자명 (예: OO저축은행)'
+                                            : activeClaim.facts.subType?.value === 'fullSubrogation' ||
+                                                activeClaim.facts.subType?.value === 'partialSubrogation'
+                                              ? '대위변제자명 (예: 주택도시보증공사)'
+                                              : '질권자 또는 대위변제자명'
+                                          : '채권자명 또는 기관명 (예: 국민은행, 김임차)'
                               }
                               maxLength={200}
                               value={active.name}
@@ -1789,11 +1797,17 @@ export default function AuctionDistributionIntake() {
                                       onJumpToClaim={(creditorId, claimIndex) => jump(creditorId, claimIndex)}
                                       onChangeBuildingType={(buildingType) => updateCase('buildingType', buildingType)}
                                       onClearLegacyClaimed={() =>
-                                        updateClaim(active.id, activeClaim.id, {
-                                          claimedPrincipal: '',
-                                          claimedInterest: '',
-                                          claimedCosts: '',
-                                        })
+                                        updateClaim(
+                                          active.id,
+                                          activeClaim.id,
+                                          activeClaim.kind === 'jeonse'
+                                            ? { claimedInterest: '', claimedCosts: '' }
+                                            : {
+                                                claimedPrincipal: '',
+                                                claimedInterest: '',
+                                                claimedCosts: '',
+                                              },
+                                        )
                                       }
                                     />
                                   )}

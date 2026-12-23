@@ -10,7 +10,8 @@ const { prepareCaseForReview } = load('src/lib/auction/prepare.ts');
 const { emptyAuctionCaseV2, intakeFields, validateAuctionCaseV2 } = load('src/lib/auction-distribution-v2.ts');
 const { splitEssentialAndAdvanced } = load('src/app/auction-distribution/claimGroups.ts');
 const { CaseFacts } = load('src/app/auction-distribution/CaseBasis.tsx');
-const { amountLabel, caseGuide } = load('src/app/auction-distribution/inputGuide.ts');
+const { amountLabel, caseGuide, claimGuide } = load('src/app/auction-distribution/inputGuide.ts');
+const { participation } = load('src/lib/auction/participation.ts');
 const { baseline } = load('src/lib/auction/standards.ts');
 const { newIntake } = load('src/lib/auction/intake.ts');
 const { distributionReason } = load('src/app/auction-distribution/distributionReason.ts');
@@ -655,4 +656,306 @@ test('동일 채권자의 상가건물임차인과 일반채권은 중복 채권
   const distinctReviewed = reviewDistribution(prepareCaseForReview(data));
   assert.deepEqual(distinctReviewed.issues, []);
   assert.equal(distinctReviewed.draft?.distributed, 100000000n);
+});
+
+test('후순위 주거용 전세권 당연배당(근저당·동일자 접수번호·조세압류) 및 최선순위/임차권 경계 확인', () => {
+  const makeBase = (creditors) => {
+    const data = {
+      ...newIntake(),
+      salePrice: '100000000',
+      coOwned: 'no',
+      location: '서울특별시',
+      buildingType: 'housing',
+      ownerName: '김소유',
+      firstRegistrationDate: '2024-01-10',
+      demandDeadline: '2024-04-10',
+      salePaymentDate: '2024-06-10',
+      distributionDate: '2024-07-10',
+      creditors,
+    };
+    data.rules.zone = 'seoul';
+    data.rules.date = '2024-07-10';
+    return data;
+  };
+  const makeMortgage = (id, name, regDate, amount, receipt = '') => {
+    const c = {
+      ...newClaim(newIntake(), 'mortgage'),
+      laterStatementDate: '2024-03-01',
+      facts: {
+        ...newClaim(newIntake(), 'mortgage').facts,
+        registrationDate: fact(regDate),
+        ...(receipt ? { registrationReceipt: fact(receipt) } : {}),
+        maximumAmount: fact(amount),
+        securedPrincipal: fact(amount),
+      },
+    };
+    return { id, name, claims: [c] };
+  };
+  const makeJeonse = (id, name, regDate, deposit, extraFacts = {}, patch = {}) => {
+    const base = newClaim({ ...newIntake(), buildingType: 'housing' }, 'jeonse');
+    const c = {
+      ...base,
+      ...patch,
+      facts: {
+        ...base.facts,
+        registrationDate: fact(regDate),
+        depositAmount: fact(deposit),
+        ...Object.fromEntries(Object.entries(extraFacts).map(([k, v]) => [k, fact(v)])),
+      },
+    };
+    return { id, name, claims: [c] };
+  };
+
+  // 1. 선순위 근저당권 이후 설정된 후순위 전세권 -> 배당요구일 없이 당연배당
+  const juniorCase = makeBase([
+    makeMortgage('m1', '국민은행', '2020-05-01', '60000000'),
+    makeJeonse('j1', '김전세', '2021-06-01', '50000000'),
+  ]);
+  const juniorClaim = juniorCase.creditors[1].claims[0];
+  const entry = participation(juniorCase, juniorClaim);
+  assert.equal(entry.juniorJeonse, true);
+  assert.equal(entry.optional, true);
+  assert.equal(entry.registered, true);
+  assert.equal(entry.basis, '후순위 전세권 (매각 소멸)');
+  assert.deepEqual(claimGuide(juniorClaim, juniorCase, baseline), []);
+
+  const juniorReviewed = reviewDistribution(prepareCaseForReview(juniorCase));
+  assert.deepEqual(juniorReviewed.issues, []);
+  assert.deepEqual(juniorReviewed.reviews.flatMap((r) => r.issues), []);
+  assert.equal(juniorReviewed.draft?.payouts.find((p) => p.name === '국민은행')?.amount, 60000000n);
+  assert.equal(juniorReviewed.draft?.payouts.find((p) => p.name === '김전세')?.amount, 40000000n);
+  const jeonseRow = juniorReviewed.draft.rows.find((r) => r.name === '김전세');
+  assert.equal(distributionReason(jeonseRow, juniorClaim), '주거용 전세권\n2021.06.01.');
+
+  // 2. 동일자 근저당(101호) + 전세권(102호) -> 후순위 당연배당
+  const sameDayJunior = makeBase([
+    makeMortgage('m1', '국민은행', '2021-05-01', '60000000', '101'),
+    makeJeonse('j1', '김전세', '2021-05-01', '50000000', { registrationReceipt: '102' }),
+  ]);
+  assert.equal(participation(sameDayJunior, sameDayJunior.creditors[1].claims[0]).juniorJeonse, true);
+  const sameDayJuniorRes = reviewDistribution(prepareCaseForReview(sameDayJunior));
+  assert.deepEqual(sameDayJuniorRes.issues, []);
+  assert.equal(sameDayJuniorRes.draft?.payouts.find((p) => p.name === '김전세')?.amount, 40000000n);
+
+  // 3. 동일자 전세권(101호) + 근저당(102호) -> 최선순위 전세권이므로 배당요구일 필수
+  const sameDaySenior = makeBase([
+    makeMortgage('m1', '국민은행', '2021-05-01', '60000000', '102'),
+    makeJeonse('j1', '김전세', '2021-05-01', '50000000', { registrationReceipt: '101' }),
+  ]);
+  assert.equal(participation(sameDaySenior, sameDaySenior.creditors[1].claims[0]).juniorJeonse, false);
+  assert.ok(claimGuide(sameDaySenior.creditors[1].claims[0], sameDaySenior, baseline).includes('배당요구일'));
+  const sameDaySeniorRes = reviewDistribution(prepareCaseForReview(sameDaySenior));
+  assert.equal(sameDaySeniorRes.draft, undefined);
+  assert.match(sameDaySeniorRes.reviews[1].issues.join(' '), /선순위 전세권은 배당요구 종기 내 배당요구일이 필요합니다/);
+
+  // 4. 선순위 주택임차인은 말소기준권리가 아니므로 전세권 배당요구 필수
+  const tenantBase = newClaim(newIntake(), 'housingTenant');
+  const withPriorTenant = makeBase([
+    {
+      id: 'h1',
+      name: '이임차',
+      claims: [
+        {
+          ...tenantBase,
+          demandDate: '2024-03-01',
+          facts: {
+            ...tenantBase.facts,
+            depositAmount: fact('30000000'),
+            deliveryDate: fact('2020-01-01'),
+            moveInDate: fact('2020-01-01'),
+            fixedDate: fact('2020-01-02'),
+          },
+        },
+      ],
+    },
+    makeJeonse('j1', '김전세', '2021-06-01', '50000000'),
+  ]);
+  assert.equal(participation(withPriorTenant, withPriorTenant.creditors[1].claims[0]).juniorJeonse, false);
+
+  // 5. 선순위 국세 압류 이후 설정된 후순위 전세권 -> 당연배당
+  const taxClaim = newClaim({ ...newIntake(), ownerName: '김소유' }, 'nationalTax');
+  const withPriorTaxSeizure = makeBase([
+    {
+      id: 't1',
+      name: '강남세무서',
+      claims: [
+        {
+          ...taxClaim,
+          facts: {
+            ...taxClaim.facts,
+            taxItem: fact('소득세'),
+            statutoryDate: fact('2020-03-01'),
+            seizureKind: fact('first'),
+            seizureDate: fact('2020-06-01'),
+            taxPrincipal: fact('10000000'),
+            collectionRequestDate: fact('2024-03-01'),
+            collectionAmount: fact('10000000'),
+          },
+        },
+      ],
+    },
+    makeJeonse('j1', '김전세', '2021-06-01', '50000000'),
+  ]);
+  assert.equal(participation(withPriorTaxSeizure, withPriorTaxSeizure.creditors[1].claims[0]).juniorJeonse, true);
+  const taxSeizureRes = reviewDistribution(prepareCaseForReview(withPriorTaxSeizure));
+  assert.deepEqual(taxSeizureRes.issues, []);
+  assert.equal(taxSeizureRes.draft?.payouts.find((p) => p.name === '김전세')?.amount, 50000000n);
+
+  // 6. 후순위 전세권에 매수인 인수('yes') 입력 시 모순 보류
+  const contradiction = makeBase([
+    makeMortgage('m1', '국민은행', '2020-05-01', '60000000'),
+    makeJeonse('j1', '김전세', '2021-06-01', '50000000', { survivesSale: 'yes' }),
+  ]);
+  const contradictionRes = reviewDistribution(prepareCaseForReview(contradiction));
+  assert.equal(contradictionRes.draft, undefined);
+  assert.match(contradictionRes.reviews[1].issues.join(' '), /후순위 전세권은 매각으로 당연 소멸합니다/);
+});
+
+test('전세권 프리셋·접수번호 접힘·amountLabel·CaseFacts SSR·세분화 오류 및 중복 채권 감지 확인', () => {
+  const { essential, advanced } = splitEssentialAndAdvanced('jeonse', intakeFields.jeonse);
+  assert.deepEqual(
+    essential.map((f) => f.key),
+    ['registrationDate', 'depositAmount', 'residential', 'survivesSale', 'alsoTenant', 'propertyScope'],
+  );
+  assert.deepEqual(
+    advanced.map((f) => f.key),
+    ['registrationReceipt'],
+  );
+
+  const baseData = {
+    ...newIntake(),
+    salePrice: '150000000',
+    coOwned: 'no',
+    location: '서울특별시',
+    buildingType: 'housing',
+    firstRegistrationDate: '2024-01-10',
+    demandDeadline: '2024-04-10',
+    distributionDate: '2024-07-10',
+  };
+  baseData.rules.zone = 'seoul';
+  baseData.rules.date = '2024-07-10';
+
+  const fresh = newClaim(baseData, 'jeonse');
+  assert.equal(fresh.facts.residential.value, 'yes');
+  assert.equal(fresh.facts.survivesSale.value, 'no');
+  assert.equal(fresh.facts.alsoTenant.value, 'no');
+  assert.equal(fresh.facts.propertyScope.value, '건물 전체');
+
+  // amountLabel은 min(전세금, 실제 신고액) 반영
+  const capped = {
+    ...fresh,
+    claimedPrincipal: '35000000',
+    facts: { ...fresh.facts, registrationDate: fact('2021-06-01'), depositAmount: fact('50000000') },
+  };
+  assert.equal(amountLabel(capped), '35000000');
+  assert.equal(amountLabel({ ...capped, claimedPrincipal: '60000000' }), '50000000');
+
+  // CaseFacts SSR: 최선순위 배너, 전세금 초과 신고 안내, 건물 유형 불일치 배너, 레거시 이자·비용 배너
+  const overClaim = {
+    ...capped,
+    claimedPrincipal: '60000000',
+    claimedInterest: '2000000',
+    demandDate: '2024-03-01',
+  };
+  const creditor = { id: 'j1', name: '김전세', claims: [overClaim] };
+  const seniorHtml = renderToStaticMarkup(
+    React.createElement(CaseFacts, {
+      data: { ...baseData, buildingType: 'commercial', creditors: [creditor] },
+      catalog: baseline,
+      creditor,
+      claim: overClaim,
+      updateFact: () => {},
+      onChangeBuildingType: () => {},
+      onClearLegacyClaimed: () => {},
+    }),
+  );
+  assert.match(seniorHtml, /최선순위 전세권 · 종기 내 배당요구 시 소멸/);
+  assert.match(seniorHtml, /배당요구 필수/);
+  assert.match(seniorHtml, /건물 유형을 &#x27;주택&#x27;으로 변경/);
+  assert.match(seniorHtml, /이자·비용 비우기/);
+  assert.match(seniorHtml, /실제 신고액이 전세금을 12,000,000원 초과해/);
+
+  // 후순위 전세권 SSR 배너
+  const priorMortgage = {
+    ...newClaim(baseData, 'mortgage'),
+    laterStatementDate: '2024-03-01',
+    facts: {
+      ...newClaim(baseData, 'mortgage').facts,
+      registrationDate: fact('2020-05-01'),
+      maximumAmount: fact('60000000'),
+      securedPrincipal: fact('60000000'),
+    },
+  };
+  const juniorHtml = renderToStaticMarkup(
+    React.createElement(CaseFacts, {
+      data: {
+        ...baseData,
+        creditors: [
+          { id: 'm1', name: '국민은행', claims: [priorMortgage] },
+          { id: 'j1', name: '김전세', claims: [capped] },
+        ],
+      },
+      catalog: baseline,
+      creditor: { id: 'j1', name: '김전세', claims: [capped] },
+      claim: capped,
+      updateFact: () => {},
+    }),
+  );
+  assert.match(juniorHtml, /후순위 전세권 · 매각 소멸\(당연배당\)/);
+  assert.match(juniorHtml, /당연배당 · 배당요구 선택/);
+
+  // 세분화된 오류 메시지 확인 (비주거용 / 임차인 중첩)
+  const nonRes = {
+    ...capped,
+    demandDate: '2024-03-01',
+    facts: { ...capped.facts, residential: fact('no') },
+  };
+  const nonResReview = reviewDistribution(
+    prepareCaseForReview({ ...baseData, creditors: [{ id: 'j1', name: '김전세', claims: [nonRes] }] }),
+  );
+  assert.match(nonResReview.reviews[0].issues.join(' '), /비주거용 전세권은 자동 배당 계산을 지원하지 않으므로/);
+
+  const alsoTenantClaim = {
+    ...capped,
+    demandDate: '2024-03-01',
+    facts: { ...capped.facts, alsoTenant: fact('yes') },
+  };
+  const alsoReview = reviewDistribution(
+    prepareCaseForReview({ ...baseData, creditors: [{ id: 'j1', name: '김전세', claims: [alsoTenantClaim] }] }),
+  );
+  assert.match(alsoReview.reviews[0].issues.join(' '), /임차인 지위와 중첩된 전세권/);
+
+  // 동일 채권자 전세권 + 일반채권 중복 감지 및 debtKey 구분
+  const jeonseNoClaimed = {
+    ...fresh,
+    demandDate: '2024-03-01',
+    facts: { ...fresh.facts, registrationDate: fact('2021-06-01'), depositAmount: fact('50000000') },
+  };
+  const general = {
+    ...newClaim(baseData, 'general'),
+    demandDate: '2024-03-01',
+    claimedPrincipal: '20000000',
+    facts: {
+      ...newClaim(baseData, 'general').facts,
+      titleType: fact('확정판결'),
+      titleObtainedDate: fact('2024-02-01'),
+      principalOnly: fact('yes'),
+    },
+  };
+  const dupData = {
+    ...baseData,
+    creditors: [
+      { id: 'c1', name: '김전세', claims: [jeonseNoClaimed] },
+      { id: 'c2', name: '김전세', claims: [general] },
+    ],
+  };
+  const dupRes = reviewDistribution(prepareCaseForReview(dupData));
+  assert.equal(dupRes.draft, undefined);
+  assert.ok(dupRes.reviews.every((r) => r.issues.some((m) => m.includes('중복 채권 가능성'))));
+
+  jeonseNoClaimed.debtKey = 'jeonse-1';
+  general.debtKey = 'loan-1';
+  const resolvedRes = reviewDistribution(prepareCaseForReview(dupData));
+  assert.deepEqual(resolvedRes.issues, []);
+  assert.equal(resolvedRes.draft?.distributed, 70000000n);
 });

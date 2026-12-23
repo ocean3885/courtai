@@ -214,7 +214,12 @@ function examine(
     issues.push('담보권 설정일이 경매신청일보다 늦습니다.');
   if (entryApplication && deadline && entryApplication > deadline)
     issues.push('종기 이후 경매신청의 참가 경로를 확인하세요.');
-  if (claim.participationRoute === 'demand' && !request && !splitArrears && !(earlyLeaseReg && data.editor === 'unified'))
+  if (
+    claim.participationRoute === 'demand' &&
+    !request &&
+    !splitArrears &&
+    !((earlyLeaseReg || review.entry.juniorJeonse) && data.editor === 'unified')
+  )
     issues.push('배당요구일 또는 교부청구일을 입력하세요.');
   if (registration && registration === first) issues.push('개시결정과 같은 날의 접수 순서를 확인하세요.');
   if (claim.participationRoute === 'auction' && !applied) issues.push('종기 내 경매신청일을 확인하세요.');
@@ -272,16 +277,42 @@ function examine(
     }
     reasons.push('최우선 '+formatWon(priority)+' · 일반임금 '+formatWon(regular)+' · 지연손해금 '+formatWon(delay));
   } else if (lease) {
-    if (!early || fact('survivesSale') !== 'no' || fact('alsoTenant') !== 'no' ||
-      fact('residential') !== 'yes' || data.buildingType !== 'housing' || !request || request > deadline)
-      issues.push('주거용 선행 전세권의 소멸, 중복 임차권 및 기한 내 배당요구를 확인하세요.');
+    const res = fact('residential');
+    const survives = fact('survivesSale');
+    const also = fact('alsoTenant');
+    const junior = review.entry.juniorJeonse;
+    if (!early) {
+      issues.push('첫 경매개시결정 등기 이후 설정된 전세권은 별도 검토가 필요합니다.');
+    }
+    if (res === 'no') {
+      issues.push('비주거용 전세권은 자동 배당 계산을 지원하지 않으므로 별도 검토가 필요합니다.');
+    } else if (res === 'yes' && data.buildingType !== 'housing') {
+      issues.push("주거용 전세권은 사건의 건물 유형을 '주택'으로 설정해야 합니다.");
+    }
+    if (survives === 'yes') {
+      issues.push(
+        junior
+          ? "선순위 말소기준권리 이후 설정된 후순위 전세권은 매각으로 당연 소멸합니다. '매수인 인수 여부'를 확인하세요."
+          : '매수인이 인수하는 전세권은 배당 대상이 아닙니다. 매수인 인수 여부를 확인하세요.',
+      );
+    }
+    if (also === 'yes') {
+      issues.push('임차인 지위와 중첩된 전세권은 중복 배당 방지 및 순위 선택을 위해 별도 검토가 필요합니다.');
+    }
+    if (junior) {
+      if (early) reasons.push('말소기준권리 이후 후순위 전세권 · 매각 소멸(당연배당)');
+    } else if (!request) {
+      issues.push('선순위 전세권은 배당요구 종기 내 배당요구일이 필요합니다.');
+    } else if (deadline && request > deadline) {
+      issues.push('선순위 전세권의 배당요구일이 배당요구 종기 이후입니다. 매수인 인수 여부를 확인하세요.');
+    }
     const deposit = money(fact('depositAmount'));
     const scope = fact('propertyScope');
-    if (scope==='부분 재원 확정') reasons.push('건물 일부 · 사전 배정한 해당 부분의 재원과 참가 채권만 적용');
+    if (scope === '부분 재원 확정') reasons.push('건물 일부 · 사전 배정한 해당 부분의 재원과 참가 채권만 적용');
     else if (scope && scope !== '건물 전체') issues.push('전세권 목적물이 건물 일부이면 해당 부분의 배당재원을 별도로 확인하세요.');
-    const receipt = fact('registrationReceipt',false);
-    reasons.push('설정등기일 '+registration+' · 전세금 '+formatWon(deposit)+' · 신고액 '+(reported ? formatWon(reported) : '미입력'));
-    add(parts,review,'fixed','주거용 전세권',registration,reported ? min(deposit,reported) : deposit,receipt,{ eligibleDate: registration, jeonse: true });
+    const receipt = fact('registrationReceipt', false);
+    reasons.push('설정등기일 ' + registration + ' · 전세금 ' + formatWon(deposit) + ' · 신고액 ' + (reported ? formatWon(reported) : '미입력'));
+    add(parts, review, 'fixed', '주거용 전세권', registration, reported ? min(deposit, reported) : deposit, receipt, { eligibleDate: registration, jeonse: true });
     review.reported = reported || deposit;
   } else if (security) {
     const isSec = fact('isSecurity');

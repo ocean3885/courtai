@@ -26,12 +26,65 @@ export function applications(data: AuctionCaseV2) {
   return { entries, mismatch };
 }
 
+export function seniorReferenceForJeonse(data: AuctionCaseV2, c: AuctionClaimV2) {
+  if (c.kind !== 'jeonse') return undefined;
+  const val = (claim: AuctionClaimV2, key: string) =>
+    claim.facts[key]?.status === 'verified' ? claim.facts[key].value.trim() : '';
+  const regDate = val(c, 'registrationDate');
+  const regReceipt = val(c, 'registrationReceipt');
+  const first = data.firstRegistrationDate;
+  if (!regDate || !first || regDate >= first) return undefined;
+  let earliest: { date: string; label: string; ownerName: string } | undefined;
+  for (const owner of data.creditors) {
+    for (const other of owner.claims) {
+      if (other === c) continue;
+      let refDate = '';
+      let refReceipt = '';
+      let label = '';
+      if (other.kind === 'mortgage' && other.facts.extinguished?.value !== 'no') {
+        refDate = val(other, 'registrationDate');
+        refReceipt = val(other, 'registrationReceipt');
+        label = other.facts.mortgageType?.value === 'ordinary' ? '저당권' : '근저당권';
+      } else if (other.kind === 'securityRegistration' && val(other, 'isSecurity') === 'yes') {
+        refDate = val(other, 'registrationDate');
+        refReceipt = val(other, 'registrationReceipt');
+        label = '담보가등기';
+      } else if (other.kind === 'provisional') {
+        refDate = val(other, 'registrationDate');
+        refReceipt = val(other, 'registrationReceipt');
+        label = '가압류';
+      } else if (['nationalTax', 'localTax', 'publicCharge'].includes(other.kind)) {
+        refDate = val(other, 'seizureDate');
+        label =
+          other.kind === 'nationalTax'
+            ? '국세 압류'
+            : other.kind === 'localTax'
+              ? '지방세 압류'
+              : '공과금 압류';
+      }
+      if (!refDate) continue;
+      const cmp =
+        refDate < regDate
+          ? -1
+          : refDate === regDate && refReceipt && regReceipt
+            ? receiptOrder(refDate, refReceipt, regDate, regReceipt)
+            : 1;
+      if (cmp === -1 && (!earliest || refDate < earliest.date)) {
+        earliest = { date: refDate, label, ownerName: owner.name.trim() };
+      }
+    }
+  }
+  return earliest;
+}
+
 export function participation(data: AuctionCaseV2, c: AuctionClaimV2) {
   const v = (key: string) => (c.facts[key]?.status === 'verified' ? c.facts[key].value.trim() : '');
   const first = data.firstRegistrationDate;
   const prior = (date: string) => !!date && !!first && date < first;
   const lease = c.kind === 'housingTenant' || c.kind === 'commercialTenant';
   const earlyLease = lease && data.editor === 'unified' && prior(v('leaseRegistrationDate'));
+  const seniorRef = data.editor === 'unified' ? seniorReferenceForJeonse(data, c) : undefined;
+  const juniorJeonse = Boolean(seniorRef);
   const publicDebt = ['nationalTax', 'localTax', 'publicCharge'].includes(c.kind);
   const application = isApplication(c);
   const converted = c.kind === 'provisional' && v('convertedToExecution') === 'yes';
@@ -39,6 +92,7 @@ export function participation(data: AuctionCaseV2, c: AuctionClaimV2) {
   const secured = c.kind === 'mortgage' || c.kind === 'provisional';
   const registered =
     earlyLease ||
+    juniorJeonse ||
     (secured && order === -1) ||
     (c.kind === 'wage' && c.participationRoute === 'registration' && prior(v('registrationDate')));
   const seizure = publicDebt && seizureContext(data, c).split && prior(v('seizureDate'));
@@ -67,6 +121,9 @@ export function participation(data: AuctionCaseV2, c: AuctionClaimV2) {
   } else if (converted) {
     basis = '가압류 → 본압류 이전';
     optional = true;
+  } else if (juniorJeonse) {
+    basis = '후순위 전세권 (매각 소멸)';
+    optional = true;
   } else if (registered) {
     const reason = lease
       ? '임차권등기'
@@ -92,12 +149,26 @@ export function participation(data: AuctionCaseV2, c: AuctionClaimV2) {
       ? '본압류 이전일 ' + (c.auctionApplicationDate || '미입력')
       : earlyLease
         ? '임차권등기일 ' + v('leaseRegistrationDate')
-        : c.kind === 'securityRegistration' && v('isSecurity') !== 'no'
+        : juniorJeonse && seniorRef
+          ? '등기일 ' + v('registrationDate') + ' · 선순위 ' + seniorRef.label + '(' + seniorRef.date + ') 이후'
+          : c.kind === 'securityRegistration' && v('isSecurity') !== 'no'
           ? v('reportDeadline')
             ? '신고 기한 ' + v('reportDeadline')
             : data.demandDeadline
               ? '신고 기한 ' + data.demandDeadline + ' (종기 적용)'
               : ''
           : '';
-  return { basis, record, explanation, optional, earlyLease, application, registered, publicDebt, late };
+  return {
+    basis,
+    record,
+    explanation,
+    optional,
+    earlyLease,
+    juniorJeonse,
+    seniorRef,
+    application,
+    registered,
+    publicDebt,
+    late,
+  };
 }

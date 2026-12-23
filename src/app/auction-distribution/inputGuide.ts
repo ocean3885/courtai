@@ -42,6 +42,17 @@ export function amountLabel(c: AuctionClaimV2) {
     }
     return f('securedAmount') || f('subrogatedAmount') || '';
   }
+  if (c.kind === 'jeonse') {
+    const deposit = f('depositAmount');
+    const claimed = c.claimedPrincipal;
+    if (invalidAmount(deposit) || invalidAmount(claimed)) return '';
+    if (deposit && claimed) {
+      const d = BigInt(deposit);
+      const p = BigInt(claimed);
+      if (d > 0n && p > 0n) return String(p < d ? p : d);
+    }
+    return deposit || claimed || '';
+  }
   if (c.kind === 'housingTenant' || c.kind === 'commercialTenant') {
     const base = f('depositAmount');
     const arrears = f('rentArrears');
@@ -193,7 +204,7 @@ export function claimGuide(c: AuctionClaimV2, d: AuctionCaseV2, catalog: Catalog
         if (!seizure.split) requireFacts('collectionRequestDate');
         break;
       case 'jeonse':
-        need('배당요구일', c.demandDate);
+        if (!participation(d, c).juniorJeonse) need('배당요구일', c.demandDate);
         requireFacts('residential', 'registrationDate', 'depositAmount', 'survivesSale', 'alsoTenant', 'propertyScope');
         break;
       case 'securityRegistration':
