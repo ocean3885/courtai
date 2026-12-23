@@ -66,8 +66,8 @@ const splitSpecs: Partial<Record<ClaimKindV2, SplitSpec>> = {
     advanced: ['contractDate'],
   },
   securityRegistration: {
-    essential: ['registrationDate', 'registrationReceipt', 'isSecurity', 'reportDate', 'securedAmount'],
-    advanced: ['reportNoticeDate', 'reportDeadline'],
+    essential: ['registrationDate', 'isSecurity', 'reportDate', 'reportDeadline', 'securedAmount'],
+    advanced: ['reportNoticeDate', 'registrationReceipt'],
   },
   nationalTax: taxFields,
   localTax: taxFields,

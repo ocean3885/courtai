@@ -88,6 +88,78 @@
       "created_at": "2026-12-23T06:53:47.462Z",
       "sender": "ios",
       "is_cancelled": false
+    },
+    {
+      "id": "f77a6e9e-bddd-41ea-b7b7-9b7a85a1d238",
+      "role": "agent",
+      "content": "의존성(`npm ci`)을 설치하고 전체 테스트(`npm test`)를 실행 중입니다. 완료되면 결과(타입 체크 및 빌드 포함)를 바로 정리해 드리겠습니다.\n테스트 및 정적 검증을 모두 완료했으며 **전체 통과**했습니다.\n\n### 검증 결과\n- **전체 단위·통합 테스트 (`npm test`)**: **871건 전부 통과** (`fail 0`)\n- **TypeScript 타입 검사 (`npx tsc --noEmit`)**: 오류 없음\n- **ESLint (수정 파일 5건)**: 오류·경고 없음\n- **임금채권 UI 회귀 테스트 추가 및 실행** ([auction-input-guide.test.cjs](https://github.com/ocean3885/courtai/blob/main/tests/auction-input-guide.test.cjs#L188-L258))\n  - `newClaim(..., 'wage')`의 기본 `participationRoute: 'demand'` 확인\n  - 초기 화면의 원금 미입력 안내, `소유자명 사용` 버튼, 세그먼트 `role=\"group\" aria-labelledby`, `claimGuide` 라벨(`사업주명`, `사업주 소유 재산 확인`) 일치 확인\n  - 개시결정 등기 전 배당요구 시 `개시결정 등기 전 요구` 경고 표시 및 `종기 내 요구` 오표시 방지 확인\n  - 선행 가압류 등기일 이후 경고·청구액 초과 경고·대지급금 배당기일 이후 지급 경고·레거시 신고액 비우기 배너 확인\n  - 잘못된 금액 입력 시 합계 바 오류 스타일(`border-red-200 bg-red-50 text-red-700`) 전환 확인\n  - 관련 3개 테스트 스위트(`auction-input-guide`, `wage-review`, `auction-intake`) **30 / 30 통과**\n\n실제 브라우저에서 직접 조작해 보고 싶으시면 로컬에서 `npm run dev`로 실행해 `/auction-distribution` 화면에서 임금채권을 추가해 확인하실 수 있습니다. 추가로 점검하거나 다듬고 싶은 부분이 있으면 말씀해 주세요.",
+      "status": "completed",
+      "model": "auto",
+      "client_type": "gemini-bridge",
+      "parent_message_id": "10c999da-42d5-4330-b118-56d5d5ce1997",
+      "created_at": "2026-12-23T06:55:47.437Z",
+      "sender": "macOS",
+      "is_cancelled": false
+    },
+    {
+      "id": "e72424df-75aa-478a-bbea-7ca49f14fee4",
+      "role": "user",
+      "content": "커밋푸시해줘",
+      "status": "pending",
+      "model": "auto",
+      "client_type": "gemini-bridge",
+      "parent_message_id": null,
+      "created_at": "2026-12-23T06:56:16.791Z",
+      "sender": "ios",
+      "is_cancelled": false
+    },
+    {
+      "id": "4f864a17-24ce-4949-83c2-8b36708e98e2",
+      "role": "agent",
+      "content": "확인 결과, 이번 작업과 테스트 추가 변경분은 모두 `main` 브랜치(`origin/main`, `ocean3885/courtai`)에 **이미 저장 및 원격 반영**되어 있습니다.\n\n### 반영된 커밋 내역 (`main` = `origin/main`)\n1. **`cae0df3`** — 임금채권 입력폼 UI 종합점검 반영\n   - [WageFields.tsx](https://github.com/ocean3885/courtai/blob/main/src/app/auction-distribution/WageFields.tsx)\n   - [IntakeFields.tsx](https://github.com/ocean3885/courtai/blob/main/src/app/auction-distribution/IntakeFields.tsx)\n   - [AuctionDistributionIntake.tsx](https://github.com/ocean3885/courtai/blob/main/src/app/auction-distribution/AuctionDistributionIntake.tsx)\n   - [workspace.css](https://github.com/ocean3885/courtai/blob/main/src/app/auction-distribution/workspace.css)\n   - [auction-distribution-v2.ts](https://github.com/ocean3885/courtai/blob/main/src/lib/auction-distribution-v2.ts)\n   - [auction-intake.ts](https://github.com/ocean3885/courtai/blob/main/src/lib/auction-intake.ts)\n2. **`af26d08`** — 임금채권 입력폼 UI 회귀 테스트 추가\n   - [auction-input-guide.test.cjs](https://github.com/ocean3885/courtai/blob/main/tests/auction-input-guide.test.cjs)\n\n현재 워킹 트리에 남아 있는 미커밋 코드·테스트 변경 사항은 없으며, 원격 `origin/main`과 최신 상태로 일치합니다.",
+      "status": "completed",
+      "model": "auto",
+      "client_type": "gemini-bridge",
+      "parent_message_id": "e72424df-75aa-478a-bbea-7ca49f14fee4",
+      "created_at": "2026-12-23T06:56:29.640Z",
+      "sender": "macOS",
+      "is_cancelled": false
+    },
+    {
+      "id": "7c586b5e-704b-4987-906b-9fa70af779a7",
+      "role": "user",
+      "content": "기타권리 중 담보가등기는 실제 로직에서 어떻게 계산되어지는지 , 구성항목은 적절한지 확인",
+      "status": "pending",
+      "model": "auto",
+      "client_type": "gemini-bridge",
+      "parent_message_id": null,
+      "created_at": "2026-12-23T07:00:17.138Z",
+      "sender": "ios",
+      "is_cancelled": false
+    },
+    {
+      "id": "787322ac-0d52-417a-a7a0-95ef7bea07e6",
+      "role": "agent",
+      "content": "담보가등기(`securityRegistration`)의 **실제 계산 로직**과 **입력 구성항목 적절성**을 코드 기준으로 점검한 결과입니다.\n\n---\n\n### 1. 실제 계산 로직 요약\n\n전용 심사기(`usesClaimReview`)를 쓰지 않고 [review.ts](https://github.com/ocean3885/courtai/blob/main/src/lib/auction/review.ts#L178-L312)의 `examine()` 내 `securityRegistration` 분기로 처리됩니다.\n\n1. **참가·유효 요건 검증** ([review.ts](https://github.com/ocean3885/courtai/blob/main/src/lib/auction/review.ts#L286-L304))\n   - **담보가등기 여부 (`isSecurity`)**: `'yes'`여야 계산 진행. `'no'`(보전가등기) 또는 미확인이면 검토 보류.\n   - **설정 시기 (`registrationDate`)**: 첫 경매개시결정 등기일 **이전**이어야 통과. 같은 날이거나 이후면 보류.\n   - **채권신고 기한 검증**: `effectiveDeadline = reportDeadline || demandDeadline`(별도 신고 기한 미입력 시 배당요구 종기 적용).\n     - `최고일 > 신고 기한`, `신고일 < 최고일`, `신고일 < 개시결정일`, `신고일 > 배당기일` → 보류.\n     - 다른 오류 없이 **`채권신고일 > effectiveDeadline`** 이면 `review.excluded = true`로 **배당에서 제외**(가등기담보법 제16조 반영).\n2. **인정 채권액 산정** ([review.ts](https://github.com/ocean3885/courtai/blob/main/src/lib/auction/review.ts#L305-L311))\n   - `secured = 피담보채권액` (> 0 필수)\n   - `reported = claimedPrincipal + claimedInterest + claimedCosts`\n   - **`인정액 = reported > 0 ? min(secured, reported) : secured`** (신고액이 있으면 피담보채권액과 신고액 중 적은 금액, 비어 있으면 피담보채권액 전액 인정).\n3. **순위 및 타 권리 연동** ([review.ts](https://github.com/ocean3885/courtai/blob/main/src/lib/auction/review.ts#L310), [priority.ts](https://github.com/ocean3885/courtai/blob/main/src/lib/auction/priority.ts#L27-L49))\n   - `kind: 'mortgage'`(저당권)와 **동일한 배당 파트**로 편입되어 설정등기일(`registrationDate`) 기준으로 순위를 정합니다(가등기담보법 제13조·제17조).\n   - 같은 날 설정된 저당권·전세권·타 담보가등기와는 `등기 접수번호` 숫자로 선후를 비교합니다.\n   - 소액임차인 상대적 보호한도 기준일([review.ts](https://github.com/ocean3885/courtai/blob/main/src/lib/auction/review.ts#L533), [housing-priority.ts](https://github.com/ocean3885/courtai/blob/main/src/lib/housing-priority.ts#L117)) 및 직전 보유자 체납국세 선행 담보권 기준일([rules.ts](https://github.com/ocean3885/courtai/blob/main/src/lib/auction/rules.ts#L60))에도 담보권으로 정상 반영됩니다.\n4. **배당표 출력** ([distributionEntries.ts](https://github.com/ocean3885/courtai/blob/main/src/app/auction-distribution/distributionEntries.ts#L22), [distributionReason.ts](https://github.com/ocean3885/courtai/blob/main/src/app/auction-distribution/distributionReason.ts#L34-L42))\n   - 원금/이자/비용은 `[total, 0n, 0n]`(전액 원금), 채권최고액 란은 `0원`(공란), 배당이유는 `담보가등기 / YYYY.MM.DD.제N호`로 표기됩니다.\n\n---\n\n### 2. 현재 입력 구성항목 ([auction-distribution-v2.ts](https://github.com/ocean3885/courtai/blob/main/src/lib/auction-distribution-v2.ts#L71), [claimGroups.ts](https://github.com/ocean3885/courtai/blob/main/src/app/auction-distribution/claimGroups.ts#L68-L71))\n\n| 구분 | 항목 | 비고 |\n|---|---|---|\n| **기본 노출 (`essential`)** | 담보가등기일, 등기 접수번호, 담보가등기 여부, 채권신고일, 피담보채권액 | 필수: 접수번호 제외 4개 (같은 날 경합 시 접수번호 필수) |\n| **접힘 (`advanced`)** | 채권신고 최고일, 신고 기한 | `추가 자료 및 예외 요건` 접이식 안에 위치 |\n\n---\n\n### 3. 구성항목 · 로직 적절성 점검 결과\n\n핵심 법리(저당권 간주, 등기일·접수번호 순위, 기한 도과 시 배당 제외, 임차인·조세 연동)는 잘 잡혀 있으나, **구성항목과 로직·UI 사이에 6가지 보완 포인트**가 확인됩니다.\n\n1. **로직과 안내문에는 있는 '실제 신고액' 입력칸이 UI에 누락됨 (불일치)**\n   - [review.ts](https://github.com/ocean3885/courtai/blob/main/src/lib/auction/review.ts#L307)는 `min(피담보채권액, claimedPrincipal)`로 계산하고, [guides.ts](https://github.com/ocean3885/courtai/blob/main/src/lib/auction/guides.ts#L52)도 `\"피담보채권액에 신고액 한도를 적용합니다\"`라고 안내하며 단위 테스트([auction-phase1-rights.test.cjs](https://github.com/ocean3885/courtai/blob/main/tests/auction-phase1-rights.test.cjs#L169))도 존재합니다.\n   - 하지만 [AuctionDistributionIntake.tsx](https://github.com/ocean3885/courtai/blob/main/src/app/auction-distribution/AuctionDistributionIntake.tsx#L1168)의 `leadingEssential`에서는 `jeonse`에만 `실제 신고액` 입력칸을 두고 **`securityRegistration`에는 빠져 있어** 화면에서 신고액을 입력할 수 없습니다.\n\n2. **`채권신고 기한`이 접힘 영역에 숨어 있고, 미입력 시 동작 안내가 없음**\n   - 가등기담보법 제16조상 법원이 정한 **채권신고 기한**이 배당 제외(실권)의 직접 기준인데 `추가 자료 및 예외 요건` 안에 접혀 있습니다.\n   - `신고 기한` 라벨/힌트에 `\"미입력 시 배당요구 종기 적용\"` 안내가 없어 사용자가 기한 설정을 놓치기 쉽습니다.\n   - 반대로 **`등기 접수번호`**는 같은 날 경합이 있을 때만 필요한데 항상 기본 노출에 있어 근저당·가압류 UI 기준과 다릅니다.\n\n3. **이미 '담보가등기'를 추가했는데 `담보가등기 여부` 기본값이 미확인**\n   - [auction-intake.ts](https://github.com/ocean3885/courtai/blob/main/src/lib/auction-intake.ts#L35-L112)의 `newClaim()`에 `securityRegistration` 프리셋이 없어, 사용자가 '담보가등기'를 선택해 추가해도 매번 `담보가등기 여부 = 예`를 수동 클릭해야 합니다(근저당·가압류·일반채권은 기본값 프리셋 제공).\n\n4. **원금·이자 구분 입력 및 지연배상금(1년분 한도) 검토 항목 부재**\n   - 현재 금액이 `피담보채권액` 1칸뿐이어서 원금과 이자·지연손해금을 나눠 입력할 수 없고, 배당표에도 무조건 전액 원금으로 출력됩니다([distributionEntries.ts](https://github.com/ocean3885/courtai/blob/main/src/app/auction-distribution/distributionEntries.ts#L22)).\n   - 실무상 원금과 이자(민법 제360조 유추적용: 지연손해금 1년분 한도)를 구분해야 하는 경우 현재 구성으로는 정확한 배당표 원금/이자 분리가 어렵습니다.\n\n5. **`보전가등기(isSecurity = 'no')` 입력 시 사건 전체 배당표 생성이 막힘**\n   - [review.ts](https://github.com/ocean3885/courtai/blob/main/src/lib/auction/review.ts#L288)에서 `isSecurity === 'no'`를 `excluded`가 아닌 `issues`(검토 보류)로 처리하므로, 등기부상 보전가등기를 참고용으로 기입하면 사건 전체 배당표가 나오지 않습니다.\n\n6. **예외 경로 미지원 (직접 경매신청 / 개시결정 당일 접수번호 비교)**\n   - 담보가등기권자가 가등기담보법 제12조에 따라 직접 경매를 신청한 경우(`isApplication`)는 지원하지 않으며, 개시결정 등기일과 같은 날 설정된 담보가등기는 접수번호 비교(`openingReceipt`) 없이 보류됩니다.\n\n---\n\n### 권장 개선 방향\n- **우선 수정(바로 정리할 항목)**:\n  1. `securityRegistration` UI에 `실제 신고액 (미입력 시 피담보채권액)` 입력칸 추가(또는 원금/이자 구분 입력으로 확장).\n  2. `신고 기한 (미입력 시 배당요구 종기)`을 기본 노출로 올리고, `등기 접수번호`는 같은 날 경합 시에만 노출하거나 보조로 이동.\n  3. `newClaim(..., 'securityRegistration')`에 `isSecurity: 'yes'` 기본값 프리셋 적용.\n- **실무 확장(필요 시)**:\n  4. `피담보채권액`을 원금 + 이자·지연손해금(1년분 한도 안내)으로 분리해 배당표 원금/이자 란까지 반영.\n  5. 담보가등기권자 직접 경매신청 경로 또는 보전가등기 제외 처리 여부 결정.\n\n원하시면 1~3번(또는 4~5번 포함)을 바로 반영해 드릴 수 있습니다. 어느 범위까지 손볼까요?",
+      "status": "completed",
+      "model": "auto",
+      "client_type": "gemini-bridge",
+      "parent_message_id": "7c586b5e-704b-4987-906b-9fa70af779a7",
+      "created_at": "2026-12-23T07:01:30.488Z",
+      "sender": "macOS",
+      "is_cancelled": false
+    },
+    {
+      "id": "3e4fce34-1d5b-4af9-a810-e04fb41d3fad",
+      "role": "user",
+      "content": "필요한 개선 사항을 우선 처리하겠습니다",
+      "status": "pending",
+      "model": "auto",
+      "client_type": "gemini-bridge",
+      "parent_message_id": null,
+      "created_at": "2026-12-23T07:04:56.088Z",
+      "sender": "ios",
+      "is_cancelled": false
     }
   ]
 }

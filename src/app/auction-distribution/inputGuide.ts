@@ -15,6 +15,16 @@ export function amountLabel(c: AuctionClaimV2) {
     if (amounts.some(invalidAmount)) return '';
     if (amounts.some(Boolean)) return String(amounts.reduce((n, x) => n + BigInt(x || 0), 0n));
   }
+  if (c.kind === 'securityRegistration') {
+    const secured = f('securedAmount');
+    const claimed = c.claimedPrincipal;
+    if (secured && claimed && !invalidAmount(secured) && !invalidAmount(claimed)) {
+      const s = BigInt(secured);
+      const p = BigInt(claimed);
+      if (s > 0n && p > 0n) return String(p < s ? p : s);
+    }
+    return secured || claimed || '';
+  }
   return (
     f('depositAmount') ||
     (f('seizedArrears') && f('taxPrincipal')) ||

@@ -142,7 +142,15 @@ export const intakeFields: typeof guidedFields = {
   securityRegistration: [
     ...guidedFields.securityRegistration.slice(0, 1),
     field('registrationReceipt', '등기 접수번호', 'text', '같은 날 설정된 권리는 등기 접수번호를 숫자로 입력하세요.'),
-    ...guidedFields.securityRegistration.slice(1),
+    ...guidedFields.securityRegistration.slice(1).map((f): FieldDefinition =>
+      f.key === 'isSecurity'
+        ? { ...f, hint: '소유권이전 보전가등기(아니오)는 배당 대상이 아니며 매수인 인수 여부를 별도 검토합니다.' }
+        : f.key === 'reportDeadline'
+          ? { ...f, hint: '비워 두면 사건의 배당요구 종기를 채권신고 기한으로 적용합니다.' }
+          : f.key === 'securedAmount'
+            ? { ...f, hint: '원금·이자 등 피담보채권 총액 (지연손해금은 이행기 경과 후 1년분 한도 확인)' }
+            : f,
+    ),
   ],
   pledgeSubrogation: [
     ...guidedFields.pledgeSubrogation,

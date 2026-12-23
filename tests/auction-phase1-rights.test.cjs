@@ -190,6 +190,77 @@ test('담보가등기: 신고 원금(claimedPrincipal)이 피담보채권액보�
   assert.equal(reviewed.draft.distributed, 45000000n);
 });
 
+test('담보가등기 입력 구성: 기본값 프리셋·신고 기한 노출·실제 신고액 상한·참가 근거 안내를 확인한다', () => {
+  const React = require('react');
+  const { renderToStaticMarkup } = require('react-dom/server');
+  const { newClaim } = load('src/lib/auction-intake.ts');
+  const { intakeFields } = load('src/lib/auction-distribution-v2.ts');
+  const { splitEssentialAndAdvanced } = load('src/app/auction-distribution/claimGroups.ts');
+  const { participation } = load('src/lib/auction/participation.ts');
+  const { amountLabel } = load('src/app/auction-distribution/inputGuide.ts');
+  const { CaseFacts } = load('src/app/auction-distribution/CaseBasis.tsx');
+  const { Field } = load('src/app/auction-distribution/IntakeFields.tsx');
+  const { baseline } = load('src/lib/auction/standards.ts');
+
+  const d = baseCase([]);
+  const fresh = newClaim(d, 'securityRegistration');
+  assert.equal(fresh.facts.isSecurity?.value, 'yes');
+
+  const { essential, advanced } = splitEssentialAndAdvanced('securityRegistration', intakeFields.securityRegistration);
+  assert.deepEqual(
+    essential.map((f) => f.key),
+    ['registrationDate', 'isSecurity', 'reportDate', 'reportDeadline', 'securedAmount'],
+  );
+  assert.deepEqual(
+    advanced.map((f) => f.key),
+    ['reportNoticeDate', 'registrationReceipt'],
+  );
+
+  // 참가 근거: 보전가등기(isSecurity=no) vs 담보가등기(신고 기한/종기 fallback)
+  assert.equal(participation(d, fresh).basis, '담보가등기 채권신고');
+  assert.equal(participation(d, fresh).explanation, '신고 기한 2024-04-10 (종기 적용)');
+  assert.equal(
+    participation(d, { ...fresh, facts: { ...fresh.facts, reportDeadline: fact('2024-03-20') } }).explanation,
+    '신고 기한 2024-03-20',
+  );
+  assert.match(
+    participation(d, { ...fresh, facts: { ...fresh.facts, isSecurity: fact('no') } }).basis,
+    /보전가등기/,
+  );
+
+  // 목록 금액 표시: 피담보채권액과 실제 신고액 중 작은 금액 반영
+  const capped = {
+    ...fresh,
+    claimedPrincipal: '45000000',
+    facts: { ...fresh.facts, securedAmount: fact('60000000') },
+  };
+  assert.equal(amountLabel(capped), '45000000');
+  assert.equal(amountLabel({ ...capped, claimedPrincipal: '70000000' }), '60000000');
+  assert.equal(amountLabel({ ...capped, claimedPrincipal: '' }), '60000000');
+
+  // CaseFacts SSR: trailingEssential(실제 신고액)과 신고 기한 힌트 렌더링
+  const creditor = { id: 'c1', name: '가등기권자', claims: [capped] };
+  const html = renderToStaticMarkup(
+    React.createElement(CaseFacts, {
+      data: { ...d, creditors: [creditor] },
+      catalog: baseline,
+      creditor,
+      claim: capped,
+      trailingEssential: React.createElement(Field, {
+        label: '실제 신고액 (미입력 시 피담보채권액)',
+        type: 'money',
+        value: capped.claimedPrincipal,
+        onChange: () => {},
+      }),
+      updateFact: () => {},
+    }),
+  );
+  assert.ok(html.includes('신고 기한'));
+  assert.ok(html.includes('비워 두면 사건의 배당요구 종기를 채권신고 기한으로 적용합니다.'));
+  assert.ok(html.includes('실제 신고액 (미입력 시 피담보채권액)'));
+  assert.ok(html.includes('45,000,000'));
+});
+
 test('주택 임차권등기명령: 개시결정 전 등기 + 소멸 + 기존 대항요건 유지 시 배당요구·점유유지 없이도 당연배당 및 기존 순위 유지', () => {
   const reviewed = reviewDistribution(
     prepareCaseForReview(

@@ -108,6 +108,14 @@ export function newClaim(data: AuctionCaseV2, kind: ClaimKindV2) {
       participationRoute: 'demand' as const,
     };
   }
+  if (kind === 'securityRegistration') {
+    return {
+      ...base,
+      facts: {
+        isSecurity: { value: 'yes', status: 'verified' as const, source: '' },
+      },
+    };
+  }
   return base;
 }
 

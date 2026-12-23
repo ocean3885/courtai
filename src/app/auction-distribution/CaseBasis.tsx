@@ -445,6 +445,7 @@ export function CaseFacts({
   updateFact,
   fieldsOverride,
   leadingEssential,
+  trailingEssential,
 }: {
   data: AuctionCaseV2;
   catalog: Catalog;
@@ -453,6 +454,7 @@ export function CaseFacts({
   updateFact: UpdateFact;
   fieldsOverride?: readonly FieldDefinition[];
   leadingEssential?: ReactNode;
+  trailingEssential?: ReactNode;
 }) {
   const rules = data.rules;
   const effectiveDate = resolveRuleDate(data).date;
@@ -536,6 +538,7 @@ export function CaseFacts({
   const missingLabels = useContext(MissingLabels);
   const { essential, advanced } = splitEssentialAndAdvanced(claim.kind, filteredFields);
   const hasMissingInAdvanced = advanced.some((def) => missingLabels.includes(def.label));
+  const hasValueInAdvanced = advanced.some((def) => Boolean(claim.facts[def.key]?.value?.trim()));
   const linkedParent =
     claim.kind === 'pledgeSubrogation' ? findParentMortgage(data, claim.facts.parentClaimId?.value || '') : undefined;
 
@@ -563,7 +566,7 @@ export function CaseFacts({
           개시 전 압류입니다. 교부청구가 없으면 교부청구일과 청구액을 비워 두세요. 종기 내 청구가 없거나 압류 당시 체납분도 함께 반영하려면 체납분과 추가 발생분을 구분하고 증빙을 입력하세요.
         </p>
       )}
-      {(leadingEssential || essential.length > 0) && (
+      {(leadingEssential || essential.length > 0 || trailingEssential) && (
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
           {leadingEssential}
           {essential.map((definition) => (
@@ -574,11 +577,12 @@ export function CaseFacts({
               onChange={(patch) => updateFact(creditor.id, claim, definition.key, patch)}
             />
           ))}
+          {trailingEssential}
         </div>
       )}
       {advanced.length > 0 && (
         <details
-          open={hasMissingInAdvanced || undefined}
+          open={hasMissingInAdvanced || hasValueInAdvanced || undefined}
           className="rounded-[4px] border border-[#dce2e8] bg-[#f8fafb] px-3 py-2"
         >
           <summary className="cursor-pointer text-xs font-medium text-[#4b6086]">

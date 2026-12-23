@@ -45,7 +45,9 @@ export function participation(data: AuctionCaseV2, c: AuctionClaimV2) {
   let basis = '배당요구';
   let optional = false;
   if (c.kind === 'pledgeSubrogation') basis = '원 담보권 배당액에서 분배';
-  else if (c.kind === 'securityRegistration') basis = '담보가등기 채권신고';
+  else if (c.kind === 'securityRegistration') {
+    basis = v('isSecurity') === 'no' ? '소유권이전 보전가등기 (배당 제외 검토)' : '담보가등기 채권신고';
+  }
   else if (publicDebt) {
     basis = seizure ? '개시 전 압류 · 체납 증빙 확인' : '교부청구';
     optional = seizure;
@@ -80,6 +82,12 @@ export function participation(data: AuctionCaseV2, c: AuctionClaimV2) {
       ? '본압류 이전일 ' + (c.auctionApplicationDate || '미입력')
       : earlyLease
         ? '임차권등기일 ' + v('leaseRegistrationDate')
-        : '';
+        : c.kind === 'securityRegistration' && v('isSecurity') !== 'no'
+          ? v('reportDeadline')
+            ? '신고 기한 ' + v('reportDeadline')
+            : data.demandDeadline
+              ? '신고 기한 ' + data.demandDeadline + ' (종기 적용)'
+              : ''
+          : '';
   return { basis, record, explanation, optional, earlyLease, application, registered, publicDebt, late };
 }

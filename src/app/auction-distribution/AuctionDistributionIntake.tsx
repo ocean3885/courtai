@@ -1251,6 +1251,18 @@ export default function AuctionDistributionIntake() {
                 </>
               ) : null;
 
+            const trailingEssential =
+              active && activeClaim && activeClaim.kind === 'securityRegistration' ? (
+                <Field
+                  label="실제 신고액 (미입력 시 피담보채권액)"
+                  type="money"
+                  value={activeClaim.claimedPrincipal}
+                  onChange={(claimedPrincipal) =>
+                    updateClaim(active.id, activeClaim.id, { claimedPrincipal })
+                  }
+                />
+              ) : null;
+
             return (
               <div className="space-y-3">
                 {!!caseMissing.length && <div className="flex flex-wrap items-center gap-2 text-xs text-amber-900">
@@ -1632,6 +1644,7 @@ export default function AuctionDistributionIntake() {
                                           claim={activeClaim}
                                           fieldsOverride={defs}
                                           leadingEssential={leadingEssential}
+                                          trailingEssential={trailingEssential}
                                           updateFact={updateFact}
                                         />
                                       );
@@ -1643,6 +1656,7 @@ export default function AuctionDistributionIntake() {
                                       creditor={active}
                                       claim={activeClaim}
                                       leadingEssential={leadingEssential}
+                                      trailingEssential={trailingEssential}
                                       updateFact={updateFact}
                                     />
                                   )}
