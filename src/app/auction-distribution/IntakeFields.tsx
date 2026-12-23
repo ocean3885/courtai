@@ -241,10 +241,12 @@ const isYesNoSegment = (options?: readonly { value: string; label: string }[]) =
 
 export function FactField({
   definition,
+  displayLabel,
   fact,
   onChange,
 }: {
   definition: FieldDefinition;
+  displayLabel?: string;
   fact: Fact | undefined;
   onChange: (change: Partial<Fact>) => void;
 }) {
@@ -262,7 +264,7 @@ export function FactField({
   return (
     <div className={definition.type === 'memo' ? 'col-span-full min-w-0' : 'min-w-0'} data-field-label={definition.label}>
       <label htmlFor={inputId} className={labelClass} title={definition.label}>
-        {definition.label}<Marker label={definition.label} />
+        {displayLabel ?? definition.label}<Marker label={definition.label} />
         {definition.type === 'money' ? ' (원)' : ''}
       </label>
 
