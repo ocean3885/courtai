@@ -102,6 +102,12 @@ export function newClaim(data: AuctionCaseV2, kind: ClaimKindV2) {
       },
     };
   }
+  if (kind === 'wage') {
+    return {
+      ...base,
+      participationRoute: 'demand' as const,
+    };
+  }
   return base;
 }
 

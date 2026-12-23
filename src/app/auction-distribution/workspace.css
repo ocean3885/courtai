@@ -120,7 +120,8 @@
   min-width: 0;
 }
 @media (max-width: 768px), (pointer: coarse) {
-  #case-fields :is(summary, label:has(input[type="radio"]), label:has(input[type="checkbox"])) {
+  #case-fields :is(summary, label:has(input[type="radio"]), label:has(input[type="checkbox"])),
+  #editor :is(summary, label:has(input[type="radio"]), label:has(input[type="checkbox"])) {
     min-height: 44px;
     align-content: center;
   }

@@ -356,10 +356,20 @@ export default function AuctionDistributionIntake() {
     const nextStatus =
       patch.status ?? (patch.value !== undefined ? (patch.value.trim() ? 'verified' : 'unknown') : existing.status);
     const facts = { ...claim.facts, [key]: { ...existing, ...patch, status: nextStatus } };
-    if (claim.kind === 'wage' && key === 'employerName' && patch.value !== undefined &&
-        existing.value.trim() && existing.value.trim() !== patch.value.trim()) {
+    if (
+      claim.kind === 'wage' &&
+      key === 'employerName' &&
+      patch.value !== undefined &&
+      existing.value.trim() &&
+      existing.value.trim() !== patch.value.trim() &&
+      (patch.source === '현재 소유자 이름 불러오기' || !patch.value.trim())
+    ) {
+      const hadChecks = !!(facts.employerProperty?.value || facts.workerProof?.value);
       delete facts.employerProperty;
       delete facts.workerProof;
+      if (hadChecks) {
+        setNotice('사업주명이 변경되어 사업주 소유 재산 확인과 소명 확인을 초기화했습니다. 다시 확인하세요.');
+      }
     }
     if (key === 'principalOnly' && patch.value === 'yes') {
       for (const k of ['calculateInterest','interestAllowed','costAllowed']) delete facts[k];
@@ -1398,7 +1408,7 @@ export default function AuctionDistributionIntake() {
                               {owner.name.trim() ? check.status : '이름 필요'}
                             </span>
                             <strong className="block break-all text-[13px] text-[#17365d]">
-                              {row.number}. {owner.name || '채권자명 미입력'}
+                              {row.number}. {owner.name || (claim.kind === 'wage' ? '근로자명 미입력' : '채권자명 미입력')}
                             </strong>
                             <span className="block break-all text-xs leading-5 text-[#4b6086]">
                               {title} · {check.errors.length || (claim.kind !== 'wage' && invalidAmount(value)) ? '금액 확인' : value ? won(BigInt(value)) : '금액 미입력'}

@@ -1,5 +1,5 @@
 import { invalidAmount } from './inputGuide';
-import { createContext, useContext, useId, useLayoutEffect, useRef, useState } from 'react';
+import { createContext, useContext, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { parseWon, readWon } from '@/lib/auction-intake';
 import type { FieldDefinition, Fact } from '@/lib/auction-distribution-v2';
 
@@ -40,7 +40,7 @@ export function MoneyInput({
       <input
         id={id}
         data-fact-control="true"
-        aria-label={ariaLabel}
+        aria-label={id ? undefined : ariaLabel}
         className={`${inputClass} text-right tabular-nums`}
         inputMode="numeric"
         aria-invalid={error}
@@ -242,15 +242,18 @@ const isYesNoSegment = (options?: readonly { value: string; label: string }[]) =
 export function FactField({
   definition,
   displayLabel,
+  labelAction,
   fact,
   onChange,
 }: {
   definition: FieldDefinition;
   displayLabel?: string;
+  labelAction?: ReactNode;
   fact: Fact | undefined;
   onChange: (change: Partial<Fact>) => void;
 }) {
   const inputId = useId();
+  const labelId = useId();
   const current = fact || { value: '', status: 'unknown' as const, source: '' };
   const isInvalidDate =
     definition.type === 'date' &&
@@ -261,18 +264,39 @@ export function FactField({
     onChange({ value, status: value.trim() ? 'verified' : 'unknown' });
   };
 
+  const isSegment = definition.type === 'choice' && isYesNoSegment(definition.options);
+  const resolvedLabelClass = labelAction ? 'block min-w-0 text-[13px] font-medium text-[#4b6086]' : labelClass;
+  const labelContent = (
+    <>
+      {displayLabel ?? definition.label}<Marker label={definition.label} />
+      {definition.type === 'money' ? ' (원)' : ''}
+    </>
+  );
+  const labelElement = isSegment ? (
+    <span id={labelId} className={resolvedLabelClass} title={definition.label}>
+      {labelContent}
+    </span>
+  ) : (
+    <label htmlFor={inputId} className={resolvedLabelClass} title={definition.label}>
+      {labelContent}
+    </label>
+  );
+
   return (
     <div className={definition.type === 'memo' ? 'col-span-full min-w-0' : 'min-w-0'} data-field-label={definition.label}>
-      <label htmlFor={inputId} className={labelClass} title={definition.label}>
-        {displayLabel ?? definition.label}<Marker label={definition.label} />
-        {definition.type === 'money' ? ' (원)' : ''}
-      </label>
+      {labelAction ? (
+        <div className="mb-0.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
+          {labelElement}
+          {labelAction}
+        </div>
+      ) : (
+        labelElement
+      )}
 
-      {definition.type === 'choice' && isYesNoSegment(definition.options) ? (
+      {isSegment ? (
         <div
-          id={inputId}
           role="group"
-          aria-label={definition.label}
+          aria-labelledby={labelId}
           className="grid grid-cols-3 overflow-hidden rounded-[3px] border border-[#bdc6d0]"
         >
           {definition.options!.map((opt, index) => {
