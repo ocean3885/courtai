@@ -7,6 +7,7 @@ import { fundDifference, fundLabels } from './distributionSheet';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { useLinkedCase } from './useLinkedCase';
 import { applications, participation } from '@/lib/auction/participation';
+import { seizureFields } from '@/lib/auction/seizure';
 import { practice } from '@/lib/auction/examples';
 import { DistributionReport } from './DistributionReport';
 import { LessonList, LessonReview } from './Practice';
@@ -392,6 +393,16 @@ export default function AuctionDistributionIntake() {
     }
     if ((claim.kind === 'nationalTax' || claim.kind === 'localTax') && key === 'seizureKind' && patch.value === 'none') {
       delete facts.seizureDate;
+      for (const sf of seizureFields) delete facts[sf.key];
+    }
+    if (
+      ['publicCharge', 'nationalTax', 'localTax'].includes(claim.kind) &&
+      key === 'seizureDate' &&
+      patch.value !== undefined &&
+      !patch.value.trim() &&
+      patch.status !== 'notApplicable'
+    ) {
+      for (const sf of seizureFields) delete facts[sf.key];
     }
     if (claim.kind === 'commercialTenant' && key === 'fixedDate' && patch.value !== undefined) {
       if (!patch.value.trim()) {
@@ -1500,11 +1511,13 @@ export default function AuctionDistributionIntake() {
                             ? '임차인명 미입력'
                             : claim.kind === 'jeonse'
                               ? '전세권자명 미입력'
-                              : derivType === 'pledge'
-                                ? '질권자명 미입력'
-                                : derivType === 'fullSubrogation' || derivType === 'partialSubrogation'
-                                  ? '대위변제자명 미입력'
-                                  : '채권자명 미입력';
+                              : claim.kind === 'publicCharge'
+                                ? '기관명 미입력'
+                                : derivType === 'pledge'
+                                  ? '질권자명 미입력'
+                                  : derivType === 'fullSubrogation' || derivType === 'partialSubrogation'
+                                    ? '대위변제자명 미입력'
+                                    : '채권자명 미입력';
                         return (
                           <button type="button" key={row.key} aria-pressed={row === current}
                             onClick={() => {
@@ -1552,14 +1565,16 @@ export default function AuctionDistributionIntake() {
                                       ? '주택 임차인명'
                                       : activeClaim?.kind === 'jeonse'
                                         ? '전세권자명'
-                                        : activeClaim?.kind === 'pledgeSubrogation'
-                                          ? activeClaim.facts.subType?.value === 'pledge'
-                                            ? '질권자명'
-                                            : activeClaim.facts.subType?.value === 'fullSubrogation' ||
-                                                activeClaim.facts.subType?.value === 'partialSubrogation'
-                                              ? '대위변제자명'
-                                              : '질권자 또는 대위변제자명'
-                                          : '채권자명 또는 기관명'
+                                        : activeClaim?.kind === 'publicCharge'
+                                          ? '공과금 기관명'
+                                          : activeClaim?.kind === 'pledgeSubrogation'
+                                            ? activeClaim.facts.subType?.value === 'pledge'
+                                              ? '질권자명'
+                                              : activeClaim.facts.subType?.value === 'fullSubrogation' ||
+                                                  activeClaim.facts.subType?.value === 'partialSubrogation'
+                                                ? '대위변제자명'
+                                                : '질권자 또는 대위변제자명'
+                                            : '채권자명 또는 기관명'
                               }
                               placeholder={
                                 activeClaim?.kind === 'wage'
@@ -1570,14 +1585,16 @@ export default function AuctionDistributionIntake() {
                                       ? '임차인명 (예: 김임차)'
                                       : activeClaim?.kind === 'jeonse'
                                         ? '전세권자명 (예: 김전세)'
-                                        : activeClaim?.kind === 'pledgeSubrogation'
-                                          ? activeClaim.facts.subType?.value === 'pledge'
-                                            ? '질권자명 (예: OO저축은행)'
-                                            : activeClaim.facts.subType?.value === 'fullSubrogation' ||
-                                                activeClaim.facts.subType?.value === 'partialSubrogation'
-                                              ? '대위변제자명 (예: 주택도시보증공사)'
-                                              : '질권자 또는 대위변제자명'
-                                          : '채권자명 또는 기관명 (예: 국민은행, 김임차)'
+                                        : activeClaim?.kind === 'publicCharge'
+                                          ? '공과금 기관명 (예: 국민건강보험공단, 근로복지공단)'
+                                          : activeClaim?.kind === 'pledgeSubrogation'
+                                            ? activeClaim.facts.subType?.value === 'pledge'
+                                              ? '질권자명 (예: OO저축은행)'
+                                              : activeClaim.facts.subType?.value === 'fullSubrogation' ||
+                                                  activeClaim.facts.subType?.value === 'partialSubrogation'
+                                                ? '대위변제자명 (예: 주택도시보증공사)'
+                                                : '질권자 또는 대위변제자명'
+                                            : '채권자명 또는 기관명 (예: 국민은행, 김임차)'
                               }
                               maxLength={200}
                               value={active.name}

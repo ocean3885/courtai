@@ -127,7 +127,44 @@ export const usesClaimReview = (kind: ClaimKindV2) =>
 const taxChecks = claimFields.nationalTax.filter(f=>['taxScope','surchargeClaimed','securedTax'].includes(f.key));
 export const intakeFields: typeof guidedFields = {
   ...guidedFields,
-  publicCharge: [...guidedFields.publicCharge,...seizureFields],
+  publicCharge: [
+    ...guidedFields.publicCharge.map((f): FieldDefinition => {
+      if (f.key === 'agency') {
+        return { ...f, placeholder: '예) 국민건강보험공단, 근로복지공단' };
+      }
+      if (f.key === 'legalBasis') {
+        return { ...f, placeholder: '예) 국민건강보험료, 국민연금보험료, 고용·산재보험료' };
+      }
+      if (f.key === 'hasPreference') {
+        return {
+          ...f,
+          hint: '국민건강보험법·국민연금법 등 근거 법률에 조세 다음 순위의 우선변제 규정이 있는 경우에만 ‘예’를 선택하세요.',
+        };
+      }
+      if (f.key === 'dueDate') {
+        return {
+          ...f,
+          hint: '담보권 설정일 등과 순위를 비교하는 기준일입니다. 납부기한이 다른 건은 별도로 확인하세요.',
+        };
+      }
+      if (f.key === 'surcharge') {
+        return {
+          ...f,
+          label: '가산액 (선택)',
+          hint: '연체금·가산금이 없으면 비워 두세요. 빈칸은 0원으로 계산합니다.',
+        };
+      }
+      if (f.key === 'seizureDate') {
+        return {
+          ...f,
+          label: '압류등기일 (선택)',
+          hint: '압류가 없으면 비워 두세요. 첫 개시결정 등기 전 압류를 입력하면 체납 내역 구분 입력이 열립니다.',
+        };
+      }
+      return f;
+    }),
+    ...seizureFields,
+  ],
   jeonse: guidedFields.jeonse.map((f): FieldDefinition => {
     if (f.key === 'propertyScope') {
       return {

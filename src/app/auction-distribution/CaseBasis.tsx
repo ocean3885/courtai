@@ -623,8 +623,43 @@ export function CaseFacts({
       : 0n;
   const showJeonseLegacyExtraBanner =
     claim.kind === 'jeonse' && (jeonseExtraInvalid || jeonseExtraTotal > 0n);
+  const isPublicCharge = claim.kind === 'publicCharge';
+  const rawChargePrincipal = claim.facts.chargePrincipal?.value || '';
+  const rawChargeSurcharge = claim.facts.surcharge?.value || '';
+  const rawSeizedArrears = claim.facts.seizedArrears?.value || '';
+  const rawLaterArrears = claim.facts.laterArrears?.value || '';
+  const rawRequestedLater = claim.facts.requestedLater?.value || '';
+  const chargeAmountInvalid =
+    isPublicCharge &&
+    [rawChargePrincipal, rawChargeSurcharge, rawSeizedArrears, rawLaterArrears, rawRequestedLater].some(invalidAmount);
+  const chargePrincipalAmt = isPublicCharge && !chargeAmountInvalid ? BigInt(rawChargePrincipal || 0) : 0n;
+  const chargeSurchargeAmt = isPublicCharge && !chargeAmountInvalid ? BigInt(rawChargeSurcharge || 0) : 0n;
+  const chargeTotalAmt = chargePrincipalAmt + chargeSurchargeAmt;
+  const chargeLegacyValues = [claim.claimedPrincipal, claim.claimedInterest, claim.claimedCosts];
+  const chargeLegacyInvalid = isPublicCharge && chargeLegacyValues.some(invalidAmount);
+  const chargeLegacyReported =
+    isPublicCharge && !chargeLegacyInvalid && chargeLegacyValues.some(Boolean)
+      ? chargeLegacyValues.reduce((sum, x) => sum + BigInt(x || 0), 0n)
+      : 0n;
+  const showChargeLegacyBanner =
+    isPublicCharge &&
+    (chargeLegacyInvalid || (chargeLegacyReported > 0n && (chargeAmountInvalid || chargeLegacyReported !== chargeTotalAmt)));
+  const lateChargeCollection =
+    isPublicCharge &&
+    Boolean(
+      (claim.facts.collectionRequestDate?.value &&
+        data.demandDeadline &&
+        claim.facts.collectionRequestDate.value > data.demandDeadline) ||
+        claim.facts.seizureDate?.status === 'notApplicable',
+    );
+  const publicChargeCount = isPublicCharge
+    ? data.creditors.reduce((n, c) => n + c.claims.filter((q) => q.kind === 'publicCharge').length, 0)
+    : 0;
 
   const fieldDisplayLabel = (definition: FieldDefinition) => {
+    if (isPublicCharge && seizure.split && definition.key === 'collectionRequestDate') {
+      return '교부청구일 (선택)';
+    }
     if (isTenant && hasLeaseReg) {
       if (definition.key === 'fixedDate') return `${definition.label} (선택)`;
       const hasAnyPrior = Boolean(
@@ -656,10 +691,41 @@ export function CaseFacts({
     }
     return undefined;
   };
-  const fieldNotApplicableLabel = (key: string) =>
-    key === 'leaseRegistrationDate' && lateTenantDemand
-      ? '임차권등기 없음 (종기 후 배당요구 · 배당 제외 확인)'
-      : undefined;
+  const fieldNotApplicableLabel = (key: string) => {
+    if (key === 'leaseRegistrationDate' && lateTenantDemand)
+      return '임차권등기 없음 (종기 후 배당요구 · 배당 제외 확인)';
+    if (key === 'seizureDate' && lateChargeCollection)
+      return '압류등기 없음 (종기 후 교부청구 · 배당 제외 확인)';
+    return undefined;
+  };
+  const fieldLabelAction = (key: string) => {
+    const agencyName = creditor.name.trim();
+    if (
+      isPublicCharge &&
+      key === 'agency' &&
+      agencyName &&
+      claim.facts.agency?.value.trim() !== agencyName
+    ) {
+      return (
+        <button
+          type="button"
+          className="min-h-0! shrink-0 text-xs font-semibold text-[#137975] underline underline-offset-2 hover:text-[#0d5c59]"
+          title={'채권자 기관명 사용 · ' + agencyName}
+          aria-label={'채권자 기관명 사용 · ' + agencyName}
+          onClick={() =>
+            updateFact(creditor.id, claim, 'agency', {
+              value: agencyName,
+              status: 'verified',
+              source: '채권자 기관명 사용',
+            })
+          }
+        >
+          기관명 사용
+        </button>
+      );
+    }
+    return undefined;
+  };
   const derivativeMeta =
     derivativeSubType === 'pledge'
       ? {
@@ -683,6 +749,120 @@ export function CaseFacts({
 
   return (
     <div className="space-y-3">
+      {showChargeLegacyBanner && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950"
+        >
+          <span>
+            이전 형식의 신고액({chargeLegacyInvalid ? '형식 오류' : formatWon(chargeLegacyReported)})이 원금·가산액 합계(
+            {chargeAmountInvalid ? '확인 필요' : formatWon(chargeTotalAmt)})와 달라 계산이 보류됩니다.
+          </span>
+          {onClearLegacyClaimed && (
+            <button
+              type="button"
+              className={`${secondaryButton} min-h-0! py-1! text-xs!`}
+              onClick={onClearLegacyClaimed}
+            >
+              이전 신고액 비우기
+            </button>
+          )}
+        </div>
+      )}
+      {isPublicCharge && (() => {
+        const prefVal = claim.facts.hasPreference?.value || '';
+        const dueDate = claim.facts.dueDate?.value || '';
+        const seizureDate = claim.facts.seizureDate?.value || '';
+        const seizedAmt = !chargeAmountInvalid ? BigInt(rawSeizedArrears || 0) : 0n;
+        const laterAmt = !chargeAmountInvalid ? BigInt(rawLaterArrears || 0) : 0n;
+        const reqLaterAmt = !chargeAmountInvalid ? BigInt(rawRequestedLater || 0) : 0n;
+        const splitSumMismatch =
+          seizure.split &&
+          !chargeAmountInvalid &&
+          (Boolean(rawSeizedArrears) || Boolean(rawLaterArrears)) &&
+          seizedAmt + laterAmt !== chargeTotalAmt;
+        const splitRecognized = seizure.split && !chargeAmountInvalid
+          ? seizedAmt + (seizure.timely ? reqLaterAmt : 0n)
+          : chargeTotalAmt;
+        const dueAfterSeizure = Boolean(seizure.split && dueDate && seizureDate && dueDate > seizureDate);
+        const dueAfterDeadline = Boolean(dueDate && data.demandDeadline && dueDate > data.demandDeadline);
+        const seizureMissingDist = Boolean(seizureDate && !data.distributionDate);
+        const seizureAfterDist = Boolean(seizureDate && data.distributionDate && seizureDate > data.distributionDate);
+        const multiCharge = publicChargeCount >= 2;
+        const hasWarning =
+          chargeAmountInvalid ||
+          prefVal === 'no' ||
+          multiCharge ||
+          splitSumMismatch ||
+          dueAfterSeizure ||
+          dueAfterDeadline ||
+          seizureMissingDist ||
+          seizureAfterDist;
+        const boxClass = hasWarning
+          ? 'border-amber-300 bg-amber-50/70 text-amber-950'
+          : 'border-[#b9d9d7] bg-[#f8fafb] text-[#17365d]';
+        return (
+          <div className={`space-y-1 rounded-[4px] border px-3 py-2 text-xs leading-5 ${boxClass}`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <strong className={hasWarning ? 'text-amber-900' : 'text-[#0d5c59]'}>
+                {chargeAmountInvalid
+                  ? '공과금 · 금액 형식을 확인하세요'
+                  : chargeTotalAmt > 0n
+                    ? `청구 합계 ${formatWon(chargeTotalAmt)} (원금 ${formatWon(chargePrincipalAmt)} + 가산액 ${formatWon(chargeSurchargeAmt)})`
+                    : '공과금·보험료 (근거법상 우선권 · 납부기한 기준 순위 비교)'}
+              </strong>
+              {seizure.early ? (
+                <span className="rounded-[2px] border border-[#b9d9d7] bg-[#e2f2f1] px-1.5 py-0.5 text-[11px] font-semibold text-[#0d5c59]">
+                  개시 전 압류
+                </span>
+              ) : (
+                prefVal === 'yes' && (
+                  <span className="rounded-[2px] border border-[#dce2e8] bg-white px-1.5 py-0.5 text-[11px] font-semibold text-[#17365d]">
+                    우선변제 확인됨
+                  </span>
+                )
+              )}
+            </div>
+            {seizure.split && !chargeAmountInvalid && (Boolean(rawSeizedArrears) || Boolean(rawLaterArrears)) && (
+              <p className={splitSumMismatch ? 'font-medium text-amber-950' : 'text-[#4b6086]'}>
+                {splitSumMismatch
+                  ? `압류 당시 체납분(${formatWon(seizedAmt)}) + 추가 발생분(${formatWon(laterAmt)}) = ${formatWon(seizedAmt + laterAmt)}이 원금·가산액 합계(${formatWon(chargeTotalAmt)})와 다릅니다.`
+                  : `선행 압류 인정 예정액 ${formatWon(splitRecognized)} (압류 당시 체납분 ${formatWon(seizedAmt)}${seizure.timely ? ` + 종기 내 추가 청구 ${formatWon(reqLaterAmt)}` : ' · 종기 내 추가 청구 없음'})`}
+              </p>
+            )}
+            {prefVal === 'no' && (
+              <p className="font-medium text-amber-950">
+                우선변제 규정이 없는 공과금은 자동 배당 계산 대상이 아니므로 별도 검토가 필요합니다.
+              </p>
+            )}
+            {multiCharge && (
+              <p className="font-medium text-amber-950">
+                사건 내 공과금이 {publicChargeCount}건입니다. 복수 공과금은 근거법별 상호 우선순위를 별도 검토해야 하므로 배당표 생성이 보류됩니다. 동일 기관의 세부 내역은 1단계 배당표 각주(별지)에 기재할 수 있습니다.
+              </p>
+            )}
+            {seizureMissingDist && (
+              <p className="font-medium text-amber-950">
+                압류등기일이 입력되어 있습니다. 1단계에서 배당기일을 입력해야 압류 시점 검증이 완료됩니다.
+              </p>
+            )}
+            {seizureAfterDist && (
+              <p className="font-medium text-amber-950">
+                압류등기일({seizureDate})이 배당기일({data.distributionDate}) 이후이므로 반영할 수 없습니다.
+              </p>
+            )}
+            {dueAfterSeizure && (
+              <p className="font-medium text-amber-950">
+                납부기한({dueDate})이 압류등기일({seizureDate})보다 늦습니다. 압류 대상 체납분인지 확인하세요.
+              </p>
+            )}
+            {dueAfterDeadline && (
+              <p className="font-medium text-amber-950">
+                납부기한({dueDate})이 배당요구 종기({data.demandDeadline}) 이후이므로 별도 검토가 필요합니다.
+              </p>
+            )}
+          </div>
+        );
+      })()}
       {claim.kind === 'jeonse' && claim.facts.residential?.value !== 'no' && data.buildingType !== 'housing' && (
         <div
           role="status"
@@ -997,6 +1177,7 @@ export function CaseFacts({
               key={definition.key}
               definition={definition}
               displayLabel={fieldDisplayLabel(definition)}
+              labelAction={fieldLabelAction(definition.key)}
               notApplicableLabel={fieldNotApplicableLabel(definition.key)}
               fact={claim.facts[definition.key]}
               onChange={(patch) => updateFact(creditor.id, claim, definition.key, patch)}

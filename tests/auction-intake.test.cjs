@@ -959,3 +959,165 @@ test('전세권 프리셋·접수번호 접힘·amountLabel·CaseFacts SSR·세�
   assert.deepEqual(resolvedRes.issues, []);
   assert.equal(resolvedRes.draft?.distributed, 70000000n);
 });
+
+test('공과금·보험료 비추정 유지·amountLabel·기관명 사용·레거시 신고액·선행압류·종기 후 제외·복수 공과금·중복 감지 확인', () => {
+  const baseData = {
+    ...newIntake(),
+    salePrice: '100000000',
+    coOwned: 'no',
+    ownerName: '김소유',
+    firstRegistrationDate: '2024-01-10',
+    demandDeadline: '2024-04-10',
+    distributionDate: '2024-07-10',
+  };
+
+  // 1. hasPreference는 자동 추정하지 않음
+  const fresh = newClaim(baseData, 'publicCharge');
+  assert.equal(fresh.facts.hasPreference, undefined);
+
+  // 2. amountLabel은 원금 + 가산액 합계를 표시
+  const withSurcharge = {
+    ...fresh,
+    facts: {
+      legalBasis: fact('국민건강보험료'),
+      hasPreference: fact('yes'),
+      dueDate: fact('2023-06-01'),
+      chargePrincipal: fact('2000000'),
+      surcharge: fact('150000'),
+      collectionRequestDate: fact('2024-03-01'),
+    },
+  };
+  assert.equal(amountLabel(withSurcharge), '2150000');
+  assert.equal(amountLabel({ ...withSurcharge, facts: { ...withSurcharge.facts, surcharge: fact('') } }), '2000000');
+
+  const renderCharge = (claim, dataPatch = {}) => {
+    const creditor = { id: 'p1', name: '국민건강보험공단', claims: [claim] };
+    const data = { ...baseData, ...dataPatch, creditors: dataPatch.creditors ?? [creditor] };
+    return renderToStaticMarkup(
+      React.createElement(CaseFacts, {
+        data,
+        catalog: baseline,
+        creditor,
+        claim,
+        updateFact: () => {},
+        onClearLegacyClaimed: () => {},
+      }),
+    );
+  };
+
+  // 3. 정상 상태 SSR: 라벨·합계·기관명 사용 버튼 표시, 종기 내이므로 압류등기 없음 체크박스 미표시
+  const normalHtml = renderCharge(withSurcharge);
+  assert.match(normalHtml, /가산액 \(선택\)/);
+  assert.match(normalHtml, /압류등기일 \(선택\)/);
+  assert.match(normalHtml, /기관명 사용/);
+  assert.match(normalHtml, /청구 합계 2,150,000원 \(원금 2,000,000원 \+ 가산액 150,000원\)/);
+  assert.doesNotMatch(normalHtml, /압류등기 없음 \(종기 후 교부청구/);
+  assert.doesNotMatch(normalHtml, /이전 신고액 비우기/);
+
+  // 4. 레거시 claimedPrincipal 불일치 배너
+  const legacyHtml = renderCharge({ ...withSurcharge, claimedPrincipal: '2000000' });
+  assert.match(legacyHtml, /이전 신고액 비우기/);
+
+  // 5. 종기 후 교부청구 시 '압류등기 없음' 체크박스 노출 및 notApplicable 확인 시 배당 제외
+  const lateCharge = {
+    ...withSurcharge,
+    facts: {
+      ...withSurcharge.facts,
+      agency: fact('국민건강보험공단'),
+      collectionRequestDate: fact('2024-05-01'),
+    },
+  };
+  const lateHtml = renderCharge(lateCharge);
+  assert.match(lateHtml, /압류등기 없음 \(종기 후 교부청구 · 배당 제외 확인\)/);
+  const lateExcluded = {
+    ...lateCharge,
+    facts: {
+      ...lateCharge.facts,
+      seizureDate: { value: '', status: 'notApplicable', source: '' },
+    },
+  };
+  const excludedRes = reviewDistribution(
+    prepareCaseForReview({
+      ...baseData,
+      creditors: [{ id: 'p1', name: '국민건강보험공단', claims: [lateExcluded] }],
+    }),
+  );
+  assert.equal(excludedRes.reviews[0].issues.length, 0);
+  assert.equal(excludedRes.reviews[0].excluded, true);
+
+  // 6. 개시 전 압류 체납 구분: 교부청구일 (선택), 합계 불일치 경고
+  const earlySeizure = {
+    ...withSurcharge,
+    facts: {
+      ...withSurcharge.facts,
+      agency: fact('국민건강보험공단'),
+      seizureDate: fact('2023-10-01'),
+      seizedArrears: fact('1500000'),
+      laterArrears: fact('500000'),
+      collectionRequestDate: fact(''),
+    },
+  };
+  const earlyHtml = renderCharge(earlySeizure);
+  assert.match(earlyHtml, /교부청구일 \(선택\)/);
+  assert.match(earlyHtml, /개시 전 압류/);
+  assert.match(earlyHtml, /원금·가산액 합계\(2,150,000원\)와 다릅니다/);
+
+  // 7. 복수 공과금 경고 배너
+  const multiHtml = renderCharge(withSurcharge, {
+    creditors: [
+      { id: 'p1', name: '국민건강보험공단', claims: [withSurcharge] },
+      { id: 'p2', name: '근로복지공단', claims: [{ ...withSurcharge, id: 'p2-claim' }] },
+    ],
+  });
+  assert.match(multiHtml, /사건 내 공과금이 2건입니다/);
+
+  // 8. hasPreference='no' 세분화 오류 메시지
+  const noPref = {
+    ...withSurcharge,
+    facts: {
+      ...withSurcharge.facts,
+      agency: fact('국민건강보험공단'),
+      hasPreference: fact('no'),
+    },
+  };
+  const noPrefRes = reviewDistribution(
+    prepareCaseForReview({
+      ...baseData,
+      creditors: [{ id: 'p1', name: '국민건강보험공단', claims: [noPref] }],
+    }),
+  );
+  assert.match(noPrefRes.reviews[0].issues.join(' '), /우선변제 규정이 없는 공과금은 자동 배당 계산 대상이 아니므로/);
+
+  // 9. 동일 기관 공과금 + 일반채권 중복 감지 및 debtKey 구분
+  const validCharge = {
+    ...withSurcharge,
+    facts: { ...withSurcharge.facts, agency: fact('국민건강보험공단') },
+  };
+  const general = {
+    ...newClaim(baseData, 'general'),
+    demandDate: '2024-03-01',
+    claimedPrincipal: '1000000',
+    facts: {
+      ...newClaim(baseData, 'general').facts,
+      titleType: fact('확정판결'),
+      titleObtainedDate: fact('2024-02-01'),
+      principalOnly: fact('yes'),
+    },
+  };
+  const dupData = {
+    ...baseData,
+    creditors: [
+      { id: 'c1', name: '국민건강보험공단', claims: [validCharge] },
+      { id: 'c2', name: '국민건강보험공단', claims: [general] },
+    ],
+  };
+  const dupRes = reviewDistribution(prepareCaseForReview(dupData));
+  assert.equal(dupRes.draft, undefined);
+  assert.ok(dupRes.reviews.every((r) => r.issues.some((m) => m.includes('중복 채권 가능성'))));
+
+  validCharge.debtKey = 'health-insurance';
+  general.debtKey = 'other-judgment';
+  const resolvedRes = reviewDistribution(prepareCaseForReview(dupData));
+  assert.deepEqual(resolvedRes.issues, []);
+  assert.equal(resolvedRes.draft?.distributed, 3150000n);
+});

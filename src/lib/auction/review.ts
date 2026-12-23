@@ -444,7 +444,9 @@ function examine(
       if (amount > prior || !amount) add(parts, review, property ? 'propertyTax' : 'tax',label,date,amount-prior,'',info);
     } else {
       if (data.editor === 'unified') { fact('agency'); fact('legalBasis'); }
-      if (fact('hasPreference') !== 'yes') issues.push('근거법상 공과금 우선권 확인이 필요합니다.');
+      const pref = fact('hasPreference');
+      if (pref === 'no') issues.push('우선변제 규정이 없는 공과금은 자동 배당 계산 대상이 아니므로 별도 검토가 필요합니다.');
+      else if (pref !== 'yes') issues.push('근거법상 공과금 우선권 확인이 필요합니다.');
       const due = fact('dueDate');
       if (due > deadline && deadline) issues.push('종기 이후 납부기한의 공과금을 검토하세요.');
       reasons.push([facts.legalBasis?.value, '공과금 납부기한 ' + due].filter(Boolean).join(' · '));

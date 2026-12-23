@@ -42,6 +42,15 @@ export function amountLabel(c: AuctionClaimV2) {
     }
     return f('securedAmount') || f('subrogatedAmount') || '';
   }
+  if (c.kind === 'publicCharge') {
+    const principal = f('chargePrincipal');
+    const surcharge = f('surcharge');
+    if (invalidAmount(principal) || invalidAmount(surcharge)) return '';
+    if (principal || surcharge) {
+      return String(BigInt(principal || 0) + BigInt(surcharge || 0));
+    }
+    return c.claimedPrincipal || '';
+  }
   if (c.kind === 'jeonse') {
     const deposit = f('depositAmount');
     const claimed = c.claimedPrincipal;
