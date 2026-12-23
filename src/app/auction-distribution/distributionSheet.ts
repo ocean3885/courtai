@@ -19,7 +19,7 @@ const formDate = (value: string) => value ? value.split('-').map(Number).join('.
 const line = (height: number, ...cells: HwpxCell[]) => ({ height, cells });
 const units = (s: string) => Array.from(s).reduce((n, ch) => n + (ch.charCodeAt(0) < 128 ? 1 : 2), 0);
 function wrap(text: string, width: number) {
-  return text.replace(/\r/g, '').split('\n').flatMap(line => {
+  return text.replace(/\r\n?/g, '\n').split('\n').flatMap(line => {
     const lines = [''];
     for (const ch of line) {
       if (units(lines[lines.length - 1] + ch) > width) lines.push('');
@@ -147,19 +147,14 @@ export function distributionPages(data: AuctionCaseV2, result: AuctionReview): S
   if (draft.rows.some(p => p.paid && (p.derivativeKind || p.substitute || p.agency || p.recipient))) {
     notes.push('실제 수령인별 예상 지급액 (공탁액 제외)', ...(draft.payouts ?? []).map(p => p.name + '   ' + amount(p.amount) + '원'));
   }
-  const userNotes = (data.distributionNotes ?? '')
-    .replace(/\r\n?/g, '\n')
-    .split('\n')
-    .map(s => s.trim())
-    .filter(Boolean);
-  if (userNotes.length) {
-    notes.push('배당표 각주 · 통지 사항', ...userNotes);
+  if (data.distributionNotes?.trim()) {
+    notes.push('배당표 각주 · 통지 사항', data.distributionNotes);
   }
   const annex = (title: string, content: string) => {
     const lines = wrap(content, 72);
     for (let i=0; i<lines.length; i+=32) pages.push({ title: title + (i ? ' (계속)' : ''), reference, lines:lines.slice(i,i+32) });
   };
-  annex('부동산의 표시',data.propertyLabel.trim() || '');
+  annex('부동산의 표시', data.propertyLabel.trim() ? data.propertyLabel : '');
   if (notes.length) annex('배당표 보충 명세', notes.join('\n'));
   return pages;
 }

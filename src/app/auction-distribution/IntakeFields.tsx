@@ -1,5 +1,5 @@
 import { invalidAmount } from './inputGuide';
-import { createContext, useContext, useId, useState } from 'react';
+import { createContext, useContext, useId, useLayoutEffect, useRef, useState } from 'react';
 import { parseWon, readWon } from '@/lib/auction-intake';
 import type { FieldDefinition, Fact } from '@/lib/auction-distribution-v2';
 
@@ -80,12 +80,77 @@ function MoneyField({ label, value, onChange }: { label: string; value: string; 
   );
 }
 
+function MemoInput({ id, value, onChange, placeholder, maxLength, rows = 3 }: {
+  id: string;
+  value: string;
+  onChange: (value: string) => void;
+  placeholder?: string;
+  maxLength: number;
+  rows?: number;
+}) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  const [warning, setWarning] = useState('');
+  // Older browsers need an explicit height, including when a collapsed panel opens.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || CSS.supports('field-sizing', 'content')) return;
+    let width = 0;
+    function resize() {
+      if (!el || !el.clientWidth) return;
+      const scroll = el.scrollTop;
+      el.style.height = 'auto';
+      el.style.height = (el.scrollHeight + el.offsetHeight - el.clientHeight) + 'px';
+      el.scrollTop = scroll;
+    }
+    resize();
+    const observer = new ResizeObserver(() => {
+      if (width === el.clientWidth) return;
+      width = el.clientWidth;
+      resize();
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [value]);
+
+  return (
+    <>
+      <textarea ref={ref} id={id} data-fact-control="true" rows={rows} maxLength={maxLength}
+        className={inputClass + ' auction-memo'} placeholder={placeholder} value={value}
+        style={{ minHeight: 'calc(' + rows + 'lh + 0.4rem + 2px)' }}
+        aria-describedby={id + '-count'}
+        onPaste={event => {
+          const el = event.currentTarget;
+          const pasted = event.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n');
+          const remaining = maxLength - el.value.length + el.selectionEnd - el.selectionStart;
+          if (pasted.length > remaining) {
+            event.preventDefault();
+            setWarning('한도를 ' + (pasted.length - remaining).toLocaleString('ko-KR') +
+              '자 초과해 붙여넣지 않았습니다. 내용을 줄여 주세요.');
+          }
+        }}
+        onChange={event => {
+          setWarning('');
+          onChange(event.target.value);
+        }}
+      />
+      <div className="mt-1 flex flex-wrap justify-end gap-x-2 text-xs">
+        {warning && <span className="mr-auto text-red-700" role="alert">{warning}</span>}
+        <span id={id + '-count'} className={value.length >= maxLength ? 'text-amber-900' : 'text-[#4b6086]'}>
+          {value.length.toLocaleString('ko-KR')} / {maxLength.toLocaleString('ko-KR')}자
+        </span>
+      </div>
+    </>
+  );
+}
+
 export function Field({
   label,
   value,
   onChange,
   type = 'text',
   maxLength = 500,
+  rows,
+  suggestions,
   placeholder,
 }: {
   label: string;
@@ -93,6 +158,8 @@ export function Field({
   onChange: (value: string) => void;
   type?: 'text' | 'date' | 'money' | 'memo';
   maxLength?: number;
+  rows?: number;
+  suggestions?: string[];
   placeholder?: string;
 }) {
   const id = useId();
@@ -102,19 +169,25 @@ export function Field({
     id,
     value,
     onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => onChange(event.target.value),
-    className: type === 'memo' ? `${inputClass} resize-y` : inputClass,
+    className: inputClass,
     placeholder,
     maxLength,
   };
   return (
-    <div className="min-w-0" data-field-label={label}>
+    <div className={type === 'memo' ? 'col-span-full min-w-0' : 'min-w-0'} data-field-label={label}>
       <label htmlFor={id} className={labelClass}>
         {label}<Marker label={label} />
       </label>
       {type === 'memo' ? (
-        <textarea {...inputProps} data-fact-control="true" rows={1} />
+        <MemoInput id={id} rows={rows} maxLength={maxLength} placeholder={placeholder} value={value} onChange={onChange} />
       ) : (
-        <input {...inputProps} data-fact-control="true" type={type} aria-invalid={!!invalidDate} />
+        <>
+          <input {...inputProps} data-fact-control="true" type={type} aria-invalid={!!invalidDate}
+            list={suggestions ? id + '-list' : undefined} />
+          {suggestions && <datalist id={id + '-list'}>
+            {suggestions.map(item => <option key={item} value={item} />)}
+          </datalist>}
+        </>
       )}
       {invalidDate && (
         <span role="alert" className="mt-0.5 block text-xs text-red-700">
@@ -187,7 +260,7 @@ export function FactField({
   };
 
   return (
-    <div className="min-w-0" data-field-label={definition.label}>
+    <div className={definition.type === 'memo' ? 'col-span-full min-w-0' : 'min-w-0'} data-field-label={definition.label}>
       <label htmlFor={inputId} className={labelClass} title={definition.label}>
         {definition.label}<Marker label={definition.label} />
         {definition.type === 'money' ? ' (원)' : ''}
@@ -239,16 +312,8 @@ export function FactField({
       ) : definition.type === 'money' ? (
         <MoneyInput id={inputId} ariaLabel={definition.label} value={current.value} onChange={commit} />
       ) : definition.type === 'memo' ? (
-        <textarea
-          id={inputId}
-          data-fact-control="true"
-          rows={1}
-          maxLength={1000}
-          placeholder={definition.placeholder}
-          value={current.value}
-          onChange={(e) => commit(e.target.value)}
-          className={`${inputClass} resize-y`}
-        />
+        <MemoInput id={inputId} maxLength={2000} placeholder={definition.placeholder}
+          value={current.value} onChange={commit} />
       ) : (
         <>
           <input

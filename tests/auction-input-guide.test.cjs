@@ -113,3 +113,74 @@ test('주택가액을 요구하지 않고 가압류 요구일은 등기 순서�
   c.facts.registrationReceipt = fact('6');
   assert.ok(claimGuide(c, data, baseline).includes('가압류 배당요구일'));
 });
+
+const { sumFunds, shareGuide, equalShares } = load('src/app/auction-distribution/caseForm.ts');
+const { fundDifference } = load('src/app/auction-distribution/distributionSheet.ts');
+
+test('기타 배당재원은 기존 총액을 더하지 않고 명세와 미분류만 합산한다', () => {
+  const fundDetails = ['100000', '', '250000', '0'];
+  const otherProceeds = sumFunds(fundDetails, '300');
+  assert.equal(otherProceeds, '350300');
+  assert.equal(fundDifference({ otherProceeds, fundDetails }), 300n);
+  assert.equal(fundDifference({ otherProceeds: '340000', fundDetails }), -10000n);
+  assert.equal(sumFunds(['', '', '', ''], ''), '0');
+  assert.equal(sumFunds(['wrong'], ''), '');
+  assert.equal(sumFunds(['999999999999999'], '1'), '1000000000000000');
+});
+
+test('잉여금 지분 안내는 잔여·초과 비율과 오류 위치를 구분하고 균등분할은 수령인 정보를 보존한다', () => {
+  const rows = ['가', '나', '다'].map((name,i) => ({
+    id: String(i), name, role: '신청인', shareNumerator: '1', shareDenominator: '5',
+  }));
+  const guide = shareGuide(rows);
+  assert.equal(guide.summary, '지분 합계 60% · 40% 남음');
+  assert.deepEqual(guide.issues, ['잉여금 지분 합계']);
+  const equal = equalShares(rows);
+  assert.equal(shareGuide(equal).summary, '지분 합계 100%');
+  assert.equal(shareGuide(equal).entries[0].percent, '약 33.33%');
+  assert.equal(equal[0].role, '신청인');
+  assert.equal(rows[0].shareDenominator, '5');
+  rows[1].shareNumerator = '5';
+  assert.match(shareGuide(rows).summary, /40% 초과/);
+  rows[1].shareDenominator = '0';
+  rows[2].name = '';
+  assert.deepEqual(shareGuide(rows).issues, ['귀속자 2 분모', '귀속자 3 이름']);
+  assert.deepEqual(shareGuide([]).issues, []);
+});
+
+test('임금채권 원금은 네 항목 중 하나만 양수여도 되고 지연손해금과 대지급금은 제외한다', () => {
+  const guide = fields => {
+    const data = newIntake();
+    data.creditors = [{ id: 'worker', name: '근로자', claims: [claim('wage', fields)] }];
+    const prepared = prepareCaseForReview(data);
+    return claimGuide(prepared.creditors[0].claims[0], prepared, baseline);
+  };
+  assert.ok(guide({}).includes('임금채권 원금'));
+  const missing = guide({ lastThreeMonths: '0', delayDamages: '500', subrogatedAmount: '200' });
+  assert.ok(missing.includes('임금채권 원금'));
+  assert.ok(missing.includes('대지급금 지급일'));
+  assert.ok(missing.includes('지연손해금 집행권원 및 종기 내 배당요구 확인'));
+  for (const key of ['lastThreeMonths','lastThreeYearsRetirement','injuryCompensation','otherWages']) {
+    const labels = guide({ [key]: '10' });
+    assert.ok(!labels.includes('임금채권 원금'));
+    assert.ok(!labels.includes('대지급금 지급일'));
+  }
+});
+
+test('동일 사업주 근로자 추가 시 개인별 증빙·금액·가압류·대위변제는 복사하지 않는다', () => {
+  const { nextWorker } = load('src/app/auction-distribution/claimEditor.ts');
+  const previous = {
+    ...claim('wage', { employerName:'대한건설', employerProperty:'yes', lastThreeMonths:'1000',
+      workerProof:'yes', subrogatedAmount:'200', paymentDate:'2025-02-03', faceAmount:'1000' }),
+    evidenceType:'확정판결', evidenceDate:'2025-01-01', demandDate:'2025-02-01', participationRoute:'registration',
+    notes:'개인 메모', events:[{kind:'subrogation', amount:'200'}],
+  };
+  const worker = nextWorker(emptyAuctionClaimV2('fresh','wage'),previous);
+  assert.deepEqual(Object.keys(worker.facts), ['employerName','employerProperty']);
+  assert.equal(worker.facts.employerName.value, '대한건설');
+  assert.notEqual(worker.facts.employerProperty, previous.facts.employerProperty);
+  assert.equal(worker.participationRoute, 'demand');
+  assert.equal(worker.id, 'fresh');
+  assert.equal(worker.events.length, 0);
+  for (const key of ['notes','demandDate','evidenceType','evidenceDate']) assert.equal(worker[key], '');
+});

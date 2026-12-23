@@ -79,17 +79,17 @@ export const claimFields: Record<ClaimKindV2, readonly FieldDefinition[]> = {
      field('deliveryDate', '주택 인도·점유 시작일', 'date'), choice('possessionMaintained', '점유 유지 여부'), field('moveInDate', '전입신고일', 'date'), choice('registrationMaintained', '전입 유지 여부'), field('fixedDate', '확정일자', 'date'), field('leaseRegistrationDate', '임차권등기일', 'date'), field('rentArrears', '연체 차임 (선택)', 'money')],
   commercialTenant: [field('contractDate', '임대차계약일', 'date'), field('depositAmount', '보증금', 'money'), field('monthlyRent', '월 차임', 'money'), field('deliveryDate', '건물 인도·점유 시작일', 'date'), choice('possessionMaintained', '점유 유지 여부'), field('businessApplicationDate', '사업자등록 신청일', 'date'), choice('registrationMaintained', '등록 유지 여부'), field('fixedDate', '확정일자', 'date'), field('fixedDateIssuer', '확정일자 부여 기관'), field('leaseRegistrationDate', '임차권등기일', 'date'), field('rentArrears', '연체 차임', 'money')],
   wage: [
-    field('employerName','사용자명'), choice('employerProperty','매각재산이 사용자 소유임을 확인'),
+    field('employerName','사용자(사업주)명'), choice('employerProperty','매각재산이 사업주 소유임을 확인'),
     field('employerOwnerRelation','사용자·소유자·채무자 관계','memo'),
     choice('workerProof','근로자성·체불액·우선변제 범위 소명 확인'),
     field('hireDate','입사일','date'),field('retirementDate','퇴직일','date'),
     field('registrationDate','임금 가압류 등기일','date'), field('faceAmount','임금 가압류 청구액','money'),
     choice('paymentProof','가압류 지급 증빙 확인'),
     field('lastThreeMonths','최종 3개월 임금','money'),field('lastThreeYearsRetirement','최종 3년 퇴직급여','money'),
-    field('injuryCompensation','재해보상금','money'), field('otherWages','그 밖의 근로관계채권','money'),
+    field('injuryCompensation','재해보상금','money'), field('otherWages','그 밖의 임금·퇴직급여 등 근로관계채권','money'),
     field('delayDamages','지연손해금','money'),choice('delayTitle','지연손해금 집행권원 및 종기 내 배당요구 확인'),
-    field('subrogatedAmount','대위 지급액','money'),field('subrogatedBy','대위 지급자'),
-    field('paymentDate','대지급금 지급일','date'),choice('agencyProof','근로복지공단 최우선분 대지급 및 배당표 확정 전 대위 소명 확인'),
+    field('subrogatedAmount','대지급금 지급액','money'),field('subrogatedBy','지급기관'),
+    field('paymentDate','대지급금 지급일','date'),choice('agencyProof','최우선분 대지급 및 배당표 확정 전 대위 소명 확인'),
   ],
   nationalTax: taxFields('국세'),
   localTax: taxFields('지방세'),
@@ -250,6 +250,9 @@ export const emptyAuctionClaimV2 = (id: string, kind: ClaimKindV2 = 'general'): 
 const moneyPattern = /^(0|[1-9]\d{0,14})$/;
 const positiveIntPattern = /^[1-9]\d{0,9}$/;
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+export const propertyLabelLimit = 5000;
+export const distributionNotesLimit = 3000;
+
 const validText = (value: unknown, max = 500): value is string => typeof value === 'string' && value.length <= max;
 const validMoney = (value: unknown): value is string => validText(value, 15) && (value === '' || moneyPattern.test(value));
 function validDate(value: unknown): value is string {
@@ -293,14 +296,16 @@ function validateShape(value: unknown, live: boolean): boolean {
   if (data.version !== 2 ||
     (data.tenantFundNeedsSplit !== undefined && typeof data.tenantFundNeedsSplit !== 'boolean') ||
     (data.auctionDivision !== undefined && !validText(data.auctionDivision, 20)) ||
+    !validText(data.propertyLabel, propertyLabelLimit) ||
+    /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(data.propertyLabel) ||
     (data.distributionNotes !== undefined &&
-      (!validText(data.distributionNotes, 2000) || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(data.distributionNotes))) ||
+      (!validText(data.distributionNotes, distributionNotesLimit) || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(data.distributionNotes))) ||
     (data.fundDetails !== undefined && (!Array.isArray(data.fundDetails) || data.fundDetails.length !== 4 || !data.fundDetails.every(validMoney))) ||
     (data.priorityDate !== undefined && !validDate(data.priorityDate)) ||
     (data.priorityRegion !== undefined && !has(['', '1', '2', '3', '4', 'manual'], data.priorityRegion)) ||
     (data.manualSource !== undefined && !validText(data.manualSource)) ||
     !['housingValue', 'manualDeposit', 'manualLimit'].every(key => data[key] === undefined || validMoney(data[key])) ||
-    !['court', 'caseNumber', 'applicantName', 'propertyLabel', 'location', 'ownerName', 'debtorName', 'previousOwnerName', 'shareDetails'].every(key => validText(data[key], 500)) ||
+    !['court', 'caseNumber', 'applicantName', 'location', 'ownerName', 'debtorName', 'previousOwnerName', 'shareDetails'].every(key => validText(data[key], 500)) ||
     !has(['', 'compulsory', 'security'], data.auctionType) || !has(['', 'housing', 'commercial', 'other'], data.buildingType) || !has(['', 'yes', 'no'], data.coOwned) ||
     !['ownershipTransferDate', 'firstRegistrationDate', 'demandDeadline', 'salePaymentDate', 'distributionDate'].every(key => validDate(data[key])) ||
     !['salePrice', 'otherProceeds', 'enforcementCost'].every(key => validMoney(data[key])) ||

@@ -321,7 +321,7 @@ test('배당표 각주·통지 메모는 계산액을 바꾸지 않고 저장 �
   assert.match(xml, /13,163,822원 통지 접수/);
   assert.match(xml, /&lt;채권자 &amp; 공탁&gt;/);
 
-  data.distributionNotes = '가'.repeat(2001);
+  data.distributionNotes = '가'.repeat(3001);
   assert.equal(intakeSave(data, 1), undefined);
   data.distributionNotes = '잘못된\u0000문자';
   assert.equal(intakeSave(data, 1), undefined);
@@ -405,4 +405,34 @@ test('복수 잉여금 귀속자는 원 단위 안분·연속 잔액·저장 왕
   const zeroDen = structuredClone(data);
   zeroDen.surplusRecipients[0].shareDenominator = '0';
   assert.equal(intakeSave(zeroDen, 1), undefined);
+});
+
+test('부동산 5천 자와 각주 3천 자를 저장하고 별지와 HWPX에 빈 줄과 들여쓰기를 유지한다', () => {
+  const { intakeSave, readIntakeRecord } = load('src/lib/auction/intake.ts');
+  const { prepareSave } = load('src/lib/auction/storage.ts');
+  const data = practice(101);
+  data.propertyLabel = '1. 토지\n\n  지번\n'.padEnd(4996, '가') + '토지끝표';
+  data.distributionNotes = '통지\r\n\r\n  채권자\r\n'.padEnd(2996, '나') + '각주끝표';
+  const saved = prepareSave(intakeSave(data, 1));
+  assert.ok(saved);
+  const opened = prepareCaseForReview(readIntakeRecord(JSON.parse(JSON.stringify(saved))).data);
+  assert.equal(opened.propertyLabel, data.propertyLabel);
+  assert.equal(opened.distributionNotes, data.distributionNotes);
+  const pages = distributionPages(opened, reviewDistribution(opened));
+  const xml = section(pages);
+  for (const [title, first, indent, last, fill, original] of [
+    ['부동산의 표시', '1. 토지', '  지번', '토지끝표', '가', data.propertyLabel],
+    ['배당표 보충 명세', '통지', '  채권자', '각주끝표', '나', data.distributionNotes],
+  ]) {
+    const annex = pages.filter(p => p.title?.startsWith(title));
+    assert.ok(annex.length > 1 && annex.every(p => p.lines.length <= 32));
+    const lines = annex.flatMap(p => p.lines);
+    const start = lines.indexOf(first);
+    assert.deepEqual(lines.slice(start, start + 3), [first, '', indent]);
+    assert.ok(lines.join('').endsWith(last));
+    assert.equal(xml.split(fill).length, original.split(fill).length);
+    assert.ok(xml.includes('<hp:t>' + indent + '</hp:t>'));
+  }
+  assert.equal(intakeSave({...data, propertyLabel: data.propertyLabel + '가'}, 1), undefined);
+  assert.equal(intakeSave({...data, distributionNotes: data.distributionNotes + '나'}, 1), undefined);
 });

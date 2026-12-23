@@ -213,6 +213,7 @@ export function claimGuide(c: AuctionClaimV2, d: AuctionCaseV2, catalog: Catalog
         break;
       case 'wage':
         missingFields(c, d).forEach((label) => labels.add(label));
+        if (!wageAmounts.slice(0, 4).some(key => Number(v(key)) > 0)) labels.add('임금채권 원금');
         break;
     }
   if (

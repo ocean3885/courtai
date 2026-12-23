@@ -115,7 +115,7 @@ export function DistributionReport({ data, result, showDraft, edit, navigate }: 
       {data.distributionNotes?.trim() && (
         <div className="rounded-[4px] border border-amber-200 bg-amber-50/70 p-3 text-xs leading-5 text-amber-950">
           <p className="font-semibold">배당표 각주 · 통지 사항 (배당표 보충 명세 별지 출력)</p>
-          <p className="mt-1 whitespace-pre-line">{data.distributionNotes.trim()}</p>
+          <p className="mt-1 whitespace-pre-wrap">{data.distributionNotes}</p>
         </div>
       )}
       {entries.creditors.some(e => e.original.derivativeKind === 'pledge' && e.row.claimKey !== e.original.claimKey) && (

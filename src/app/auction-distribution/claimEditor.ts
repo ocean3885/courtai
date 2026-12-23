@@ -56,3 +56,13 @@ export function renameClaim(creditors: AuctionCreditorV2[], owner: AuctionCredit
     return value ? { ...q, facts: { ...q.facts, parentClaimId: { ...parent, value } } } : q;
   }) })) };
 }
+
+// Start from an empty claim so dates, proof, amounts and payments stay worker-specific.
+export function nextWorker(fresh: AuctionClaimV2, previous: AuctionClaimV2): AuctionClaimV2 {
+  const facts: AuctionClaimV2['facts'] = {};
+  for (const key of ['employerName', 'employerProperty']) {
+    const fact = previous.facts[key];
+    if (fact?.value) facts[key] = { ...fact };
+  }
+  return { ...fresh, participationRoute: 'demand', facts };
+}
