@@ -243,12 +243,14 @@ export function FactField({
   definition,
   displayLabel,
   labelAction,
+  notApplicableLabel,
   fact,
   onChange,
 }: {
   definition: FieldDefinition;
   displayLabel?: string;
   labelAction?: ReactNode;
+  notApplicableLabel?: string;
   fact: Fact | undefined;
   onChange: (change: Partial<Fact>) => void;
 }) {
@@ -361,13 +363,26 @@ export function FactField({
         </>
       )}
 
-      {(definition.key === 'fixedDate' || (definition.key === 'seizureDate' && definition.label === '압류등기일')) && !current.value && (
-        <label className="mt-1 flex items-center gap-1 text-xs text-[#4b6086]">
-          <input type="checkbox" checked={current.status === 'notApplicable'}
-            onChange={(e) => onChange({value:'',status:e.target.checked ? 'notApplicable' : 'unknown'})} />
-          {definition.key === 'fixedDate' ? '확정일자 없음 (소액임차인 등)' : `${definition.label} 해당 없음`}
-        </label>
-      )}
+      {(() => {
+        const resolvedNotApplicableLabel =
+          notApplicableLabel ??
+          (definition.key === 'fixedDate'
+            ? '확정일자 없음 (소액임차인 등)'
+            : definition.key === 'seizureDate' && definition.label === '압류등기일'
+              ? `${definition.label} 해당 없음`
+              : undefined);
+        if (!resolvedNotApplicableLabel || current.value) return null;
+        return (
+          <label className="mt-1 flex items-center gap-1 text-xs text-[#4b6086]">
+            <input
+              type="checkbox"
+              checked={current.status === 'notApplicable'}
+              onChange={(e) => onChange({ value: '', status: e.target.checked ? 'notApplicable' : 'unknown' })}
+            />
+            {resolvedNotApplicableLabel}
+          </label>
+        );
+      })()}
       {current.value && current.status === 'unknown' &&
         <button type="button" className="text-xs text-teal-800 underline" onClick={() => commit(current.value)}>입력값 확인</button>}
       {definition.hint && <p className="mt-0.5 text-[11px] leading-4 text-[#64748b]">{definition.hint}</p>}

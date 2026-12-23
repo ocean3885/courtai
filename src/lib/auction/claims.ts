@@ -156,7 +156,9 @@ export function reviewClaimRows(data: AuctionCaseV2, extra?: LegacyChecks) {
         sameAmount ||
         row.claim.kind === other.claim.kind ||
         (!!(row.unsecured || other.unsecured) &&
-          [row.claim.kind, other.claim.kind].some((k) => k === 'mortgage' || k === 'housingTenant'))
+          [row.claim.kind, other.claim.kind].some(
+            (k) => k === 'mortgage' || k === 'housingTenant' || k === 'commercialTenant',
+          ))
       );
     });
     if (row.duplicate)

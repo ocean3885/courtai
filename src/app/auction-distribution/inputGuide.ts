@@ -42,6 +42,18 @@ export function amountLabel(c: AuctionClaimV2) {
     }
     return f('securedAmount') || f('subrogatedAmount') || '';
   }
+  if (c.kind === 'housingTenant' || c.kind === 'commercialTenant') {
+    const base = f('depositAmount');
+    const arrears = f('rentArrears');
+    const increases = c.events.filter((e) => e.kind === 'depositIncrease').map((e) => e.amount);
+    if ([base, arrears, ...increases].some(invalidAmount)) return '';
+    if (base) {
+      const total = BigInt(base) + increases.reduce((sum, x) => sum + BigInt(x || 0), 0n);
+      const net = total - BigInt(arrears || 0);
+      return net > 0n ? String(net) : base;
+    }
+    return c.claimedPrincipal || '';
+  }
   return (
     f('depositAmount') ||
     (f('seizedArrears') && f('taxPrincipal')) ||
@@ -69,9 +81,18 @@ export function caseGuide(d: AuctionCaseV2, issues: string[]) {
   if (d.rules) {
     if (issues.some((x) => x.includes('매각허가결정일'))) need('매각허가결정일', d.rules.approval);
   }
-  if (d.creditors.some((c) => c.claims.some((q) => ['housingTenant', 'commercialTenant', 'jeonse'].includes(q.kind)))) {
-    need('건물 유형', d.buildingType);
-    if (d.creditors.some((c) => c.claims.some((q) => q.kind.endsWith('Tenant'))))
+  const claims = d.creditors.flatMap((c) => c.claims);
+  if (claims.some((q) => ['housingTenant', 'commercialTenant', 'jeonse'].includes(q.kind))) {
+    const hasHousing = claims.some((q) => q.kind === 'housingTenant' || q.kind === 'jeonse');
+    const hasCommercial = claims.some((q) => q.kind === 'commercialTenant');
+    if (
+      !d.buildingType?.trim() ||
+      (hasCommercial && d.buildingType !== 'commercial') ||
+      (hasHousing && d.buildingType !== 'housing')
+    ) {
+      labels.push('건물 유형');
+    }
+    if (claims.some((q) => q.kind.endsWith('Tenant')))
       need('소재지 (보호 지역)', d.location || d.rules?.zone);
   }
   if (d.ownershipTransferDate || d.previousOwnerName || d.rules?.previousAcquired || d.rules?.arrears?.length) {
@@ -79,7 +100,6 @@ export function caseGuide(d: AuctionCaseV2, issues: string[]) {
     need('전 소유자', d.previousOwnerName);
     need('소유권 이전일', d.ownershipTransferDate);
   }
-  const claims = d.creditors.flatMap((c) => c.claims);
   if (
     claims.some(
       (q) =>

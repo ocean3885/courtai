@@ -10,6 +10,7 @@ const { prepareCaseForReview } = load('src/lib/auction/prepare.ts');
 const { emptyAuctionCaseV2, intakeFields, validateAuctionCaseV2 } = load('src/lib/auction-distribution-v2.ts');
 const { splitEssentialAndAdvanced } = load('src/app/auction-distribution/claimGroups.ts');
 const { CaseFacts } = load('src/app/auction-distribution/CaseBasis.tsx');
+const { amountLabel, caseGuide } = load('src/app/auction-distribution/inputGuide.ts');
 const { baseline } = load('src/lib/auction/standards.ts');
 const { newIntake } = load('src/lib/auction/intake.ts');
 const { distributionReason } = load('src/app/auction-distribution/distributionReason.ts');
@@ -418,4 +419,240 @@ test('신규 일반채권 기본값 프리셋·최소 4칸 입력 계산·이자
   const { essential, advanced } = splitEssentialAndAdvanced('general', intakeFields.general);
   assert.deepEqual(advanced, []);
   assert.equal(essential[0].key, 'titleType');
+});
+
+test('상가건물임차인 프리셋·필드 배치·실시간 환산보증금·건물유형·레거시 신고액·종기 후 임차권등기 없음 SSR 확인', () => {
+  const { essential, advanced } = splitEssentialAndAdvanced('commercialTenant', intakeFields.commercialTenant);
+  assert.deepEqual(
+    essential.map((f) => f.key),
+    [
+      'depositAmount',
+      'monthlyRent',
+      'rentArrears',
+      'deliveryDate',
+      'businessApplicationDate',
+      'fixedDate',
+      'fixedDateIssuer',
+      'possessionMaintained',
+      'registrationMaintained',
+      'leaseRegistrationDate',
+      'leaseExtinguished',
+      'preservedUntilRegistration',
+      'priorLease',
+    ],
+  );
+  assert.deepEqual(
+    advanced.map((f) => f.key),
+    ['contractDate', 'smallThreshold', 'smallLimit', 'uniformLimits', 'commercialLimit'],
+  );
+
+  const baseData = {
+    ...newIntake(),
+    salePrice: '300000000',
+    coOwned: 'no',
+    location: '서울특별시',
+    buildingType: 'commercial',
+    firstRegistrationDate: '2024-01-10',
+    demandDeadline: '2024-04-10',
+    distributionDate: '2024-07-10',
+  };
+  baseData.rules.zone = 'seoul';
+  baseData.rules.date = '2024-07-10';
+
+  // 1. 신규 프리셋 확인
+  const fresh = newClaim(baseData, 'commercialTenant');
+  assert.equal(fresh.facts.possessionMaintained.value, 'yes');
+  assert.equal(fresh.facts.registrationMaintained.value, 'yes');
+  assert.equal(fresh.facts.priorLease.value, 'no');
+
+  const renderCommercial = (claim, dataPatch = {}, props = {}) => {
+    const creditor = { id: 'c1', name: '상가임차인', claims: [claim] };
+    const data = { ...baseData, ...dataPatch, creditors: dataPatch.creditors ?? [creditor] };
+    return renderToStaticMarkup(
+      React.createElement(CaseFacts, {
+        data,
+        catalog: baseline,
+        creditor,
+        claim,
+        updateFact: () => {},
+        onChangeBuildingType: () => {},
+        onClearLegacyClaimed: () => {},
+        ...props,
+      }),
+    );
+  };
+
+  // 2. 소액임차인 범위 이내 실시간 환산보증금 요약·라벨·힌트 확인
+  const smallClaim = {
+    ...fresh,
+    demandDate: '2024-03-01',
+    facts: {
+      ...fresh.facts,
+      depositAmount: fact('30000000'),
+      monthlyRent: fact('300000'),
+      rentArrears: fact('2000000'),
+      fixedDate: fact('2022-05-01'),
+    },
+  };
+  const smallHtml = renderCommercial(smallClaim);
+  assert.match(smallHtml, /월 차임 \(선택\)/);
+  assert.match(smallHtml, /연체 차임 \(선택\)/);
+  assert.match(smallHtml, /사업자등록 유지 여부/);
+  assert.match(smallHtml, /선행 임차권등기 후 임차/);
+  assert.match(smallHtml, /관할 세무서장/);
+  assert.match(smallHtml, /환산보증금 60,000,000원/);
+  assert.match(smallHtml, /소액임차인 범위 이내/);
+  assert.match(smallHtml, /배당 대상 보증금 28,000,000원/);
+  assert.doesNotMatch(smallHtml, /임차권등기 없음 \(종기 후 배당요구/);
+  assert.doesNotMatch(smallHtml, /이전 신고액 비우기/);
+
+  // 3. 환산보증금 적용 상한 초과 경고
+  const overClaim = {
+    ...fresh,
+    facts: {
+      ...fresh.facts,
+      depositAmount: fact('500000000'),
+      monthlyRent: fact('5000000'),
+    },
+  };
+  const overHtml = renderCommercial(overClaim);
+  assert.match(overHtml, /환산보증금 1,000,000,000원/);
+  assert.match(overHtml, /적용 범위 초과/);
+  assert.match(overHtml, /매수인 인수 여부 또는 집행권원 기반 일반채권 참가/);
+
+  // 4. 건물 유형 불일치 원클릭 전환 배너 + caseGuide 감지
+  const mismatchHtml = renderCommercial(smallClaim, { buildingType: 'housing' });
+  assert.match(mismatchHtml, /건물 유형을 &#x27;상가건물&#x27;로 변경/);
+  assert.ok(
+    caseGuide({ ...baseData, buildingType: 'housing', creditors: [{ id: 'c1', name: '상가임차인', claims: [smallClaim] }] }, []).includes(
+      '건물 유형',
+    ),
+  );
+
+  // 5. 레거시 claimedPrincipal 불일치 배너 표시
+  const legacyClaim = {
+    ...smallClaim,
+    claimedPrincipal: '30000000',
+  };
+  const legacyHtml = renderCommercial(legacyClaim);
+  assert.match(legacyHtml, /이전 신고액 비우기/);
+
+  // 6. 종기 후 배당요구 시 '임차권등기 없음' 체크박스 노출 및 notApplicable 설정 시 배당 제외 확인
+  const lateClaim = {
+    ...fresh,
+    demandDate: '2024-05-01',
+    facts: {
+      ...fresh.facts,
+      depositAmount: fact('40000000'),
+      deliveryDate: fact('2022-03-01'),
+      businessApplicationDate: fact('2022-03-01'),
+      fixedDate: fact('2022-03-02'),
+      fixedDateIssuer: fact('관할 세무서'),
+    },
+  };
+  const lateHtml = renderCommercial(lateClaim);
+  assert.match(lateHtml, /임차권등기 없음 \(종기 후 배당요구 · 배당 제외 확인\)/);
+  const lateExcluded = {
+    ...lateClaim,
+    facts: {
+      ...lateClaim.facts,
+      leaseRegistrationDate: { value: '', status: 'notApplicable', source: '' },
+    },
+  };
+  const reviewedExcluded = reviewDistribution(
+    prepareCaseForReview({
+      ...baseData,
+      creditors: [{ id: 'c1', name: '종기후상가', claims: [lateExcluded] }],
+    }),
+  );
+  assert.equal(reviewedExcluded.reviews[0].issues.length, 0);
+  assert.equal(reviewedExcluded.reviews[0].excluded, true);
+
+  // 7. 임차권등기일만 입력 시 '본인 등기까지 기존 대항요건 유지' 숨김 + 대항요건 날짜 '(선택)' 표시
+  const leaseRegOnly = {
+    ...fresh,
+    facts: {
+      ...fresh.facts,
+      leaseRegistrationDate: fact('2023-06-01'),
+    },
+  };
+  const leaseRegOnlyHtml = renderCommercial(leaseRegOnly);
+  assert.match(leaseRegOnlyHtml, /본인 임차권등기의 매각 소멸/);
+  assert.doesNotMatch(leaseRegOnlyHtml, /본인 등기까지 기존 대항요건 유지/);
+  assert.match(leaseRegOnlyHtml, /건물 인도·점유 시작일 \(선택\)/);
+  assert.match(leaseRegOnlyHtml, /사업자등록 신청일 \(선택\)/);
+  assert.match(leaseRegOnlyHtml, /확정일자 \(선택\)/);
+
+  const leaseRegWithPrior = {
+    ...leaseRegOnly,
+    facts: {
+      ...leaseRegOnly.facts,
+      deliveryDate: fact('2021-03-01'),
+    },
+  };
+  const leaseRegWithPriorHtml = renderCommercial(leaseRegWithPrior);
+  assert.match(leaseRegWithPriorHtml, /본인 등기까지 기존 대항요건 유지/);
+
+  // 8. amountLabel은 보증금 증액·연체차임 공제 후 순보증금을 반영
+  assert.equal(amountLabel(smallClaim), '28000000');
+  assert.equal(
+    amountLabel({
+      ...smallClaim,
+      events: [{ id: 'e1', kind: 'depositIncrease', amount: '10000000', date: '2023-05-01', note: '', source: '계약서' }],
+    }),
+    '38000000',
+  );
+});
+
+test('동일 채권자의 상가건물임차인과 일반채권은 중복 채권으로 감지하고 식별번호로 구분한다', () => {
+  const data = {
+    ...newIntake(),
+    salePrice: '200000000',
+    coOwned: 'no',
+    location: '서울특별시',
+    buildingType: 'commercial',
+    firstRegistrationDate: '2024-01-10',
+    demandDeadline: '2024-04-10',
+    distributionDate: '2024-07-10',
+  };
+  data.rules.zone = 'seoul';
+  data.rules.date = '2024-07-10';
+
+  const shop = {
+    ...newClaim(data, 'commercialTenant'),
+    demandDate: '2024-03-01',
+    facts: {
+      ...newClaim(data, 'commercialTenant').facts,
+      depositAmount: fact('50000000'),
+      deliveryDate: fact('2022-03-01'),
+      businessApplicationDate: fact('2022-03-01'),
+      fixedDate: fact('2022-03-02'),
+      fixedDateIssuer: fact('관할 세무서'),
+    },
+  };
+  const general = {
+    ...newClaim(data, 'general'),
+    demandDate: '2024-03-01',
+    claimedPrincipal: '50000000',
+    facts: {
+      ...newClaim(data, 'general').facts,
+      titleType: fact('확정판결'),
+      titleObtainedDate: fact('2024-02-01'),
+      principalOnly: fact('yes'),
+    },
+  };
+  data.creditors = [
+    { id: 'c1', name: '김상가', claims: [shop] },
+    { id: 'c2', name: '김상가', claims: [general] },
+  ];
+
+  const duplicateReviewed = reviewDistribution(prepareCaseForReview(data));
+  assert.equal(duplicateReviewed.draft, undefined);
+  assert.ok(duplicateReviewed.reviews.every((r) => r.issues.some((m) => m.includes('중복 채권 가능성'))));
+
+  shop.debtKey = 'lease-deposit';
+  general.debtKey = 'other-loan';
+  const distinctReviewed = reviewDistribution(prepareCaseForReview(data));
+  assert.deepEqual(distinctReviewed.issues, []);
+  assert.equal(distinctReviewed.draft?.distributed, 100000000n);
 });

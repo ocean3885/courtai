@@ -12,6 +12,7 @@ import {
   type Rules,
 } from '@/lib/auction/rules';
 import { baseline, smallTenantCap, taxList, type Catalog, type TaxKind } from '@/lib/auction/standards';
+import { monthlyRentMultiplier } from '@/lib/auction/standards/commercial';
 import { useContext, useMemo, useState, type ReactNode } from 'react';
 import {
   type AuctionCaseV2,
@@ -142,7 +143,9 @@ export function CaseBasis({
                         ]
                           .filter(Boolean)
                           .join(' · ')} · 기준일 ${resolved.date} (${resolved.label})`
-                      : `소재지와 경매 일정(배당기일 등)을 입력하면 소액임차인 보호 기준이 자동 적용됩니다.${resolved.date ? ` (기준일 ${resolved.date}, ${resolved.label})` : ''}`}
+                      : zone && effectiveDate
+                        ? `기준일 ${resolved.date} (${resolved.label})에 적용할 ${data.buildingType === 'commercial' ? '상가' : '주택'} 보호 기준표가 수록되어 있지 않습니다.${data.buildingType === 'commercial' ? ' (상가 기준은 2019-04-02 시행표부터 수록)' : ''}`
+                        : `소재지와 경매 일정(배당기일 등)을 입력하면 소액임차인 보호 기준이 자동 적용됩니다.${resolved.date ? ` (기준일 ${resolved.date}, ${resolved.label})` : ''}`}
                   </p>
                   <button
                     type="button"
@@ -447,6 +450,8 @@ export function CaseFacts({
   leadingEssential,
   trailingEssential,
   onJumpToClaim,
+  onChangeBuildingType,
+  onClearLegacyClaimed,
 }: {
   data: AuctionCaseV2;
   catalog: Catalog;
@@ -457,6 +462,8 @@ export function CaseFacts({
   leadingEssential?: ReactNode;
   trailingEssential?: ReactNode;
   onJumpToClaim?: (creditorId: string, claimIndex: number) => void;
+  onChangeBuildingType?: (buildingType: AuctionCaseV2['buildingType']) => void;
+  onClearLegacyClaimed?: () => void;
 }) {
   const rules = data.rules;
   const effectiveDate = resolveRuleDate(data).date;
@@ -488,8 +495,19 @@ export function CaseFacts({
         }
       }
       if (definition.key === 'fixedDateIssuer') return !!claim.facts.fixedDate?.value;
-      if (['leaseExtinguished', 'preservedUntilRegistration'].includes(definition.key))
-        return Boolean(claim.facts.leaseRegistrationDate?.value || claim.facts[definition.key]?.value);
+      if (definition.key === 'leaseExtinguished')
+        return Boolean(claim.facts.leaseRegistrationDate?.value || claim.facts.leaseExtinguished?.value);
+      if (definition.key === 'preservedUntilRegistration') {
+        const hasPriorReq = Boolean(
+          claim.facts.deliveryDate?.value ||
+            claim.facts.moveInDate?.value ||
+            claim.facts.businessApplicationDate?.value,
+        );
+        return Boolean(
+          claim.facts.preservedUntilRegistration?.value ||
+            (claim.facts.leaseRegistrationDate?.value && hasPriorReq),
+        );
+      }
       if (claim.kind === 'pledgeSubrogation') {
         const subType = claim.facts.subType?.value || '';
         if (['securedAmount', 'maximumAmount'].includes(definition.key))
@@ -544,8 +562,66 @@ export function CaseFacts({
   const linkedParent =
     claim.kind === 'pledgeSubrogation' ? findParentMortgage(data, claim.facts.parentClaimId?.value || '') : undefined;
   const derivativeSubType = claim.kind === 'pledgeSubrogation' ? claim.facts.subType?.value || '' : '';
-  const derivativeDisplayLabel = (key: string) => {
+  const isTenant = claim.kind === 'housingTenant' || claim.kind === 'commercialTenant';
+  const hasLeaseReg = isTenant && Boolean(claim.facts.leaseRegistrationDate?.value);
+  const lateTenantDemand =
+    isTenant &&
+    Boolean(
+      (claim.demandDate && data.demandDeadline && claim.demandDate > data.demandDeadline) ||
+        claim.facts.leaseRegistrationDate?.status === 'notApplicable',
+    );
+  const rawDeposit = claim.facts.depositAmount?.value || '';
+  const rawMonthly = claim.facts.monthlyRent?.value || '';
+  const rawArrears = claim.facts.rentArrears?.value || '';
+  const increaseAmounts = claim.events.filter((e) => e.kind === 'depositIncrease').map((e) => e.amount);
+  const tenantAmountInvalid = isTenant && [rawDeposit, rawMonthly, rawArrears, ...increaseAmounts].some(invalidAmount);
+  const depositBase = !tenantAmountInvalid ? BigInt(rawDeposit || 0) : 0n;
+  const increaseTotal = !tenantAmountInvalid
+    ? increaseAmounts.reduce((sum, amt) => sum + BigInt(amt || 0), 0n)
+    : 0n;
+  const totalDeposit = depositBase + increaseTotal;
+  const monthlyRentAmt = !tenantAmountInvalid ? BigInt(rawMonthly || 0) : 0n;
+  const rentArrearsAmt = !tenantAmountInvalid ? BigInt(rawArrears || 0) : 0n;
+  const netDeposit = totalDeposit - rentArrearsAmt;
+  const convertedDeposit = totalDeposit + monthlyRentAmt * monthlyRentMultiplier;
+  const legacyValues = [claim.claimedPrincipal, claim.claimedInterest, claim.claimedCosts];
+  const legacyInvalid = isTenant && legacyValues.some(invalidAmount);
+  const legacyReported =
+    isTenant && !legacyInvalid && legacyValues.some(Boolean)
+      ? legacyValues.reduce((sum, x) => sum + BigInt(x || 0), 0n)
+      : 0n;
+  const showLegacyTenantBanner =
+    isTenant &&
+    (legacyInvalid ||
+      (legacyReported > 0n &&
+        (tenantAmountInvalid || legacyReported !== netDeposit || Boolean(claim.claimedInterest || claim.claimedCosts))));
+  const commercialZone =
+    claim.kind === 'commercialTenant' ? rules?.zone || region(data.location, effectiveDate, catalog) : '';
+  const commercialBasis =
+    claim.kind === 'commercialTenant' && rules ? limits(commercialZone, effectiveDate, false, catalog) : undefined;
+  const hasHousingClaim =
+    claim.kind === 'commercialTenant' &&
+    data.creditors.some((c) => c.claims.some((q) => q.kind === 'housingTenant' || q.kind === 'jeonse'));
+  const buildingTypeLabel =
+    data.buildingType === 'housing' ? '주택' : data.buildingType === 'other' ? '기타' : '미확인';
+
+  const fieldDisplayLabel = (definition: FieldDefinition) => {
+    if (isTenant && hasLeaseReg) {
+      if (definition.key === 'fixedDate') return `${definition.label} (선택)`;
+      const hasAnyPrior = Boolean(
+        claim.facts.deliveryDate?.value ||
+          claim.facts.moveInDate?.value ||
+          claim.facts.businessApplicationDate?.value,
+      );
+      if (
+        !hasAnyPrior &&
+        ['deliveryDate', 'moveInDate', 'businessApplicationDate'].includes(definition.key)
+      ) {
+        return `${definition.label} (선택)`;
+      }
+    }
     if (claim.kind !== 'pledgeSubrogation') return undefined;
+    const key = definition.key;
     if (key === 'registrationDate') {
       if (derivativeSubType === 'pledge') return '질권 설정 부기등기일';
       if (derivativeSubType === 'fullSubrogation') return '전부 이전 부기등기일';
@@ -561,6 +637,10 @@ export function CaseFacts({
     }
     return undefined;
   };
+  const fieldNotApplicableLabel = (key: string) =>
+    key === 'leaseRegistrationDate' && lateTenantDemand
+      ? '임차권등기 없음 (종기 후 배당요구 · 배당 제외 확인)'
+      : undefined;
   const derivativeMeta =
     derivativeSubType === 'pledge'
       ? {
@@ -584,6 +664,112 @@ export function CaseFacts({
 
   return (
     <div className="space-y-3">
+      {claim.kind === 'commercialTenant' && data.buildingType !== 'commercial' && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950"
+        >
+          <span>
+            {hasHousingClaim
+              ? `사건의 건물 유형이 '${buildingTypeLabel}'입니다. 주택임차권·전세권과 상가건물임차인이 함께 있는 복합건물은 자동 배당 계산을 지원하지 않으므로 별도 검토하세요.`
+              : `사건의 건물 유형이 '상가건물'로 설정되어 있지 않습니다 (현재: ${buildingTypeLabel}).`}
+          </span>
+          {!hasHousingClaim && onChangeBuildingType && (
+            <button
+              type="button"
+              className={`${secondaryButton} min-h-0! py-1! text-xs!`}
+              onClick={() => onChangeBuildingType('commercial')}
+            >
+              건물 유형을 &apos;상가건물&apos;로 변경
+            </button>
+          )}
+        </div>
+      )}
+      {showLegacyTenantBanner && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950"
+        >
+          <span>
+            이전 형식의 신고액({legacyInvalid ? '형식 오류' : formatWon(legacyReported)})이 입력된 보증금(
+            {tenantAmountInvalid ? '확인 필요' : formatWon(netDeposit > 0n ? netDeposit : 0n)})과 달라 계산이 보류됩니다.
+          </span>
+          {onClearLegacyClaimed && (
+            <button
+              type="button"
+              className={`${secondaryButton} min-h-0! py-1! text-xs!`}
+              onClick={onClearLegacyClaimed}
+            >
+              이전 신고액 비우기
+            </button>
+          )}
+        </div>
+      )}
+      {claim.kind === 'commercialTenant' && (() => {
+        const hasAmount = !tenantAmountInvalid && (totalDeposit > 0n || monthlyRentAmt > 0n);
+        const exceedsScope = Boolean(hasAmount && commercialBasis && convertedDeposit > commercialBasis.scope);
+        const withinSmall = Boolean(hasAmount && commercialBasis && convertedDeposit <= commercialBasis.threshold);
+        const badNet = !tenantAmountInvalid && totalDeposit > 0n && netDeposit <= 0n;
+        const boxClass =
+          tenantAmountInvalid || exceedsScope || badNet
+            ? 'border-amber-300 bg-amber-50/70 text-amber-950'
+            : 'border-[#b9d9d7] bg-[#f8fafb] text-[#17365d]';
+        return (
+          <div className={`space-y-1 rounded-[4px] border px-3 py-2 text-xs leading-5 ${boxClass}`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <strong className={exceedsScope || badNet || tenantAmountInvalid ? 'text-amber-900' : 'text-[#0d5c59]'}>
+                {tenantAmountInvalid
+                  ? '환산보증금 · 금액 형식을 확인하세요'
+                  : hasAmount
+                    ? `환산보증금 ${formatWon(convertedDeposit)} (보증금 ${formatWon(totalDeposit)} + 월 차임 ${formatWon(monthlyRentAmt)} × ${String(monthlyRentMultiplier)})`
+                    : `상가 환산보증금 = 보증금 + (부가세 포함 월 차임 × ${String(monthlyRentMultiplier)})`}
+              </strong>
+              {hasAmount && commercialBasis && (
+                <span
+                  className={`rounded-[2px] border px-1.5 py-0.5 text-[11px] font-semibold ${
+                    exceedsScope
+                      ? 'border-amber-400 bg-amber-100 text-amber-950'
+                      : withinSmall
+                        ? 'border-[#b9d9d7] bg-[#e2f2f1] text-[#0d5c59]'
+                        : 'border-[#dce2e8] bg-white text-[#17365d]'
+                  }`}
+                >
+                  {exceedsScope
+                    ? '적용 범위 초과'
+                    : withinSmall
+                      ? `소액임차인 범위 이내 · 한도 ${formatWon(commercialBasis.limit)}`
+                      : '적용 범위 이내 (확정일자부)'}
+                </span>
+              )}
+            </div>
+            {commercialBasis ? (
+              <p className="text-[#4b6086]">
+                {commercialBasis.zone} 제{commercialBasis.band}지역 ({commercialBasis.since} 시행) · 적용 상한{' '}
+                {formatWon(commercialBasis.scope)} · 소액 상한 {formatWon(commercialBasis.threshold)} · 최우선 한도{' '}
+                {formatWon(commercialBasis.limit)}
+              </p>
+            ) : (
+              <p className="text-[#4b6086]">
+                {commercialZone && effectiveDate
+                  ? `기준일 ${effectiveDate}에 해당하는 상가 보호 기준표가 미수록 상태입니다 (2019-04-02 시행표부터 지원).`
+                  : '1단계에서 소재지(보호 지역)와 경매 일정을 입력하면 지역별 환산보증금 상한과 소액임차인 기준이 자동 비교됩니다.'}
+              </p>
+            )}
+            {exceedsScope && (
+              <p className="font-medium text-amber-950">
+                환산보증금이 지역 적용 상한을 초과해 상가건물 임대차보호법상 우선변제권·최우선변제권 자동 계산 대상이 아닙니다. 대항력에 따른 매수인 인수 여부 또는 집행권원 기반 일반채권 참가를 별도 검토하세요.
+              </p>
+            )}
+            {!tenantAmountInvalid && totalDeposit > 0n && (rentArrearsAmt > 0n || increaseTotal > 0n) && (
+              <p className={badNet ? 'font-medium text-red-700' : 'text-[#4b6086]'}>
+                {badNet
+                  ? `연체 차임(${formatWon(rentArrearsAmt)})이 보증금(${formatWon(totalDeposit)}) 이상입니다. 보증금과 연체 차임을 확인하세요.`
+                  : `배당 대상 보증금 ${formatWon(netDeposit)} (보증금 ${formatWon(totalDeposit)}${rentArrearsAmt > 0n ? ` − 연체 차임 ${formatWon(rentArrearsAmt)}` : ''} · 월 차임 환산액은 배당액에 미합산)`}
+              </p>
+            )}
+          </div>
+        );
+      })()}
       {claim.kind === 'pledgeSubrogation' && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[#dce2e8] bg-[#f8fafb] px-3 py-2 text-xs text-[#17365d]">
           <div className="min-w-0 space-y-0.5">
@@ -630,7 +816,8 @@ export function CaseFacts({
             <FactField
               key={definition.key}
               definition={definition}
-              displayLabel={derivativeDisplayLabel(definition.key)}
+              displayLabel={fieldDisplayLabel(definition)}
+              notApplicableLabel={fieldNotApplicableLabel(definition.key)}
               fact={claim.facts[definition.key]}
               onChange={(patch) => updateFact(creditor.id, claim, definition.key, patch)}
             />
@@ -651,7 +838,8 @@ export function CaseFacts({
               <FactField
                 key={definition.key}
                 definition={definition}
-                displayLabel={derivativeDisplayLabel(definition.key)}
+                displayLabel={fieldDisplayLabel(definition)}
+                notApplicableLabel={fieldNotApplicableLabel(definition.key)}
                 fact={claim.facts[definition.key]}
                 onChange={(patch) => updateFact(creditor.id, claim, definition.key, patch)}
               />

@@ -133,9 +133,40 @@ export const intakeFields: typeof guidedFields = {
         hint:'부분 전세권은 미리 배정한 해당 부분의 재원과 참가 채권만 이 사건에 입력하세요. 재원이 미확정이면 배당표를 보류합니다.' }
     : f.key === 'registrationReceipt' ? { ...f, hint: '같은 날 설정된 권리는 등기 접수번호를 숫자로 입력하세요.' } : f),
   commercialTenant: [
-    ...guidedFields.commercialTenant.map(f => f.key === 'monthlyRent'
-      ? { ...f, hint: '부가가치세가 있으면 포함한 월 차임을 입력하세요. 세액을 별도로 더하지 않습니다.' } : f),
-    choice('priorLease', '임차 전 동일 목적물에 선행 임차권등기 있음'),
+    ...guidedFields.commercialTenant.map((f): FieldDefinition => {
+      if (f.key === 'monthlyRent') {
+        return {
+          ...f,
+          label: '월 차임 (선택)',
+          hint: '부가가치세가 있으면 포함한 월 차임을 입력하세요. 비워 두면 0원으로 계산하며 세액을 별도로 더하지 않습니다.',
+        };
+      }
+      if (f.key === 'rentArrears') {
+        return {
+          ...f,
+          label: '연체 차임 (선택)',
+          hint: '보증금에서 공제되며 환산보증금 산정에는 차감하지 않습니다. 비워 두면 0원으로 계산합니다.',
+        };
+      }
+      if (f.key === 'registrationMaintained') {
+        return { ...f, label: '사업자등록 유지 여부' };
+      }
+      if (f.key === 'fixedDateIssuer') {
+        return {
+          ...f,
+          placeholder: '예) 관할 세무서 (강남세무서)',
+          hint: '상가건물 임대차보호법상 확정일자는 관할 세무서장이 부여합니다.',
+        };
+      }
+      if (f.key === 'leaseRegistrationDate') {
+        return {
+          ...f,
+          hint: '개시결정 전 임차권등기가 매각으로 소멸하면 당연배당을 검토합니다.',
+        };
+      }
+      return f;
+    }),
+    choice('priorLease', '선행 임차권등기 후 임차'),
     choice('leaseExtinguished', '본인 임차권등기의 매각 소멸'),
     choice('preservedUntilRegistration', '본인 등기까지 기존 대항요건 유지'),
   ],

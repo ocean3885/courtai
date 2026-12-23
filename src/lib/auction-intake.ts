@@ -64,6 +64,17 @@ export function newClaim(data: AuctionCaseV2, kind: ClaimKindV2) {
       },
     };
   }
+  if (kind === 'commercialTenant') {
+    const preset = (value: string) => ({ value, status: 'verified' as const, source: '' });
+    return {
+      ...base,
+      facts: {
+        possessionMaintained: preset('yes'),
+        registrationMaintained: preset('yes'),
+        priorLease: preset('no'),
+      },
+    };
+  }
   if (kind === 'nationalTax' || kind === 'localTax') {
     const preset = (value: string) => ({ value, status: 'verified' as const, source: '' });
     const ownerName = data.ownerName.trim();
