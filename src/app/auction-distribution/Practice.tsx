@@ -144,24 +144,58 @@ const lessons: Record<Exclude<Example, 5>, Lesson> & { 5: Pick<Lesson, "question
     calculation: '원채권 1억원에서 보증기관이 갚은 4,000만원을 빼면 은행의 잔존 채권은 6,000만원입니다.',
     outcome: '배당재원 8,000만원 중 국민은행이 6,000만원을 받고 보증기관은 남은 2,000만원을 받습니다.',
   },
+  124: {
+    question: '일반 저당권에서 등기되지 않은 약정이자는 배당받을 수 있을까요?',
+    basis: '일반 저당권(자동차·건설기계 저당 포함)은 등기(등록)된 원금과 등기된 이자·위약금만 우선변제 대상입니다. 이 사례는 원금 1,000만원만 등록되고 약정이자 200만원은 미등기 상태입니다.',
+    calculation: '신고액은 원금 1,300만원 + 이자 200만원이지만 우선변제 한도는 등기 원금 1,000만원입니다. 재원 1,500만원에서 1,000만원을 빼면 500만원이 남습니다.',
+    outcome: '저당권자는 1,000만원(100%), 후순위 국민건강보험공단은 남은 500만원(62.5%)을 받으며 공과금 세부 내역은 보충 명세 별지에 출력됩니다.',
+  },
+  125: {
+    question: '잉여금에 채권가압류 통지가 접수되면 배당표에 어떻게 남길까요?',
+    basis: '잉여금 반환청구권 가압류는 부동산 경매의 배당 순위나 소유자 잉여금 액수를 바꾸지 않지만, 실제 지급 전 공탁 검토를 위해 반드시 기록해야 합니다.',
+    calculation: '9,000만원에서 근저당권 7,000만원과 신청채권자 1,000만원을 배당하면 소유자 잉여금은 1,000만원입니다.',
+    outcome: '채무자겸소유자 잉여금 1,000만원은 그대로 계산되고, 서민금융진흥원 가압류 통지 메모는 배당표 초안과 보충 명세 별지·HWPX에 함께 출력됩니다.',
+  },
+  126: {
+    question: '남은 잉여금을 한정상속인 2명에게 지분대로 나눌 수 있을까요?',
+    basis: '단독 소유 재단의 채권자 배당을 마친 뒤 남은 잉여금은 지분 합계가 1(100%)인 복수 귀속자에게 원 단위로 분배할 수 있습니다.',
+    calculation: '7,000만원에서 당해세 500만원과 근저당권 1,500만원을 빼면 잉여금은 5,000만원입니다. 이를 3/5과 2/5로 나눕니다.',
+    outcome: '3순위 동순위로 한정상속인 갑 3,000만원(잔여 2,000만원), 한정상속인 을 2,000만원(잔여 0원)이 개별 열로 배당되며 미리보기·HWPX는 2쪽으로 자동 분할됩니다.',
+  },
+  127: {
+    question: '같은 은행이 설정한 근저당권 4건은 어떻게 개별 배당될까요?',
+    basis: '동일 채권자의 복수 근저당이라도 설정등기일·접수번호가 다르고 피담보원금이 중복되지 않으면 채권 식별번호 없이도 개별 등기 열로 배당합니다.',
+    calculation: '2020.05.04. 제101호 9,000만원, 제102호 8,000만원을 전액 배당하면 8,000만원이 남아 2021.03.10. 등기에 8,000만원을 배당합니다.',
+    outcome: '신한은행은 3개 등기 열에서 총 2억 5,000만원을 수령하고, 재원이 소진된 4번 등기(0원)는 배당표 본표와 HWPX에서 자동 제외됩니다.',
+  },
 };
 
 export function LessonList({ active, busy, open }: { active?: Example; busy: boolean; open: (id: Example) => void }) {
+  const sections: [string, string, number, number][] = [
+    ['기초', '배당 원리', 0, 5],
+    ['실무', '권리별 배당', 5, 13],
+    ['심화', '경합과 조정', 13, 23],
+    ['확장', '최근 추가 사례', 23, lessonOrder.length],
+  ];
   return (
     <div className="space-y-5 overflow-y-auto p-4 text-sm text-[#17365d]">
       <p>사례를 선택하면 연습 자료와 배당 결과가 열립니다. 입력값을 바꾸면 배당표에 반영됩니다.</p>
-      {['기초', '실무', '심화'].map((level, i) => (
+      {sections.map(([level, subtitle, start, end]) => (
         <section key={level}>
-          <h4 className="mb-2 font-bold text-[#0d5c59]">{level} · {['배당 원리', '권리별 배당', '경합과 조정'][i]}</h4>
+          <h4 className="mb-2 font-bold text-[#0d5c59]">{level} · {subtitle}</h4>
           <div className="grid gap-2 sm:grid-cols-2">
-            {lessonOrder.slice([0,5,13][i], [5,13,lessonOrder.length][i]).map(id => {
+            {lessonOrder.slice(start, end).map(id => {
               const data = practice(id);
+              const claimCount = data.creditors.reduce((sum, c) => sum + c.claims.length, 0);
               return (
                 <button key={id} type="button" disabled={busy} aria-pressed={active === id} onClick={() => open(id)}
                   className="rounded border border-[#dce2e8] p-3 text-left hover:border-teal-600 aria-pressed:bg-teal-50">
                   <strong>{lessonNumber(id)} · {exampleNames[id]}</strong>
                   <span className="my-1 block break-keep text-[13px]">{lessons[id].question}</span>
-                  <span className="text-xs text-[#4b6086]">매각대금 {formatWon(BigInt(data.salePrice))} · 채권자 {data.creditors.length}명</span>
+                  <span className="text-xs text-[#4b6086]">
+                    매각대금 {formatWon(BigInt(data.salePrice))} · 채권자 {data.creditors.length}명
+                    {claimCount > data.creditors.length ? ` · 권리 ${claimCount}건` : ''}
+                  </span>
                 </button>
               );
             })}

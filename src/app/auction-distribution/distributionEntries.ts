@@ -1,5 +1,6 @@
 import type { AuctionCaseV2, AuctionClaimV2 } from '@/lib/auction-distribution-v2';
 import { derivativePayment } from '@/lib/auction/derivative';
+import { allocateSurplus } from '@/lib/auction/surplus';
 import { formatPercent } from '@/lib/auction-distribution';
 import type { AuctionReview } from '@/lib/auction/review';
 import { distributionReason, substitutionReason } from './distributionReason';
@@ -134,6 +135,15 @@ function pledgeRows(parts: DisplayPart[], claims: Map<string, AuctionClaimV2>): 
   return result;
 }
 
+export type SurplusEntry = {
+  name: string;
+  reason: string;
+  percent: string;
+  priority: number;
+  amount: bigint;
+  balance: bigint;
+};
+
 export const surplusNotice = '잉여금은 소유자 귀속으로 표시했습니다. 실제 지급 전 최고액 초과분, 공유지분과 잉여금 반환청구권 압류 여부를 확인하세요.';
 
 export function distributionEntries(data: AuctionCaseV2, result: AuctionReview) {
@@ -192,11 +202,31 @@ export function distributionEntries(data: AuctionCaseV2, result: AuctionReview) 
   if (balance < 0n || balance !== draft.remainder || available - balance !== draft.distributed)
     throw Error('배당 후 잔액을 확인하세요.');
   const owner = data.ownerName.trim();
-  const surplus = balance > 0n ? {
-    name: owner || '소유자',
-    reason: owner && owner === data.debtorName.trim() ? '채무자겸소유자(잉여금)' : '소유자(잉여금)',
-    percent: formatPercent(balance, balance),
-    priority: priority + 1, amount: balance,
-  } : undefined;
-  return { creditors, surplus };
+  const surpluses: SurplusEntry[] =
+    balance > 0n
+      ? data.surplusRecipients?.length
+        ? allocateSurplus(balance, data.surplusRecipients).map(({ recipient, amount, balance: left }) => {
+            const role = recipient.role?.trim();
+            const share = `${recipient.shareNumerator.trim()}/${recipient.shareDenominator.trim()}`;
+            return {
+              name: recipient.name.trim(),
+              reason: role ? `${role}\n(지분 ${share})` : `소유자(잉여금)\n(지분 ${share})`,
+              percent: formatPercent(amount, amount),
+              priority: priority + 1,
+              amount,
+              balance: left,
+            };
+          })
+        : [
+            {
+              name: owner || '소유자',
+              reason: owner && owner === data.debtorName.trim() ? '채무자겸소유자(잉여금)' : '소유자(잉여금)',
+              percent: formatPercent(balance, balance),
+              priority: priority + 1,
+              amount: balance,
+              balance: 0n,
+            },
+          ]
+      : [];
+  return { creditors, surplus: surpluses[0], surpluses };
 }

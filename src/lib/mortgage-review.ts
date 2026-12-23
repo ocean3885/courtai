@@ -154,7 +154,9 @@ export function reviewMortgage(data: AuctionCaseV2, c: AuctionClaimV2) {
   if (after) issues.push('확정 후 원금을 제외했습니다. 부대채권에서도 해당 대출분을 제외했는지 확인하세요.');
   const ceiling = money(maximum ? 'maximumAmount' : 'registeredPrincipal');
   if (type && !ceiling) issues.push(maximum ? '채권최고액을 확인하세요.' : '등기된 채권 원금을 확인하세요.');
+  let allowedInterest = interest;
   let allowedDelay = delay;
+  let allowedPenalty = penalty;
   if (ordinary) {
     if (eligiblePrincipal !== undefined && ceiling) eligiblePrincipal = min(eligiblePrincipal, ceiling);
     allowedDelay = delay === 0n ? 0n : money('annualDelay');
@@ -162,10 +164,28 @@ export function reviewMortgage(data: AuctionCaseV2, c: AuctionClaimV2) {
       allowedDelay = undefined;
       issues.push('지연손해금 중 민법 제360조의 1년분 제한을 적용한 금액을 입력하세요.');
     }
-    issues.push('일반 저당권은 등기된 이자·위약금 등 담보 범위를 확인하세요.');
+    const hasAccessory = (interest !== undefined && interest > 0n) || (penalty !== undefined && penalty > 0n);
+    const interestReg = v('interestRegistered');
+    if (hasAccessory) {
+      if (interestReg === 'no') {
+        allowedInterest = 0n;
+        allowedPenalty = 0n;
+        issues.push('미등기 약정이자·위약금은 일반 저당권 우선변제 범위에서 제외했습니다.');
+      } else if (interestReg === 'yes') {
+        issues.push('일반 저당권은 등기된 이자·위약금 등 담보 범위를 확인하세요.');
+      } else {
+        allowedInterest = undefined;
+        allowedPenalty = undefined;
+        issues.push('일반 저당권의 약정이자·위약금 등기(등록) 여부를 확인하세요.');
+      }
+    } else {
+      issues.push('일반 저당권은 등기된 이자·위약금 등 담보 범위를 확인하세요.');
+    }
   }
   const collateral =
-    type && ceiling && (!maximum || fixedDate) ? sum(eligiblePrincipal, interest, allowedDelay, penalty) : undefined;
+    type && ceiling && (!maximum || fixedDate)
+      ? sum(eligiblePrincipal, allowedInterest, allowedDelay, allowedPenalty)
+      : undefined;
   // The secured debt and the procedural request are separate upper bounds.
   let recognized: bigint | undefined;
   if (collateral !== undefined && eligiblePrincipal !== undefined) {
@@ -190,15 +210,15 @@ export function reviewMortgage(data: AuctionCaseV2, c: AuctionClaimV2) {
           return part;
         }
         const fee =
-          scope === 'principal' || !penalty || v('penaltyClaimed') === 'no'
+          scope === 'principal' || !allowedPenalty || v('penaltyClaimed') === 'no'
             ? 0n
             : v('penaltyClaimed') === 'yes'
-              ? penalty
+              ? allowedPenalty
               : undefined;
         if (fee === undefined) issues.push('위약금 청구 범위를 확인하세요.');
         recognized = sum(
           base,
-          accessory('requestedInterest', interest!, ['interest', 'both'].includes(scope)),
+          accessory('requestedInterest', allowedInterest!, ['interest', 'both'].includes(scope)),
           accessory('requestedDelay', allowedDelay!, ['delay', 'both'].includes(scope)),
           fee,
         );

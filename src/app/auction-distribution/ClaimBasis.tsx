@@ -89,6 +89,7 @@ export function ClaimBasis({ result, review, date, expanded, invalid, selected }
   const unsecured = detail?.unsecured;
   const wage = detail?.wage;
   const maximum = detail?.claim.facts.maximumAmount?.value;
+  const registeredPrincipal = detail?.claim.facts.registeredPrincipal?.value;
   const entry = review.entry;
   const record = entry.optional && entry.record.endsWith('미입력') ? '' : entry.record;
   const reasons = [...new Set(review.reasons.filter(s => s !== entry.record && s !== entry.basis))];
@@ -110,6 +111,7 @@ export function ClaimBasis({ result, review, date, expanded, invalid, selected }
           {mortgage.collateral !== undefined && '담보 범위 내 채권액 ' + formatWon(mortgage.collateral)}
           {mortgage.recognized !== undefined && ' · 신청 범위 반영액 ' + formatWon(mortgage.recognized)}
           {detail?.claim.facts.mortgageType?.value === 'maximum' && maximum && /^\d+$/.test(maximum) && ' · 채권최고액 ' + formatWon(BigInt(maximum))}
+          {detail?.claim.facts.mortgageType?.value === 'ordinary' && registeredPrincipal && /^\d+$/.test(registeredPrincipal) && ' · 등기 원금 ' + formatWon(BigInt(registeredPrincipal))}
           {mortgage.secured !== undefined && ' · 한도 적용 후 담보권액 ' + formatWon(mortgage.secured)}
         </p>}
         {mortgage?.fixedDate && <p>피담보채권 확정일 {mortgage.fixedDate} · {mortgage.fixedReason}</p>}

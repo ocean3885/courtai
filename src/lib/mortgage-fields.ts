@@ -7,9 +7,14 @@ const field = (key: string, label: string, type: FieldDefinition['type'] = 'text
   hint,
 });
 const money = (key: string, label: string, hint?: string) => field(key, label, 'money', hint);
-function select(key: string, label: string, items: Record<string, string> = { yes: '예', no: '아니오' }): FieldDefinition {
+function select(
+  key: string,
+  label: string,
+  items: Record<string, string> = { yes: '예', no: '아니오' },
+  hint?: string,
+): FieldDefinition {
   return {
-    ...field(key, label, 'choice'),
+    ...field(key, label, 'choice', hint),
     options: [{ value: '', label: '미확인' }, ...Object.entries(items).map(([value, label]) => ({ value, label }))],
   };
 }
@@ -39,6 +44,12 @@ export const mortgageFields = [
   field('applicationScope', '경매신청서 청구 범위 원문', 'memo'),
   money('maximumAmount', '채권최고액'),
   money('registeredPrincipal', '등기된 채권 원금'),
+  select(
+    'interestRegistered',
+    '이자·위약금 등기(등록) 여부',
+    { yes: '등기·등록됨', no: '미등기 (원금만 등기·등록)' },
+    '일반 저당권은 등기(등록)된 약정이자·위약금만 우선변제 범위에 포함됩니다. 자동차·건설기계 저당 등 원금만 등록된 경우 미등기를 선택하세요.',
+  ),
   money('securedPrincipal', '실제 피담보 원금', '잔존 원금 총액입니다. 아래 추가 대출 잔액도 포함하세요.'),
   money('securedInterest', '기존 이자·지연손해금 합계', '참조용입니다. 아래 두 항목으로 나누어 입력하세요.'),
   money('contractInterest', '약정이자 (선택)', '담보 원금에 귀속되는 금액만 입력하세요. 빈칸은 0원으로 계산합니다.'),
@@ -81,6 +92,7 @@ export function visibleMortgageFields(
       case 'openingReceipt':
         return !!v(key) || (!!opening && v('registrationDate') === opening && !applicant);
       case 'registeredPrincipal':
+      case 'interestRegistered':
       case 'annualDelay':
         return ordinary;
       case 'maximumAmount':
@@ -93,11 +105,21 @@ export function visibleMortgageFields(
       case 'requestedPrincipal':
         return applicant && ['principal', 'interest', 'delay', 'both'].includes(v('scope'));
       case 'requestedInterest':
-        return applicant && partial && ['interest', 'both'].includes(v('scope'));
+        return (
+          applicant &&
+          partial &&
+          ['interest', 'both'].includes(v('scope')) &&
+          (!ordinary || v('interestRegistered') !== 'no')
+        );
       case 'requestedDelay':
         return applicant && partial && ['delay', 'both'].includes(v('scope'));
       case 'penaltyClaimed':
-        return applicant && Number(v('penalty')) > 0 && ['interest', 'delay', 'both'].includes(v('scope'));
+        return (
+          applicant &&
+          Number(v('penalty')) > 0 &&
+          ['interest', 'delay', 'both'].includes(v('scope')) &&
+          (!ordinary || v('interestRegistered') !== 'no')
+        );
       case 'securedInterest':
         return !!claim.facts.securedInterest?.value;
       case 'grantor':

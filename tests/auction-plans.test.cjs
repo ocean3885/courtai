@@ -140,7 +140,11 @@ for (const id of [3,15]) {
     assert.ok(text.includes('채무자겸소유자(잉여금)'));
     const ratio = text.split('</hp:tr>').find(line => line.includes('배 당 비 율'));
     assert.ok(ratio.split('</hp:tc>')[3].includes('<hp:t>100 %</hp:t>'));
-    if (id === 15) assert.doesNotMatch(text, /13,163,822/);
+    if (id === 15) {
+      assert.match(text, /배당표 보충 명세/);
+      assert.match(text, /배당표 각주 · 통지 사항/);
+      assert.match(text, /2026\.04\.29\. 서민금융진흥원, 잉여금 채권가압류, 13,163,822원 통지 접수/);
+    }
   });
 }
 
@@ -152,6 +156,101 @@ test('부분 비교 5 · 지분 재원을 이미 확정한 경우에 한해 이�
 test('부분 비교 9 · 등기 5건을 사전 합산한 한 건의 수치만 검증', () => {
   const { p, columns } = sheet(9);
   assert.deepEqual(columns, p.rows.map(expected));
+});
+
+test('사례 9 확장 · 동일 채권자 복수 근저당 5건 개별 등기 열 배당 및 순서 무관성', () => {
+  const p = plan(9);
+  const { right, scenario } = require('./auction-c1-audit.cjs');
+  const entries = [
+    { id: 'm1', date: '2017-05-04', receipt: '101', principal: '100000000', interest: '30000000', maximum: '120000000', own: true },
+    { id: 'm2', date: '2017-05-04', receipt: '102', principal: '90000000', interest: '28000000', maximum: '110000000', own: false },
+    { id: 'm3', date: '2018-03-10', receipt: '', principal: '85000000', interest: '27000000', maximum: '100000000', own: false },
+    { id: 'm4', date: '2019-06-15', receipt: '', principal: '75220000', interest: '26509303', maximum: '90000000', own: false },
+    { id: 'm5', date: '2020-01-20', receipt: '', principal: '60000000', interest: '25000000', maximum: '78000000', own: false },
+  ];
+  const makeCase = (list) => {
+    const claims = list.map((e) => {
+      const total = String(BigInt(e.principal) + BigInt(e.interest));
+      return right('mortgage', {
+        registrationDate: e.date,
+        ...(e.receipt ? { registrationReceipt: e.receipt } : {}),
+        mortgageType: 'maximum',
+        maximumAmount: e.maximum,
+        securedPrincipal: e.principal,
+        contractInterest: e.interest,
+        delayInterest: '0',
+        penalty: '0',
+        ownAuction: e.own ? 'yes' : 'no',
+        partialTransfer: 'no',
+        ...(e.own ? { scope: 'interest', requestedPrincipal: e.principal } : {}),
+        sameDebtor: 'yes',
+        thirdOwner: 'no',
+        excessClaimed: 'no',
+      }, {
+        id: e.id,
+        claimedPrincipal: e.principal,
+        claimedInterest: e.interest,
+        claimedCosts: '0',
+        ...(e.own
+          ? { demandDate: '', participationRoute: 'auction', auctionApplicationDate: '2026-01-05' }
+          : { participationRoute: 'registration' }),
+        laterStatementDate: '2026-03-01',
+        laterStatementAmount: total,
+        amountAsOf: '2026-12-23',
+      });
+    });
+    const funds = [p.delayAndProcedure, p.previousDeposit, p.saleInterest, p.appealDeposit];
+    const data = scenario([claims[0]], {
+      caseNumber: '계획안 9 개별등기',
+      auctionType: 'security',
+      location: '전주시',
+      coOwned: 'no',
+      firstRegistrationDate: '2026-01-10',
+      demandDeadline: '2026-03-31',
+      salePaymentDate: '2026-05-10',
+      distributionDate: '2026-12-23',
+      salePrice: String(p.sale),
+      fundDetails: funds.map(String),
+      otherProceeds: String(funds.reduce((a, b) => a + b)),
+      enforcementCost: String(p.executionCost),
+    });
+    data.rules.zone = 'other';
+    data.rules.approval = '2026-04-01';
+    data.creditors = [{ id: 'bank-1', name: '단일은행', claims }];
+    return prepareCaseForReview(data);
+  };
+
+  const forward = makeCase(entries);
+  const resF = reviewDistribution(forward);
+  assert.ok(resF.draft, [...resF.issues, ...resF.reviews.flatMap(r => r.issues)].join('\n'));
+  assert.deepEqual(resF.draft.rows.map(r => [r.priority, r.date, r.receipt, r.claim, r.paid]), [
+    [1, '2017-05-04', '101', 120000000n, 120000000n],
+    [2, '2017-05-04', '102', 110000000n, 110000000n],
+    [3, '2018-03-10', '', 100000000n, 66088626n],
+    [4, '2019-06-15', '', 90000000n, 0n],
+    [5, '2020-01-20', '', 78000000n, 0n],
+  ]);
+  assert.deepEqual(resF.draft.payouts, [{ name: '단일은행', amount: BigInt(p.net) }]);
+  assert.equal(resF.draft.remainder, 0n);
+
+  const pagesF = distributionPages(forward, resF);
+  const tablesF = pagesF.filter(page => page.table);
+  // 0원 후순위 2건은 배당표 열에서 제외되므로 3열 = 1쪽
+  assert.equal(tablesF.length, 1);
+  const xmlF = new TextDecoder().decode(readZipEntries(distributionHwpx(pagesF)).find(f => f.name === 'Contents/section0.xml').data);
+  assert.match(xmlF, /2017\.05\.04\.제101호/);
+  assert.match(xmlF, /2017\.05\.04\.제102호/);
+  assert.match(xmlF, /66,088,626/);
+
+  // 5건 입력 순서를 뒤집어도 동일한 순위·배당액·HWPX 결과
+  const reversed = makeCase([...entries].reverse());
+  const resR = reviewDistribution(reversed);
+  assert.ok(resR.draft);
+  assert.deepEqual(
+    resR.draft.rows.map(r => [r.priority, r.date, r.receipt, r.claim, r.paid]),
+    resF.draft.rows.map(r => [r.priority, r.date, r.receipt, r.claim, r.paid]),
+  );
+  assert.deepEqual(resR.draft.payouts, resF.draft.payouts);
 });
 
 test('7 · 소액분 판단과 별도로 확정일자부 보증금만 정산하면 법원표의 두 칸과 일치', () => {
@@ -262,17 +361,45 @@ for (const id of [8, 17, 18]) {
   });
 }
 
-test('유형 미지원 8 · 자동차 저당의 이자를 전액 인정하면 비율 차이', () => {
-  const { p, columns } = sheet(8);
-  assert.equal(p.rows[1].percent, 50.2);
-  assert.deepEqual(columns, [expected(p.rows[0]), { ...expected(p.rows[1]), percent: '38.6 %' }]);
+test('조건부 일치 8 · 자동차 일반 저당권 미등기 이자 제외 시 원본 배당표·비율 일치', () => {
+  const { p, columns, text } = sheet(8);
+  assert.deepEqual(columns, p.rows.map(expected));
+  assert.ok(text.includes(money(p.rows[1].paid)));
+  assert.ok(text.includes('50.2 %'));
 });
 
-test('유형 미지원 17 · 건설기계 저당의 이자를 전액 인정하면 공과금 2,234,242원 감소', () => {
-  const { p, columns } = sheet(17);
-  const [mortgage, charge] = p.rows;
+test('조건부 일치 17 · 건설기계 일반 저당권 미등기 이자 제외 시 저당·공과금 원본 일치', () => {
+  const { p, columns, text } = sheet(17);
+  assert.deepEqual(columns, p.rows.map(expected));
+  assert.ok(text.includes('10,000,000'));
+  assert.ok(text.includes('5,157,243'));
+  assert.ok(text.includes('10.22 %'));
+  assert.match(text, /배당표 보충 명세/);
+  assert.ok(text.includes('7,392,890원'));
+  assert.ok(text.includes('23,036,140원'));
+});
+
+test('8·17 경계 · 일반 저당권 이자 등기 여부 미확인 시 보류, 등기됨 선택 시 이자 포함', () => {
+  for (const id of [8, 17]) {
+    const held = run(id, (d) => {
+      const m = d.creditors.flatMap((c) => c.claims).find((q) => q.kind === 'mortgage');
+      delete m.facts.interestRegistered;
+    });
+    assert.equal(held.result.draft, undefined);
+    assert.match(held.issues.join('\n'), /이자·위약금 등기\(등록\) 여부/);
+  }
+  const { p: p8, columns: c8 } = sheet(8, (d) => {
+    const m = d.creditors.flatMap((c) => c.claims).find((q) => q.kind === 'mortgage');
+    m.facts.interestRegistered = { value: 'yes', status: 'verified', source: '등기 확인' };
+  });
+  assert.deepEqual(c8, [expected(p8.rows[0]), { ...expected(p8.rows[1]), percent: '38.6 %' }]);
+  const { p: p17, columns: c17 } = sheet(17, (d) => {
+    const m = d.creditors.flatMap((c) => c.claims).find((q) => q.kind === 'mortgage');
+    m.facts.interestRegistered = { value: 'yes', status: 'verified', source: '등기 확인' };
+  });
+  const [mortgage, charge] = p17.rows;
   const rest = money(charge.paid - mortgage.interest);
-  assert.deepEqual(columns, [
+  assert.deepEqual(c17, [
     { ...expected(mortgage), paid: money(mortgage.paid + mortgage.interest), remaining: rest },
     { ...expected(charge), paid: rest, percent: '5.79 %' },
   ]);
@@ -305,11 +432,19 @@ test('구조 미지원 14 · 단일 재원 가정에서 목록 1 가압류 과�
   }]);
 });
 
-test('구조 미지원 18 · 한정상속인 2명 대신 소유자 잉여금 한 칸', () => {
-  const { p, columns } = sheet(18);
-  const [tax, mortgage, first, second] = p.rows;
-  assert.equal(first.paid + second.paid, mortgage.remaining);
-  assert.deepEqual(columns, [expected(tax), expected(mortgage), {
+test('조건부 일치 18 · 복수 잉여금 귀속자(한정상속인 3/5·2/5) 원본 4칸 및 2쪽 HWPX 일치', () => {
+  const { p, columns, text } = sheet(18);
+  assert.deepEqual(columns, p.rows.map(expected));
+  assert.equal((text.match(/<hp:tbl /g) || []).length, 2);
+  assert.match(text, /한정상속인\(잉여금\)/);
+  assert.ok(text.includes('37,899,843'));
+  assert.ok(text.includes('25,266,562'));
+
+  const single = sheet(18, (d) => {
+    delete d.surplusRecipients;
+  });
+  const [tax, mortgage, first] = p.rows;
+  assert.deepEqual(single.columns, [expected(tax), expected(mortgage), {
     ...expected(first), label: '갑', principal: money(mortgage.remaining), total: money(mortgage.remaining),
     paid: money(mortgage.remaining), remaining: '0',
   }]);

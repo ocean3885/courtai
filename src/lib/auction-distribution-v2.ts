@@ -194,6 +194,13 @@ export const guidedEventKinds: Record<ClaimKindV2, readonly EventKind[]> = {
 };
 
 export type ClaimEvent = { id: string; kind: EventKind; amount: string; date: string; note: string; source: string };
+export type SurplusRecipient = {
+  id: string;
+  name: string;
+  shareNumerator: string;
+  shareDenominator: string;
+  role?: string;
+};
 export type AuctionClaimV2 = {
   id: string; kind: ClaimKindV2; debtorName: string; debtKey?: string;
   claimedPrincipal: string; claimedInterest: string; claimedCosts: string; amountAsOf: string;
@@ -214,9 +221,10 @@ export type AuctionCaseV2 = {
   rules?: Rules;
   exampleNumber?: 1 | 3;
   court: string; caseNumber: string; auctionType: '' | 'compulsory' | 'security'; applicantName: string;
-  auctionDivision?: string; fundDetails?: string[];
+  auctionDivision?: string; fundDetails?: string[]; distributionNotes?: string;
   propertyLabel: string; location: string; buildingType: '' | 'housing' | 'commercial' | 'other';
   ownerName: string; debtorName: string; previousOwnerName: string; ownershipTransferDate: string;
+  surplusRecipients?: SurplusRecipient[];
   coOwned: '' | 'yes' | 'no'; shareDetails: string;
   firstRegistrationDate: string; demandDeadline: string; salePaymentDate: string; distributionDate: string;
   salePrice: string; otherProceeds: string; enforcementCost: string;
@@ -240,6 +248,7 @@ export const emptyAuctionClaimV2 = (id: string, kind: ClaimKindV2 = 'general'): 
 });
 
 const moneyPattern = /^(0|[1-9]\d{0,14})$/;
+const positiveIntPattern = /^[1-9]\d{0,9}$/;
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
 const validText = (value: unknown, max = 500): value is string => typeof value === 'string' && value.length <= max;
 const validMoney = (value: unknown): value is string => validText(value, 15) && (value === '' || moneyPattern.test(value));
@@ -284,6 +293,8 @@ function validateShape(value: unknown, live: boolean): boolean {
   if (data.version !== 2 ||
     (data.tenantFundNeedsSplit !== undefined && typeof data.tenantFundNeedsSplit !== 'boolean') ||
     (data.auctionDivision !== undefined && !validText(data.auctionDivision, 20)) ||
+    (data.distributionNotes !== undefined &&
+      (!validText(data.distributionNotes, 2000) || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(data.distributionNotes))) ||
     (data.fundDetails !== undefined && (!Array.isArray(data.fundDetails) || data.fundDetails.length !== 4 || !data.fundDetails.every(validMoney))) ||
     (data.priorityDate !== undefined && !validDate(data.priorityDate)) ||
     (data.priorityRegion !== undefined && !has(['', '1', '2', '3', '4', 'manual'], data.priorityRegion)) ||
@@ -303,6 +314,27 @@ function validateShape(value: unknown, live: boolean): boolean {
         !validDate(rules.date) || !validDate(rules.approval) || !validDate(rules.previousAcquired) ||
         !validMoney(rules.previousLimit) || !validText(rules.source) || !has(zones.map(z => z[0]),rules.zone) ||
         (rules.sample !== undefined && !Object.keys(exampleNames).some(k => (k === '6b' ? k : Number(k)) === rules.sample))) return false;
+  }
+
+  if (data.surplusRecipients !== undefined) {
+    if (!Array.isArray(data.surplusRecipients) || data.surplusRecipients.length > 50) return false;
+    const recipientIds = new Set<string>();
+    for (const raw of data.surplusRecipients) {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
+      const r = raw as Record<string, unknown>;
+      if (
+        !validId(r.id) ||
+        recipientIds.has(r.id) ||
+        !validText(r.name, 200) ||
+        !validText(r.shareNumerator, 10) ||
+        (r.shareNumerator !== '' && !positiveIntPattern.test(r.shareNumerator)) ||
+        !validText(r.shareDenominator, 10) ||
+        (r.shareDenominator !== '' && !positiveIntPattern.test(r.shareDenominator)) ||
+        (r.role !== undefined && !validText(r.role, 100))
+      )
+        return false;
+      recipientIds.add(r.id);
+    }
   }
 
   const creditorIds = new Set<string>();

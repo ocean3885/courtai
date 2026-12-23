@@ -12,6 +12,7 @@ const coreKeys = [
   'registrationDate',
   'maximumAmount',
   'registeredPrincipal',
+  'interestRegistered',
   'securedPrincipal',
   'contractInterest',
   'delayInterest',
@@ -81,12 +82,15 @@ export default function MortgageReview({
   const maximum = mortgageValue(reviewClaim, 'mortgageType') === 'maximum';
   const isOwnAuction = mortgageValue(reviewClaim, 'ownAuction') === 'yes';
   const regDate = mortgageValue(reviewClaim, 'registrationDate');
+  const owner = data.creditors.find((c) => c.claims.some((q) => q === reviewClaim || q === claim));
+  const sameCreditorMortgageCount = owner ? owner.claims.filter((q) => q.kind === 'mortgage').length : 0;
   const hasSameDayOtherClaim = Boolean(
     regDate &&
-      data.creditors.some((owner) =>
-        owner.claims.some(
+      data.creditors.some((c) =>
+        c.claims.some(
           (other) =>
-            other.id !== reviewClaim.id &&
+            other !== reviewClaim &&
+            other !== claim &&
             ['jeonse', 'mortgage', 'securityRegistration', 'provisional'].includes(other.kind) &&
             other.facts.registrationDate?.value === regDate,
         ),
@@ -118,6 +122,11 @@ export default function MortgageReview({
 
   return (
     <div className="space-y-3">
+      {sameCreditorMortgageCount > 1 && (
+        <p className="rounded-[4px] border border-[#b9d9d7] bg-[#e2f2f1]/50 px-3 py-2 text-xs leading-5 text-[#17365d]">
+          같은 채권자의 담보권이 {sameCreditorMortgageCount}건 등록되어 있습니다. 설정등기일·접수번호가 다른 각 등기는 개별 열로 배당되므로 피담보원금이 중복되지 않게 나누어 입력하세요. 원금이 같은 별개 대출은 상단 ‘채권 식별번호’로 구분할 수 있습니다.
+        </p>
+      )}
       {/* 1. 핵심 기본 입력 */}
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
         {coreFields.map((definition) => (

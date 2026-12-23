@@ -1,4 +1,5 @@
 import { participation } from './participation';
+import { evaluateSurplusShares } from './surplus';
 import { findParentMortgage, linkedDerivatives, derivativeKindLabel, type DerivativeKind } from './derivative';
 import { verifyDistribution } from './integrity';
 import { seizureContext, reviewSeizure } from './seizure';
@@ -609,6 +610,8 @@ export function reviewDistribution(data: AuctionCaseV2, catalog:Catalog=baseline
   if (!data.firstRegistrationDate || !data.demandDeadline || data.firstRegistrationDate > data.demandDeadline ||
     (data.distributionDate && data.distributionDate < data.demandDeadline)) issues.push('첫 개시결정 등기일과 배당요구 종기, 배당기일 순서를 확인하세요.');
   if (data.coOwned !== 'no' || data.shareDetails.trim()) issues.push('단독 소유의 단일 배당재단만 지원합니다. 공유지분 여부를 확인하세요.');
+  const surplusCheck = evaluateSurplusShares(data.surplusRecipients);
+  if (surplusCheck.kind === 'invalid') issues.push(surplusCheck.issue);
   if (data.salePaymentDate && data.distributionDate && data.salePaymentDate > data.distributionDate)
     issues.push('매각대금 지급일과 배당기일의 순서를 확인하세요.');
   if (data.rules) {

@@ -163,6 +163,11 @@ export function claimGuide(c: AuctionClaimV2, d: AuctionCaseV2, catalog: Catalog
         else if (order === 1 && v('demandFiled') !== 'no') need('후행 등기 배당요구일', c.demandDate);
         if (v('claimFixedDate')) requireFacts('fixedReason');
         if (v('mortgageType') === 'ordinary' && Number(v('delayInterest')) > 0) requireFacts('annualDelay');
+        if (
+          v('mortgageType') === 'ordinary' &&
+          (Number(v('contractInterest')) > 0 || Number(v('penalty')) > 0)
+        )
+          requireFacts('interestRegistered');
         break;
       case 'provisional': {
         const converted = v('convertedToExecution') === 'yes';

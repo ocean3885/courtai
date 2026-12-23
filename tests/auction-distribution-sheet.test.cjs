@@ -32,7 +32,8 @@ test('모든 사례의 배당표와 HWPX는 같은 채권 순서와 연속 잔�
         ...(r.paid > sub ? [{ ...r, paid: r.paid - sub }] : []),
       ];
     });
-    assert.equal(tables.length, Math.max(1, Math.ceil((paidRows.length + Number(result.draft.remainder > 0n)) / 3)));
+    const surplusCount = result.draft.remainder > 0n ? (data.surplusRecipients?.length || 1) : 0;
+    assert.equal(tables.length, Math.max(1, Math.ceil((paidRows.length + surplusCount) / 3)));
     let rest = result.available;
     paidRows.forEach((row,i) => {
       const rows = tables[Math.floor(i / 3)].table.rows;
@@ -49,6 +50,27 @@ test('모든 사례의 배당표와 HWPX는 같은 채권 순서와 연속 잔�
     assert.match(xml,/부동산의 표시/);
     assert.equal((xml.match(/pageBreak="1"/g)||[]).length,pages.length-1);
     if (id === 123) assert.match(xml,/보증기관\s+20,000,000원/);
+    if (id === 124) {
+      assert.match(xml,/10,000,000/);
+      assert.match(xml,/건강·요양보험 4,500,000원/);
+    }
+    if (id === 125) {
+      assert.match(xml,/채무자겸소유자\(잉여금\)/);
+      assert.match(xml,/서민금융진흥원, 잉여금 채권가압류, 12,000,000원/);
+    }
+    if (id === 126) {
+      assert.equal(tables.length, 2);
+      assert.match(xml,/한정상속인 갑/);
+      assert.match(xml,/한정상속인 을/);
+      assert.match(xml,/30,000,000/);
+      assert.match(xml,/20,000,000/);
+    }
+    if (id === 127) {
+      assert.equal(tables.length, 1);
+      assert.match(xml,/2020\.05\.04\.제101호/);
+      assert.match(xml,/2020\.05\.04\.제102호/);
+      assert.doesNotMatch(xml,/2022\.06\.15/);
+    }
   }
 });
 
@@ -266,4 +288,121 @@ test('당해세 일부만 대신 변제하면 같은 순위에서 수령인을 �
   assert.match(xml,/당해세 변제분/);
   assert.match(xml,/임차인 갑\s+140,000,000원/);
   assert.deepEqual(result.draft,before);
+});
+
+test('배당표 각주·통지 메모는 계산액을 바꾸지 않고 저장 왕복 후 보충 명세 별지와 HWPX에 출력한다', () => {
+  const { intakeSave, readIntakeRecord } = load('src/lib/auction/intake.ts');
+  const { prepareSave } = load('src/lib/auction/storage.ts');
+  const data = practice(101);
+  const before = reviewDistribution(prepareCaseForReview(data));
+  const beforePages = distributionPages(prepareCaseForReview(data), before);
+  assert.equal(beforePages.some(p => !('table' in p) && p.title.startsWith('배당표 보충 명세')), false);
+
+  data.distributionNotes = '   \n\t  ';
+  const blankPages = distributionPages(prepareCaseForReview(data), reviewDistribution(prepareCaseForReview(data)));
+  assert.equal(blankPages.some(p => !('table' in p) && p.title.startsWith('배당표 보충 명세')), false);
+
+  data.distributionNotes = '2026.04.29. 서민금융진흥원, 잉여금 채권가압류, 13,163,822원 통지 접수\n참고: <채권자 & 공탁> 확인 필요';
+  const saved = prepareSave(intakeSave(data, 1));
+  assert.ok(saved);
+  const opened = prepareCaseForReview(readIntakeRecord(JSON.parse(JSON.stringify(saved))).data);
+  assert.equal(opened.distributionNotes, data.distributionNotes);
+  const after = reviewDistribution(opened);
+  assert.deepEqual(after.draft.rows, before.draft.rows);
+  assert.equal(after.draft.remainder, before.draft.remainder);
+
+  const pages = distributionPages(opened, after);
+  const annex = pages.find(p => !('table' in p) && p.title === '배당표 보충 명세');
+  assert.ok(annex);
+  assert.match(annex.lines.join('\n'), /배당표 각주 · 통지 사항/);
+  assert.match(annex.lines.join('\n'), /13,163,822원 통지 접수/);
+  const xml = section(pages);
+  assert.match(xml, /배당표 보충 명세/);
+  assert.match(xml, /13,163,822원 통지 접수/);
+  assert.match(xml, /&lt;채권자 &amp; 공탁&gt;/);
+
+  data.distributionNotes = '가'.repeat(2001);
+  assert.equal(intakeSave(data, 1), undefined);
+  data.distributionNotes = '잘못된\u0000문자';
+  assert.equal(intakeSave(data, 1), undefined);
+});
+
+test('복수 잉여금 귀속자는 원 단위 안분·연속 잔액·저장 왕복을 보존하고 지분 오류와 공유지분은 보류한다', () => {
+  const { intakeSave, readIntakeRecord } = load('src/lib/auction/intake.ts');
+  const { prepareSave } = load('src/lib/auction/storage.ts');
+  const data = practice(101);
+  data.salePrice = '140000100';
+  data.surplusRecipients = [
+    { id: 'r1', name: '상속인 갑', shareNumerator: '1', shareDenominator: '3', role: '한정상속인(잉여금)' },
+    { id: 'r2', name: '상속인 을', shareNumerator: '1', shareDenominator: '3', role: '한정상속인(잉여금)' },
+    { id: 'r3', name: '상속인 병', shareNumerator: '1', shareDenominator: '3' },
+  ];
+  const saved = prepareSave(intakeSave(data, 1));
+  assert.ok(saved);
+  const opened = prepareCaseForReview(readIntakeRecord(JSON.parse(JSON.stringify(saved))).data);
+  const result = reviewDistribution(opened);
+  assert.ok(result.draft, result.issues.join('\n'));
+  const pages = distributionPages(opened, result);
+  const tables = pages.filter(p => 'table' in p);
+  assert.equal(tables.length, 2);
+  const cols = [];
+  for (const { table } of tables) {
+    const band = label => table.rows.find(r => r.cells.some(c => c.text === label)).cells.slice(-3);
+    for (let i = 0; i < 3; i++) {
+      if (!band('채 권 자')[i].text) continue;
+      cols.push({
+        name: band('채 권 자')[i].text,
+        rank: band('배 당 순 위')[i].text,
+        paid: band('배 당 액')[i].text,
+        remaining: band('잔 여 액')[i].text,
+        percent: band('배 당 비 율')[i].text,
+      });
+    }
+  }
+  const surplusCols = cols.slice(-3);
+  assert.deepEqual(surplusCols, [
+    { name: '상속인 갑', rank: '3', paid: '6,666,700', remaining: '13,333,400', percent: '100 %' },
+    { name: '상속인 을', rank: '3', paid: '6,666,700', remaining: '6,666,700', percent: '100 %' },
+    { name: '상속인 병', rank: '3', paid: '6,666,700', remaining: '0', percent: '100 %' },
+  ]);
+
+  // 100원 잉여금의 1/3씩 분배 시 34/33/33원 단수 확인
+  const odd = structuredClone(data);
+  odd.salePrice = '120000100';
+  const oddPrepared = prepareCaseForReview(odd);
+  const oddResult = reviewDistribution(oddPrepared);
+  const { distributionEntries } = load('src/app/auction-distribution/distributionEntries.ts');
+  const { surpluses } = distributionEntries(oddPrepared, oddResult);
+  assert.deepEqual(surpluses.map(s => [s.name, s.amount, s.balance]), [
+    ['상속인 갑', 34n, 66n],
+    ['상속인 을', 33n, 33n],
+    ['상속인 병', 33n, 0n],
+  ]);
+
+  // 지분 합계가 1이 아니면 보류
+  const badSum = structuredClone(data);
+  badSum.surplusRecipients[2].shareNumerator = '2';
+  const badReview = reviewDistribution(prepareCaseForReview(badSum));
+  assert.equal(badReview.draft, undefined);
+  assert.match(badReview.issues.join('\n'), /지분 합계가 1/);
+
+  // 공유지분 경매는 여전히 보류
+  const coOwned = structuredClone(data);
+  coOwned.coOwned = 'yes';
+  const coReview = reviewDistribution(prepareCaseForReview(coOwned));
+  assert.equal(coReview.draft, undefined);
+  assert.match(coReview.issues.join('\n'), /공유지분/);
+
+  // 잉여금 0원일 때는 잉여금 열을 추가하지 않음
+  const zeroRem = structuredClone(data);
+  zeroRem.salePrice = '120000000';
+  const zeroPrepared = prepareCaseForReview(zeroRem);
+  const zeroResult = reviewDistribution(zeroPrepared);
+  assert.equal(zeroResult.draft.remainder, 0n);
+  assert.deepEqual(distributionEntries(zeroPrepared, zeroResult).surpluses, []);
+
+  // 스키마 검증: 0 분모 거부
+  const zeroDen = structuredClone(data);
+  zeroDen.surplusRecipients[0].shareDenominator = '0';
+  assert.equal(intakeSave(zeroDen, 1), undefined);
 });

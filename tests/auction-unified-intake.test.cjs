@@ -8,7 +8,7 @@ const { intakeSave, readIntakeRecord, newIntake, stripSample } = load('src/lib/a
 
 const { lessonOrder } = load('src/lib/auction/rules.ts');
 
-test('20개 연습 사례를 동일한 입력 화면의 저장 경로로 왕복한다', () => {
+test('전체 연습 사례를 동일한 입력 화면의 저장 경로로 왕복한다', () => {
   for (const id of lessonOrder) {
     const data = practice(id);
     assert.equal(intakeSave(data), undefined);
@@ -64,8 +64,8 @@ test('연습 해설은 원본 기준으로 계산 과정을 설명하고 변경 
   const render = (component, props) => require('react-dom/server').renderToStaticMarkup(
     require('react').createElement(component, props));
   const list = render(LessonList, {});
-  assert.equal(new Set(lessonOrder).size, 23);
-  assert.equal((list.match(/<button/g) || []).length, 23);
+  assert.equal(new Set(lessonOrder).size, 27);
+  assert.equal((list.match(/<button/g) || []).length, 27);
   for (const id of lessonOrder) {
     const result = reviewDistribution(practice(id));
     const view = render(LessonReview, { id });

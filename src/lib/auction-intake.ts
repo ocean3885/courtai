@@ -148,6 +148,12 @@ export function missingFields(claim: AuctionClaimV2, data?: AuctionCaseV2) {
     if (claim.facts.statementFiled?.value === 'yes' && !claim.laterStatementDate) fields.push('채권계산서 제출일');
     if (claim.facts.ownAuction?.value === 'yes' && claim.facts.scope?.value === 'fixed' && !claim.initialRequestedAmount)
       fields.push('최초 신청액');
+    if (
+      mortgageValue(claim, 'mortgageType') === 'ordinary' &&
+      (Number(mortgageValue(claim, 'contractInterest')) > 0 || Number(mortgageValue(claim, 'penalty')) > 0) &&
+      !mortgageValue(claim, 'interestRegistered')
+    )
+      fields.push('이자·위약금 등기(등록) 여부');
     for (const f of visibleMortgageFields(claim, '')) {
       if (required.includes(f.key) && !mortgageValue(claim, f.key)) fields.push(f.label);
     }

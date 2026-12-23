@@ -51,7 +51,7 @@ export function distributionPages(data: AuctionCaseV2, result: AuctionReview): S
   const heading = data.court.trim() && units(court) <= 20 ? Array.from(court.replace(/\s/g, '')).join('　') : court;
   const divisionText = division && (division.startsWith('(') ? division : '(' + division + ')');
   const caseLine = ['사　　 건　　　　', reference, type, divisionText].filter(Boolean).join('   ');
-  const { creditors, surplus } = distributionEntries(data, result);
+  const { creditors, surpluses } = distributionEntries(data, result);
   const paidCreditors = creditors.filter(({ row }) => row.paid > 0n);
   const columns = paidCreditors.map(({ row: p, reason, parts, reported, maximum, balance, percent }, index) => {
     const key = '제' + (index + 1) + '열';
@@ -72,10 +72,27 @@ export function distributionPages(data: AuctionCaseV2, result: AuctionReview): S
       p.settlement === 'deposit' && p.paid ? '공탁 예정\n(번호·일자 미정)' : '',
     ];
   });
-  if (surplus) {
-    const value = amount(surplus.amount);
-    columns.push([short('소유자', surplus.name, 34), value, '0', '0', value, String(surplus.priority),
-      surplus.reason, '0', value, '0', surplus.percent, '']);
+  for (const [index, entry] of surpluses.entries()) {
+    const value = amount(entry.amount);
+    const key = surpluses.length > 1 ? '잉여금 ' + (index + 1) : '소유자';
+    const lines = wrap(entry.reason, 24);
+    const overflow = lines.length > 4;
+    if (overflow) notes.push(key + ' · ' + entry.name + ' 배당이유 · ' + entry.reason.replaceAll('\n', ' '));
+    const printedReason = overflow ? lines[0] + '\n(상세 이유 별지)' : lines.join('\n');
+    columns.push([
+      short(key, entry.name, 34),
+      value,
+      '0',
+      '0',
+      value,
+      String(entry.priority),
+      printedReason,
+      '0',
+      value,
+      amount(entry.balance),
+      entry.percent,
+      '',
+    ]);
   }
   // The first two bands are labels. Three creditor columns use the remaining width.
   const labels = [3600, 10100];
@@ -129,6 +146,14 @@ export function distributionPages(data: AuctionCaseV2, result: AuctionReview): S
   }
   if (draft.rows.some(p => p.paid && (p.derivativeKind || p.substitute || p.agency || p.recipient))) {
     notes.push('실제 수령인별 예상 지급액 (공탁액 제외)', ...(draft.payouts ?? []).map(p => p.name + '   ' + amount(p.amount) + '원'));
+  }
+  const userNotes = (data.distributionNotes ?? '')
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map(s => s.trim())
+    .filter(Boolean);
+  if (userNotes.length) {
+    notes.push('배당표 각주 · 통지 사항', ...userNotes);
   }
   const annex = (title: string, content: string) => {
     const lines = wrap(content, 72);

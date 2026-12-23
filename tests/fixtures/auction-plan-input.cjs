@@ -26,6 +26,7 @@ function planInput(plan) {
       registrationDate, mortgageType: ordinary ? 'ordinary' : 'maximum',
       maximumAmount: ordinary ? undefined : String(r.maximum),
       registeredPrincipal: ordinary ? String(r.maximum) : undefined,
+      ...(ordinary && r.interest ? { interestRegistered: 'no' } : {}),
       securedPrincipal: principal, contractInterest: String(r.interest), delayInterest: '0', penalty: '0',
       ownAuction: own ? 'yes' : 'no', partialTransfer: pledge ? 'yes' : 'no',
       ...(own && { scope: r.interest ? 'interest' : 'principal', requestedPrincipal: principal }),
@@ -127,6 +128,15 @@ function planInput(plan) {
     salePaymentDate: '2026-05-10', distributionDate: '2026-12-23',
     salePrice: String(plan.sale), fundDetails: funds.map(String),
     otherProceeds: String(funds.reduce((a, b) => a + b)), enforcementCost: String(plan.executionCost),
+    ...([15, 17].includes(plan.id) && plan.noteSummary ? { distributionNotes: plan.noteSummary } : {}),
+    ...(plan.id === 18
+      ? {
+          surplusRecipients: [
+            { id: 's1', name: '60%', shareNumerator: '3', shareDenominator: '5', role: '한정상속인(잉여금)' },
+            { id: 's2', name: '40%', shareNumerator: '2', shareDenominator: '5', role: '한정상속인(잉여금)' },
+          ],
+        }
+      : {}),
   });
   data.rules.zone = 'other';
   data.rules.approval = '2026-04-01';

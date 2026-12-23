@@ -161,7 +161,7 @@ export function practice(number: Example) {
   if (number === 1 || number === 3) return data;
   const tenant = data.creditors[3];
   data.creditors = [];
-  data.salePrice = String(({101:10000,102:6000,103:15000,104:10000,105:20000,108:8000,109:8000,110:9000,111:5000,112:2000,119:23000,120:10000,121:10000,122:10000,123:8000,2:2000,4:40000,5:1500,6:1500,'6b':1500,7:1200})[number]*10000);
+  data.salePrice = String(({101:10000,102:6000,103:15000,104:10000,105:20000,108:8000,109:8000,110:9000,111:5000,112:2000,119:23000,120:10000,121:10000,122:10000,123:8000,124:1500,125:9000,126:7000,127:25000,2:2000,4:40000,5:1500,6:1500,'6b':1500,7:1200})[number]*10000);
   data.applicantName = '신한은행';
   data.auctionType = 'security';
   function insert(name:string, kind:ClaimKindV2, amount:number, entries:Record<string,string>) {
@@ -345,6 +345,102 @@ export function practice(number: Example) {
       parentClaimId:'p0:p0',subType:'partialSubrogation',registrationDate:'2023-04-01',
       subrogatedAmount:'40000000',subrogatedDate:'2023-03-20',priorityAgreement:'no',derivativeSeizure:'no',
     }).claimedPrincipal='';
+  } else if (number === 124) {
+    data.applicantName = '캐피탈 저당';
+    const ord = insert('캐피탈 저당', 'mortgage', 1300, {
+      registrationDate: '2021-05-10', mortgageType: 'ordinary', registeredPrincipal: '10000000',
+      interestRegistered: 'no', securedPrincipal: '13000000', contractInterest: '2000000',
+      delayInterest: '0', penalty: '0', ownAuction: 'yes', extinguished: 'yes',
+      statementFiled: 'yes', partialTransfer: 'no', jointMortgage: 'no',
+      scope: 'interest', requestedPrincipal: '13000000',
+    });
+    ord.claimedInterest = '2000000';
+    ord.claimedCosts = '0';
+    ord.laterStatementDate = '2024-12-20';
+    ord.laterStatementAmount = '15000000';
+    ord.amountAsOf = '2025-06-10';
+    ord.participationRoute = 'auction';
+    ord.auctionApplicationDate = '2024-10-04';
+    insert('국민건강보험공단', 'publicCharge', 800, {
+      agency: '국민건강보험공단', legalBasis: '건강·연금보험료', hasPreference: 'yes',
+      dueDate: '2024-06-10', chargePrincipal: '8000000', surcharge: '0',
+      collectionRequestDate: '2024-12-20',
+    });
+    data.distributionNotes = '건강·요양보험 4,500,000원(2024.01.~2024.05.), 국민연금 3,500,000원(2024.01.~2024.05.)';
+  } else if (number === 125) {
+    data.auctionType = 'compulsory';
+    data.applicantName = '신청채권자';
+    data.debtorName = data.ownerName;
+    const m = insert('신한은행', 'mortgage', 6500, {
+      registrationDate: '2021-06-01', mortgageType: 'maximum', maximumAmount: '75000000',
+      securedPrincipal: '65000000', contractInterest: '5000000', delayInterest: '0', penalty: '0',
+      ownAuction: 'no', extinguished: 'yes', statementFiled: 'yes', partialTransfer: 'no', jointMortgage: 'no',
+    });
+    m.claimedInterest = '5000000';
+    m.claimedCosts = '0';
+    m.laterStatementDate = '2024-12-20';
+    m.laterStatementAmount = '70000000';
+    m.amountAsOf = '2025-06-10';
+    m.participationRoute = 'registration';
+    const g = insert('신청채권자', 'general', 1000, {
+      titleType: '확정판결', titleObtainedDate: '2024-09-01', executoryCopy: 'yes',
+      ordinaryRight: 'yes', principalOnly: 'yes', limited: 'no',
+    });
+    g.claimedInterest = '0';
+    g.claimedCosts = '0';
+    g.participationRoute = 'auction';
+    g.auctionApplicationDate = '2024-10-04';
+    data.distributionNotes =
+      '2025.05.20. 서민금융진흥원, 잉여금 채권가압류, 12,000,000원 통지 접수\n배당기일 지급 전 잉여금 공탁 여부를 확인하세요.';
+  } else if (number === 126) {
+    insert('파주시', 'localTax', 500, {
+      taxItem: '재산세', propertyTax: 'yes', taxPrincipal: '5000000', surcharge: '0',
+      collectionAmount: '5000000', statutoryDate: '2024-08-01', seizureKind: 'none',
+      collectionRequestDate: '2024-12-20', taxpayer: data.ownerName, taxScope: 'current', securedTax: 'no',
+    });
+    bank('2021-05-01', 2000, 1500);
+    data.surplusRecipients = [
+      { id: 's1', name: '한정상속인 갑', shareNumerator: '3', shareDenominator: '5', role: '한정상속인(잉여금)' },
+      { id: 's2', name: '한정상속인 을', shareNumerator: '2', shareDenominator: '5', role: '한정상속인(잉여금)' },
+    ];
+  } else if (number === 127) {
+    const regs = [
+      { id: 'p0-1', date: '2020-05-04', receipt: '101', principal: 9000, max: 10000, own: true },
+      { id: 'p0-2', date: '2020-05-04', receipt: '102', principal: 8000, max: 9000, own: false },
+      { id: 'p0-3', date: '2021-03-10', receipt: '', principal: 10000, max: 11000, own: false },
+      { id: 'p0-4', date: '2022-06-15', receipt: '', principal: 5000, max: 6000, own: false },
+    ];
+    const claims = regs.map((r) => {
+      const amount = String(r.principal * 10000);
+      const claim = emptyAuctionClaimV2(r.id, 'mortgage');
+      claim.claimedPrincipal = amount;
+      claim.claimedInterest = '0';
+      claim.claimedCosts = '0';
+      claim.laterStatementDate = '2024-12-20';
+      claim.laterStatementAmount = amount;
+      claim.amountAsOf = '2025-06-10';
+      claim.participationRoute = r.own ? 'auction' : 'registration';
+      if (r.own) claim.auctionApplicationDate = '2024-10-04';
+      const fields: Record<string, string> = {
+        registrationDate: r.date,
+        ...(r.receipt ? { registrationReceipt: r.receipt } : {}),
+        mortgageType: 'maximum',
+        maximumAmount: String(r.max * 10000),
+        securedPrincipal: amount,
+        contractInterest: '0',
+        delayInterest: '0',
+        penalty: '0',
+        ownAuction: r.own ? 'yes' : 'no',
+        extinguished: 'yes',
+        statementFiled: 'yes',
+        partialTransfer: 'no',
+        jointMortgage: 'no',
+        ...(r.own ? { scope: 'principal', requestedPrincipal: amount } : {}),
+      };
+      for (const [k, v] of Object.entries(fields)) claim.facts[k] = verified(v);
+      return claim;
+    });
+    data.creditors.push({ id: 'p0', name: '신한은행', claims });
   } else {
     data.previousOwnerName = '전 소유자'; data.ownershipTransferDate = '2020-11-05';
     data.rules.previousAcquired = '2018-01-02';

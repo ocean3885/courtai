@@ -180,3 +180,62 @@ test('동명이인 채권을 반대 순서로 새로 등록해도 식별번호�
     assert.equal(winner.claimKey, JSON.stringify(['c' + keys.indexOf('A'), 'q']));
   }
 });
+
+test('동일 채권자 복수 근저당은 별개 등기·별개 원금이면 개별 열로 배당하고 동일 등기·동일 원금은 보류한다', () => {
+  const { intakeSave, readIntakeRecord } = load('src/lib/auction/intake.ts');
+  const { prepareSave } = load('src/lib/auction/storage.ts');
+  const m = (id, date, principal, extra = {}, patch = {}) =>
+    right(
+      'mortgage',
+      {
+        registrationDate: date,
+        securedPrincipal: principal,
+        maximumAmount: String(BigInt(principal) + 5000000n),
+        ...extra,
+      },
+      { id, claimedPrincipal: principal, ...patch },
+    );
+
+  // 1) 설정일 다름 + 원금 다름 -> debtKey 없이도 개별 등기 열 배당 및 V3 저장 왕복
+  const distinct = scenario([m('q1', '2021-05-01', '20000000')]);
+  distinct.creditors = [{ id: 'c1', name: '갑은행', claims: [m('q1', '2021-05-01', '20000000'), m('q2', '2022-05-01', '25000000')] }];
+  const saved = prepareSave(intakeSave(distinct, 1));
+  assert.ok(saved);
+  const opened = prepareCaseForReview(readIntakeRecord(JSON.parse(JSON.stringify(saved))).data);
+  const resDistinct = reviewDistribution(opened);
+  assert.ok(resDistinct.draft, [...resDistinct.issues, ...resDistinct.reviews.flatMap((r) => r.issues)].join('\n'));
+  assert.deepEqual(
+    resDistinct.draft.rows.map((r) => [r.priority, r.date, r.paid]),
+    [
+      [1, '2021-05-01', 20000000n],
+      [2, '2022-05-01', 25000000n],
+    ],
+  );
+  assert.deepEqual(resDistinct.draft.payouts, [{ name: '갑은행', amount: 45000000n }]);
+
+  // 2) 같은 날 설정 + 접수번호 미입력/동일 -> 중복 보류
+  const sameDayNoReceipt = structuredClone(distinct);
+  sameDayNoReceipt.creditors[0].claims = [m('q1', '2021-05-01', '20000000'), m('q2', '2021-05-01', '25000000')];
+  const resSameDay = review(sameDayNoReceipt);
+  assert.equal(resSameDay.draft, undefined);
+  assert.match(resSameDay.reviews.flatMap((r) => r.issues).join('\n'), /중복 채권 가능성/);
+
+  // 3) 설정일 다르지만 피담보원금 동일(debtKey 미입력) -> 중복 복붙 방지 보류
+  const samePrincipal = structuredClone(distinct);
+  samePrincipal.creditors[0].claims = [m('q1', '2021-05-01', '20000000'), m('q2', '2022-05-01', '20000000')];
+  const resSamePrincipal = review(samePrincipal);
+  assert.equal(resSamePrincipal.draft, undefined);
+  assert.match(resSamePrincipal.reviews.flatMap((r) => r.issues).join('\n'), /중복 채권 가능성/);
+
+  // 4) 동일 원금이라도 서로 다른 debtKey로 구분하면 허용, 같은 debtKey면 항상 보류
+  samePrincipal.creditors[0].claims[0].debtKey = '1호대출';
+  samePrincipal.creditors[0].claims[1].debtKey = '2호대출';
+  const resKeyed = review(samePrincipal);
+  assert.ok(resKeyed.draft);
+  assert.deepEqual(resKeyed.draft.rows.map((r) => r.paid), [20000000n, 20000000n]);
+
+  samePrincipal.creditors[0].claims[1].debtKey = '1호대출';
+  const resDupKey = review(samePrincipal);
+  assert.equal(resDupKey.draft, undefined);
+  assert.match(resDupKey.reviews.flatMap((r) => r.issues).join('\n'), /중복 채권 가능성/);
+});

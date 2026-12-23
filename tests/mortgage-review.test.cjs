@@ -46,11 +46,48 @@ test('first registration and third-party auction use sale payment, cap and split
   assert.equal(r.candidate, 120000000n);
   assert.equal(r.excess, 15000000n);
 });
-test('ordinary mortgage uses registered principal and reviewed delay, never maximum', () => {
-  const ordinary = { mortgageType: 'ordinary', registeredPrincipal: '95000000', annualDelay: '5000000' };
+test('ordinary mortgage uses registered principal, registered interest check, and reviewed delay, never maximum', () => {
+  const ordinary = {
+    mortgageType: 'ordinary',
+    registeredPrincipal: '95000000',
+    interestRegistered: 'yes',
+    annualDelay: '5000000',
+  };
   assert.equal(sample(ordinary).candidate, 110000000n);
+  assert.equal(sample({ ...ordinary, interestRegistered: 'no' }).candidate, 100000000n);
+  assert.equal(sample({ ...ordinary, interestRegistered: '' }).candidate, undefined);
   assert.equal(sample({ ...ordinary, annualDelay: '26000000' }).candidate, undefined);
   assert.equal(sample({ ...ordinary, annualDelay: '' }).candidate, undefined);
+  assert.equal(
+    sample({
+      ...ordinary,
+      contractInterest: '0',
+      penalty: '0',
+      interestRegistered: '',
+    }).candidate,
+    100000000n,
+  );
+});
+test('ordinary mortgage with unregistered interest excludes interest and penalty even on own auction', () => {
+  const ownUnregistered = {
+    mortgageType: 'ordinary',
+    registeredPrincipal: '14500000',
+    interestRegistered: 'no',
+    securedPrincipal: '25120288',
+    contractInterest: '4357189',
+    delayInterest: '0',
+    penalty: '500000',
+    ownAuction: 'yes',
+    scope: 'interest',
+    requestedPrincipal: '25120288',
+  };
+  const r = sample(ownUnregistered);
+  assert.equal(r.actual, 29977477n);
+  assert.equal(r.collateral, 14500000n);
+  assert.equal(r.candidate, 14500000n);
+  assert.ok(r.issues.some((issue) => issue.includes('미등기 약정이자·위약금')));
+  assert.equal(sample({ ...ownUnregistered, requestedPrincipal: '10000000' }).candidate, 10000000n);
+  assert.equal(sample({ ...ownUnregistered, interestRegistered: '' }).candidate, undefined);
 });
 test('legacy fields round-trip but cannot imply mortgage type or double count interest', () => {
   const r = sample({}, { facts: { securedInterest: fact('500'), registrationDate: fact('2022-01-01') } });
@@ -139,4 +176,28 @@ test('visibleMortgageFields는 grantor를 숨기고 접수번호를 동일일자
   assert.equal(keysNoConflict.includes('registrationReceipt'), false);
   const keysConflict = visibleMortgageFields(claim, '2025-01-15', 10000000n, true).map((f) => f.key);
   assert.equal(keysConflict.includes('registrationReceipt'), true);
+  assert.equal(keysConflict.includes('interestRegistered'), false);
+
+  const ordinaryClaim = {
+    ...emptyAuctionClaimV2('m2', 'mortgage'),
+    facts: {
+      mortgageType: fact('ordinary'),
+      registrationDate: fact('2022-01-01'),
+      ownAuction: fact('yes'),
+      scope: fact('interest'),
+      securedPrincipal: fact('20000000'),
+      requestedPrincipal: fact('10000000'),
+      penalty: fact('500000'),
+      interestRegistered: fact('no'),
+    },
+  };
+  const ordinaryNoKeys = visibleMortgageFields(ordinaryClaim, '2025-01-15').map((f) => f.key);
+  assert.equal(ordinaryNoKeys.includes('interestRegistered'), true);
+  assert.equal(ordinaryNoKeys.includes('requestedInterest'), false);
+  assert.equal(ordinaryNoKeys.includes('penaltyClaimed'), false);
+
+  ordinaryClaim.facts.interestRegistered = fact('yes');
+  const ordinaryYesKeys = visibleMortgageFields(ordinaryClaim, '2025-01-15').map((f) => f.key);
+  assert.equal(ordinaryYesKeys.includes('requestedInterest'), true);
+  assert.equal(ordinaryYesKeys.includes('penaltyClaimed'), true);
 });

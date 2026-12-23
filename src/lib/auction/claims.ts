@@ -48,6 +48,22 @@ function mortgageParts(review: ReturnType<typeof reviewMortgage>, c: AuctionClai
 
 const normalize = (s: string) => s.normalize('NFKC').replace(/\s/g, '').toLowerCase();
 
+function distinctRegistration(a: AuctionClaimV2, b: AuctionClaimV2) {
+  const dateA = value(a, 'registrationDate');
+  const dateB = value(b, 'registrationDate');
+  if (!dateA || !dateB) return false;
+  if (dateA !== dateB) return true;
+  const receiptA = value(a, 'registrationReceipt');
+  const receiptB = value(b, 'registrationReceipt');
+  return (
+    /^\d+$/.test(receiptA) &&
+    /^\d+$/.test(receiptB) &&
+    BigInt(receiptA) > 0n &&
+    BigInt(receiptB) > 0n &&
+    BigInt(receiptA) !== BigInt(receiptB)
+  );
+}
+
 // 통합 사건에서 임차권·조세 등은 사건 전체의 권리관계를 확인할 때 한 번만 산정한다.
 type LegacyChecks = {
   tax: (claim: AuctionClaimV2) => ReturnType<typeof reviewTax> | undefined;
@@ -104,6 +120,20 @@ export function reviewClaimRows(data: AuctionCaseV2, extra?: LegacyChecks) {
           ['taxItem', 'statutoryDate', 'period'].some((k) => value(row.claim, k) !== value(other.claim, k)))
       )
         return false;
+      if (
+        !extra &&
+        row.claim.kind === 'mortgage' &&
+        other.claim.kind === 'mortgage' &&
+        !(row.debt && other.debt)
+      ) {
+        if (row.creditorKey !== other.creditorKey) return false;
+        if (!distinctRegistration(row.claim, other.claim)) return true;
+        const secA = value(row.claim, 'securedPrincipal');
+        const secB = value(other.claim, 'securedPrincipal');
+        const sameSecured = !!secA && secA === secB;
+        const sameClaimed = !!row.claim.claimedPrincipal && row.claim.claimedPrincipal === other.claim.claimedPrincipal;
+        return sameSecured || sameClaimed;
+      }
       if (row.wage?.agency && normalize(row.wage.agencyName) === other.creditorKey) return true;
       if (other.wage?.agency && normalize(other.wage.agencyName) === row.creditorKey) return true;
       if (
