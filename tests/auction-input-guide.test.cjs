@@ -184,3 +184,74 @@ test('동일 사업주 근로자 추가 시 개인별 증빙·금액·가압류�
   assert.equal(worker.events.length, 0);
   for (const key of ['notes','demandDate','evidenceType','evidenceDate']) assert.equal(worker[key], '');
 });
+
+test('임금채권 입력폼 UI는 개시 전 요구·선행 가압류 초과·대지급금 배당기일·레거시 신고액·접근성 속성을 정확히 표시한다', () => {
+  const { WageFields } = load('src/app/auction-distribution/WageFields.tsx');
+  const { newClaim } = load('src/lib/auction-intake.ts');
+  const data = {
+    ...newIntake(),
+    ownerName: '홍소유',
+    firstRegistrationDate: '2025-02-01',
+    demandDeadline: '2025-04-01',
+    distributionDate: '2025-06-01',
+  };
+  const fresh = newClaim(data, 'wage');
+  assert.equal(fresh.participationRoute, 'demand');
+
+  const renderWage = (wageClaim, caseData = data) => {
+    const c = { ...caseData, creditors: [{ id: 'w1', name: '김근로', claims: [wageClaim] }] };
+    const prepared = prepareCaseForReview(c);
+    return renderToStaticMarkup(
+      React.createElement(WageFields, {
+        data: prepared,
+        claim: wageClaim,
+        prepared: prepared.creditors[0].claims[0],
+        optionalDemand: false,
+        update: () => {},
+        change: () => {},
+        addWorker: () => {},
+      }),
+    );
+  };
+
+  // 1. 초기 상태: 원금 미입력 안내, 소유자명 사용 버튼, 세그먼트 aria-labelledby, 라벨 일치
+  const initialHtml = renderWage(fresh);
+  assert.ok(initialHtml.includes('임금·퇴직급여·재해보상금 등 원금 항목을 하나 이상 입력하세요.'));
+  assert.ok(initialHtml.includes('소유자명 사용'));
+  assert.ok(initialHtml.includes('role="group" aria-labelledby='));
+  assert.ok(!initialHtml.includes('id="') || !initialHtml.includes('role="group" aria-label='));
+  const guideLabels = claimGuide(prepareCaseForReview({ ...data, creditors: [{ id: 'w1', name: '김근로', claims: [fresh] }] }).creditors[0].claims[0], data, baseline);
+  assert.ok(guideLabels.includes('사업주명'));
+  assert.ok(guideLabels.includes('사업주 소유 재산 확인'));
+
+  // 2. 개시결정 등기 전 배당요구 시 종기 내 요구로 오표시하지 않음
+  const earlyHtml = renderWage({ ...fresh, demandDate: '2025-01-15' });
+  assert.ok(earlyHtml.includes('개시결정 등기 전 요구'));
+  assert.ok(!earlyHtml.includes('종기 내 요구'));
+
+  // 3. 선행 가압류 등기일 이후 및 청구액 초과 경고, 레거시 신고액 정리 배너
+  const regClaim = {
+    ...claim('wage', {
+      employerName: '홍소유',
+      registrationDate: '2025-02-05',
+      faceAmount: '1000000',
+      lastThreeMonths: '2000000',
+      subrogatedAmount: '500000',
+      subrogatedBy: '근로복지공단',
+      paymentDate: '2025-06-15',
+    }),
+    participationRoute: 'registration',
+    claimedPrincipal: '1500000',
+  };
+  const regHtml = renderWage(regClaim);
+  assert.ok(regHtml.includes('선행 가압류로 인정되지 않습니다.'));
+  assert.ok(regHtml.includes('가압류 청구액(1,000,000원)을 1,000,000원 초과합니다.'));
+  assert.ok(regHtml.includes('배당기일 이후 지급'));
+  assert.ok(regHtml.includes('이전 신고액 비우기'));
+
+  // 4. 금액 오류 시 합계 바 오류 색상 적용
+  const errClaim = claim('wage', { lastThreeMonths: '잘못된금액' });
+  const errHtml = renderWage(errClaim);
+  assert.ok(errHtml.includes('border-red-200 bg-red-50 text-red-700'));
+  assert.ok(errHtml.includes('원금 합계 금액 확인 필요'));
+});
