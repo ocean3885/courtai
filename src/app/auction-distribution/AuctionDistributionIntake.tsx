@@ -12,7 +12,13 @@ import { DistributionReport } from './DistributionReport';
 import { LessonList, LessonReview } from './Practice';
 import { lessonNumber, newRules, region, zones, type Example } from '@/lib/auction/rules';
 import { claimList, copyClaim, nextWorker, removeClaim, renameClaim, taxItem } from './claimEditor';
-import { findParentMortgage, linkedDerivatives } from '@/lib/auction/derivative';
+import {
+  derivativeKindLabel,
+  findParentMortgage,
+  linkedDerivatives,
+  makeParentRef,
+  type DerivativeKind,
+} from '@/lib/auction/derivative';
 import { SurplusFields } from './SurplusFields';
 import { intakeSave, readIntakeRecord, newIntake, stripSample, type StoredReport } from '@/lib/auction/intake';
 import { CaseBasis, CaseFacts, TaxRows, useCaseReview } from './CaseBasis';
@@ -458,6 +464,63 @@ export default function AuctionDistributionIntake() {
     creditor.claims = [employerSource ? nextWorker(fresh, employerSource) : fresh];
     updateCase('creditors', [...data.creditors, creditor]);
     if (source) setNotice('새 채권으로 복사했습니다. 금액·날짜와 채권 식별번호, 원채권 연결을 확인하세요.');
+    resetFilters();
+    setStep('creditors');
+    setSelected(creditor.id);
+    setActiveClaimIdx(0);
+    requestAnimationFrame(() => {
+      const nameInput = document.getElementById('creditor-name-input');
+      nameInput?.focus({ preventScroll: true });
+      nameInput?.scrollIntoView({ block: 'nearest' });
+    });
+  }
+  function addDerivativeClaim(parentCreditorId: string, parentClaim: AuctionClaimV2, subType: DerivativeKind) {
+    if (data.creditors.length >= 100) {
+      setNotice('독립 채권과 세목 묶음은 최대 100개까지 저장할 수 있습니다.');
+      return;
+    }
+    if (count >= 200) {
+      setNotice('사건당 최대 200건입니다.');
+      return;
+    }
+    const preset = (value: string) => ({ value, status: 'verified' as const, source: '' });
+    const creditor = emptyAuctionCreditorV2(crypto.randomUUID());
+    const fresh = newClaim(data, 'pledgeSubrogation');
+    fresh.facts = {
+      ...fresh.facts,
+      parentClaimId: preset(makeParentRef(parentCreditorId, parentClaim.id)),
+      subType: preset(subType),
+      derivativeSeizure: preset('no'),
+      ...(subType === 'partialSubrogation' ? { priorityAgreement: preset('no') } : {}),
+    };
+    creditor.claims = [fresh];
+    const nextCreditors = [
+      ...data.creditors.map((entry) =>
+        entry.id !== parentCreditorId
+          ? entry
+          : {
+              ...entry,
+              claims: entry.claims.map((item) =>
+                item.id !== parentClaim.id || item.facts.partialTransfer?.value === 'yes'
+                  ? item
+                  : {
+                      ...item,
+                      facts: {
+                        ...item.facts,
+                        partialTransfer: {
+                          ...(item.facts.partialTransfer || { value: '', status: 'unknown' as const, source: '' }),
+                          value: 'yes',
+                          status: 'verified' as const,
+                        },
+                      },
+                    },
+              ),
+            },
+      ),
+      creditor,
+    ];
+    updateCase('creditors', nextCreditors);
+    setNotice(`${derivativeKindLabel(subType)} 항목을 원 담보권에 연결해 추가했습니다.`);
     resetFilters();
     setStep('creditors');
     setSelected(creditor.id);
@@ -1404,8 +1467,21 @@ export default function AuctionDistributionIntake() {
                         const {owner, claim, index, ownerIndex} = row;
                         const check = checks[ownerIndex][index];
                         const value = amountLabel(claim);
+                        const derivType = claim.kind === 'pledgeSubrogation'
+                          ? (claim.facts.subType?.value as DerivativeKind | '' | undefined)
+                          : undefined;
                         const title = claim.kind === 'mortgage' && claim.facts.mortgageType?.value
-                          ? (claim.facts.mortgageType.value === 'maximum' ? '근저당권 원금' : '저당권 원금') : row.title;
+                          ? (claim.facts.mortgageType.value === 'maximum' ? '근저당권 원금' : '저당권 원금')
+                          : derivType
+                            ? derivativeKindLabel(derivType)
+                            : row.title;
+                        const unnamedLabel = claim.kind === 'wage'
+                          ? '근로자명 미입력'
+                          : derivType === 'pledge'
+                            ? '질권자명 미입력'
+                            : derivType === 'fullSubrogation' || derivType === 'partialSubrogation'
+                              ? '대위변제자명 미입력'
+                              : '채권자명 미입력';
                         return (
                           <button type="button" key={row.key} aria-pressed={row === current}
                             onClick={() => {
@@ -1420,10 +1496,10 @@ export default function AuctionDistributionIntake() {
                               {owner.name.trim() ? check.status : '이름 필요'}
                             </span>
                             <strong className="block break-all text-[13px] text-[#17365d]">
-                              {row.number}. {owner.name || (claim.kind === 'wage' ? '근로자명 미입력' : '채권자명 미입력')}
+                              {row.number}. {owner.name || unnamedLabel}
                             </strong>
                             <span className="block break-all text-xs leading-5 text-[#4b6086]">
-                              {title} · {check.errors.length || (claim.kind !== 'wage' && invalidAmount(value)) ? '금액 확인' : value ? won(BigInt(value)) : '금액 미입력'}
+                              {title} · {check.errors.length || (claim.kind !== 'wage' && invalidAmount(value)) ? '금액 확인' : value ? won(BigInt(value)) : derivType === 'fullSubrogation' ? '전액 승계' : '금액 미입력'}
                             </span>
                           </button>
                         );
@@ -1444,8 +1520,30 @@ export default function AuctionDistributionIntake() {
                             <input
                               id="creditor-name-input" list="case-creditor-names" autoComplete="off"
                               type="text"
-                              aria-label={activeClaim?.kind === 'wage' ? '근로자명' : '채권자명 또는 기관명'}
-                              placeholder={activeClaim?.kind === 'wage' ? '근로자명 (예: 김근로)' : '채권자명 또는 기관명 (예: 국민은행, 김임차)'}
+                              aria-label={
+                                activeClaim?.kind === 'wage'
+                                  ? '근로자명'
+                                  : activeClaim?.kind === 'pledgeSubrogation'
+                                    ? activeClaim.facts.subType?.value === 'pledge'
+                                      ? '질권자명'
+                                      : activeClaim.facts.subType?.value === 'fullSubrogation' ||
+                                          activeClaim.facts.subType?.value === 'partialSubrogation'
+                                        ? '대위변제자명'
+                                        : '질권자 또는 대위변제자명'
+                                    : '채권자명 또는 기관명'
+                              }
+                              placeholder={
+                                activeClaim?.kind === 'wage'
+                                  ? '근로자명 (예: 김근로)'
+                                  : activeClaim?.kind === 'pledgeSubrogation'
+                                    ? activeClaim.facts.subType?.value === 'pledge'
+                                      ? '질권자명 (예: OO저축은행)'
+                                      : activeClaim.facts.subType?.value === 'fullSubrogation' ||
+                                          activeClaim.facts.subType?.value === 'partialSubrogation'
+                                        ? '대위변제자명 (예: 주택도시보증공사)'
+                                        : '질권자 또는 대위변제자명'
+                                    : '채권자명 또는 기관명 (예: 국민은행, 김임차)'
+                              }
                               maxLength={200}
                               value={active.name}
                               onChange={(e) => {
@@ -1566,6 +1664,8 @@ export default function AuctionDistributionIntake() {
                                   preparedClaim={preparedClaim}
                                   update={(key, patch) => updateFact(active.id, activeClaim, key, patch)}
                                   updateClaim={(patch) => updateClaim(active.id, activeClaim.id, patch)}
+                                  onAddDerivative={(subType) => addDerivativeClaim(active.id, activeClaim, subType)}
+                                  onJumpToClaim={(creditorId, claimIndex) => jump(creditorId, claimIndex)}
                                 />
                               ) : (
                                 <div className="space-y-3">
@@ -1646,6 +1746,7 @@ export default function AuctionDistributionIntake() {
                                           leadingEssential={leadingEssential}
                                           trailingEssential={trailingEssential}
                                           updateFact={updateFact}
+                                          onJumpToClaim={(creditorId, claimIndex) => jump(creditorId, claimIndex)}
                                         />
                                       );
                                     })()
@@ -1658,6 +1759,7 @@ export default function AuctionDistributionIntake() {
                                       leadingEssential={leadingEssential}
                                       trailingEssential={trailingEssential}
                                       updateFact={updateFact}
+                                      onJumpToClaim={(creditorId, claimIndex) => jump(creditorId, claimIndex)}
                                     />
                                   )}
                                   {unified &&

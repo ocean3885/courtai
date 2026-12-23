@@ -116,6 +116,14 @@ export function newClaim(data: AuctionCaseV2, kind: ClaimKindV2) {
       },
     };
   }
+  if (kind === 'pledgeSubrogation') {
+    return {
+      ...base,
+      facts: {
+        derivativeSeizure: { value: 'no', status: 'verified' as const, source: '' },
+      },
+    };
+  }
   return base;
 }
 

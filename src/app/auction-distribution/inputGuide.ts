@@ -25,6 +25,23 @@ export function amountLabel(c: AuctionClaimV2) {
     }
     return secured || claimed || '';
   }
+  if (c.kind === 'pledgeSubrogation') {
+    const subType = f('subType');
+    if (subType === 'pledge') {
+      const secured = f('securedAmount');
+      const maxAmt = f('maximumAmount');
+      if (secured && maxAmt && !invalidAmount(secured) && !invalidAmount(maxAmt)) {
+        const s = BigInt(secured);
+        const m = BigInt(maxAmt);
+        if (s > 0n && m > 0n) return String(m < s ? m : s);
+      }
+      return secured || maxAmt || '';
+    }
+    if (subType === 'fullSubrogation' || subType === 'partialSubrogation') {
+      return f('subrogatedAmount') || '';
+    }
+    return f('securedAmount') || f('subrogatedAmount') || '';
+  }
   return (
     f('depositAmount') ||
     (f('seizedArrears') && f('taxPrincipal')) ||

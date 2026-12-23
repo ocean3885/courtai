@@ -44,7 +44,17 @@ export function participation(data: AuctionCaseV2, c: AuctionClaimV2) {
   const seizure = publicDebt && seizureContext(data, c).split && prior(v('seizureDate'));
   let basis = '배당요구';
   let optional = false;
-  if (c.kind === 'pledgeSubrogation') basis = '원 담보권 배당액에서 분배';
+  if (c.kind === 'pledgeSubrogation') {
+    const subType = v('subType');
+    basis =
+      subType === 'pledge'
+        ? '근저당권부 질권 · 원 담보권 배당액에서 한도까지 우선 수령'
+        : subType === 'fullSubrogation'
+          ? '전부대위 · 원 담보권 배당액 전액 승계'
+          : subType === 'partialSubrogation'
+            ? '일부대위 · 원 채권자 잔존 채권 충당 후 잔액 수령'
+            : '원 담보권 배당액에서 분배';
+  }
   else if (c.kind === 'securityRegistration') {
     basis = v('isSecurity') === 'no' ? '소유권이전 보전가등기 (배당 제외 검토)' : '담보가등기 채권신고';
   }

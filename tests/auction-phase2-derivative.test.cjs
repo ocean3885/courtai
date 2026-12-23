@@ -317,3 +317,105 @@ test('질권 분리 후 신고 원금이 비어 있으면 원 근저당권의 �
   assert.equal(parent.row.paid, 10000000n);
   assert.equal(parent.percent, '16.67 %');
 });
+
+test('방향 A UI 연동: 질권·일부대위·전부대위 성격별 라벨·근저당권 연동 버튼·참가 근거·목록 금액을 분리 표시한다', () => {
+  const React = require('react');
+  const { renderToStaticMarkup } = require('react-dom/server');
+  const { newClaim } = load('src/lib/auction-intake.ts');
+  const { participation } = load('src/lib/auction/participation.ts');
+  const { amountLabel } = load('src/app/auction-distribution/inputGuide.ts');
+  const MortgageReview = load('src/app/auction-distribution/MortgageReview.tsx').default;
+  const { CaseFacts } = load('src/app/auction-distribution/CaseBasis.tsx');
+  const { baseline } = load('src/lib/auction/standards.ts');
+
+  const d0 = baseCase('50000000', [mortgageCreditor('c1', '국민은행', '100000000', '120000000', 'yes')]);
+  const freshDeriv = newClaim(d0, 'pledgeSubrogation');
+  assert.equal(freshDeriv.facts.derivativeSeizure?.value, 'no');
+
+  // 1. 근저당권 partialTransfer=yes & 미연결 시 질권/일부대위/전부대위 3개 추가 버튼 노출
+  const unlinkedHtml = renderToStaticMarkup(
+    React.createElement(MortgageReview, {
+      data: prepareCaseForReview(d0),
+      claim: d0.creditors[0].claims[0],
+      update: () => {},
+      onAddDerivative: () => {},
+      onJumpToClaim: () => {},
+    }),
+  );
+  assert.ok(unlinkedHtml.includes('+ 질권자 추가'));
+  assert.ok(unlinkedHtml.includes('+ 일부대위 추가'));
+  assert.ok(unlinkedHtml.includes('+ 전부대위 추가'));
+
+  // 2. 연결 시 근저당권 화면에 연결 카드와 편집 이동 버튼 노출
+  const pledgeClaim = derivativeCreditor('c2', '신한저축은행', {
+    parentClaimId: 'c1:q1',
+    subType: 'pledge',
+    registrationDate: '2022-03-01',
+    securedAmount: '40000000',
+    maximumAmount: '30000000',
+    derivativeSeizure: 'no',
+  });
+  const dLinked = baseCase('50000000', [mortgageCreditor('c1', '국민은행', '100000000', '120000000', 'yes'), pledgeClaim]);
+  const linkedMortgageHtml = renderToStaticMarkup(
+    React.createElement(MortgageReview, {
+      data: prepareCaseForReview(dLinked),
+      claim: dLinked.creditors[0].claims[0],
+      update: () => {},
+      onAddDerivative: () => {},
+      onJumpToClaim: () => {},
+    }),
+  );
+  assert.ok(linkedMortgageHtml.includes('신한저축은행'));
+  assert.ok(linkedMortgageHtml.includes('편집 이동 →'));
+
+  // 3. 질권 vs 일부대위 vs 전부대위: CaseFacts 라벨·안내·원 담보권 보기 버튼 및 participation/amountLabel 확인
+  const pledgeHtml = renderToStaticMarkup(
+    React.createElement(CaseFacts, {
+      data: dLinked,
+      catalog: baseline,
+      creditor: pledgeClaim,
+      claim: pledgeClaim.claims[0],
+      updateFact: () => {},
+      onJumpToClaim: () => {},
+    }),
+  );
+  assert.ok(pledgeHtml.includes('근저당권부 질권 (민법 §348·§353)'));
+  assert.ok(pledgeHtml.includes('질권 설정 부기등기일'));
+  assert.ok(pledgeHtml.includes('질권 피담보채권액'));
+  assert.ok(pledgeHtml.includes('원 담보권(국민은행) 보기 →'));
+  assert.equal(amountLabel(pledgeClaim.claims[0]), '30000000');
+  assert.match(participation(dLinked, pledgeClaim.claims[0]).basis, /질권자|우선 수령/);
+
+  const partialSub = derivativeCreditor('c3', '보증기관', {
+    parentClaimId: 'c1:q1',
+    subType: 'partialSubrogation',
+    registrationDate: '2022-08-01',
+    subrogatedAmount: '40000000',
+    priorityAgreement: 'no',
+    derivativeSeizure: 'no',
+  });
+  const partialHtml = renderToStaticMarkup(
+    React.createElement(CaseFacts, {
+      data: baseCase('50000000', [mortgageCreditor('c1', '국민은행', '100000000', '120000000', 'yes'), partialSub]),
+      catalog: baseline,
+      creditor: partialSub,
+      claim: partialSub.claims[0],
+      updateFact: () => {},
+      onJumpToClaim: () => {},
+    }),
+  );
+  assert.ok(partialHtml.includes('일부대위 · 근저당권 일부 이전 (민법 §483)'));
+  assert.ok(partialHtml.includes('일부 이전 부기등기일'));
+  assert.ok(partialHtml.includes('대위권에 압류·가압류 경합'));
+  assert.equal(amountLabel(partialSub.claims[0]), '40000000');
+  assert.match(participation(dLinked, partialSub.claims[0]).basis, /채권자 잔존 채권 충당/);
+
+  const fullSub = derivativeCreditor('c4', '전부대위기관', {
+    parentClaimId: 'c1:q1',
+    subType: 'fullSubrogation',
+    registrationDate: '2022-08-01',
+    derivativeSeizure: 'no',
+  });
+  assert.equal(amountLabel(fullSub.claims[0]), '');
+  assert.match(participation(dLinked, fullSub.claims[0]).basis, /전액 승계/);
+});

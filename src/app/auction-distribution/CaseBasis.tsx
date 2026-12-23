@@ -446,6 +446,7 @@ export function CaseFacts({
   fieldsOverride,
   leadingEssential,
   trailingEssential,
+  onJumpToClaim,
 }: {
   data: AuctionCaseV2;
   catalog: Catalog;
@@ -455,6 +456,7 @@ export function CaseFacts({
   fieldsOverride?: readonly FieldDefinition[];
   leadingEssential?: ReactNode;
   trailingEssential?: ReactNode;
+  onJumpToClaim?: (creditorId: string, claimIndex: number) => void;
 }) {
   const rules = data.rules;
   const effectiveDate = resolveRuleDate(data).date;
@@ -541,9 +543,64 @@ export function CaseFacts({
   const hasValueInAdvanced = advanced.some((def) => Boolean(claim.facts[def.key]?.value?.trim()));
   const linkedParent =
     claim.kind === 'pledgeSubrogation' ? findParentMortgage(data, claim.facts.parentClaimId?.value || '') : undefined;
+  const derivativeSubType = claim.kind === 'pledgeSubrogation' ? claim.facts.subType?.value || '' : '';
+  const derivativeDisplayLabel = (key: string) => {
+    if (claim.kind !== 'pledgeSubrogation') return undefined;
+    if (key === 'registrationDate') {
+      if (derivativeSubType === 'pledge') return '질권 설정 부기등기일';
+      if (derivativeSubType === 'fullSubrogation') return '전부 이전 부기등기일';
+      if (derivativeSubType === 'partialSubrogation') return '일부 이전 부기등기일';
+    }
+    if (key === 'securedAmount' && derivativeSubType === 'pledge') return '질권 피담보채권액';
+    if (key === 'maximumAmount' && derivativeSubType === 'pledge') return '질권 채권최고액 (선택)';
+    if (key === 'subrogatedAmount' && derivativeSubType === 'fullSubrogation') return '대위변제액 (선택 · 참고용)';
+    if (key === 'derivativeSeizure') {
+      if (derivativeSubType === 'pledge') return '질권에 압류·가압류 경합';
+      if (derivativeSubType === 'fullSubrogation' || derivativeSubType === 'partialSubrogation')
+        return '대위권에 압류·가압류 경합';
+    }
+    return undefined;
+  };
+  const derivativeMeta =
+    derivativeSubType === 'pledge'
+      ? {
+          title: '근저당권부 질권 (민법 §348·§353)',
+          desc: '원 담보권 배당액에서 질권자가 피담보채권액(채권최고액 한도)까지 먼저 수령하고, 남는 금액을 원 담보권자가 수령합니다.',
+        }
+      : derivativeSubType === 'partialSubrogation'
+        ? {
+            title: '일부대위 · 근저당권 일부 이전 (민법 §483)',
+            desc: '원 채권자의 잔존 채권을 먼저 충당한 뒤 남는 금액을 대위변제액 한도 내에서 대위변제자가 수령합니다 (채권자 우선 원칙).',
+          }
+        : derivativeSubType === 'fullSubrogation'
+          ? {
+              title: '전부대위 · 근저당권 전부 이전 (민법 §481~§482)',
+              desc: '원 담보권 배당액 전액을 대위변제자가 수령합니다. 별도 한도 없이 원 담보권 인정액 전체를 승계합니다.',
+            }
+          : {
+              title: '질권 · 대위변제 유형 선택',
+              desc: '질권(권리질권 · 질권자 우선 수령)과 대위변제(근저당권 이전 · 일부대위는 채권자 우선, 전부대위는 전액 승계)는 법적 성격과 배당 순서가 다릅니다.',
+            };
 
   return (
     <div className="space-y-3">
+      {claim.kind === 'pledgeSubrogation' && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[#dce2e8] bg-[#f8fafb] px-3 py-2 text-xs text-[#17365d]">
+          <div className="min-w-0 space-y-0.5">
+            <strong className="text-[#0d5c59]">{derivativeMeta.title}</strong>
+            <p className="leading-5 text-[#4b6086]">{derivativeMeta.desc}</p>
+          </div>
+          {linkedParent && onJumpToClaim && (
+            <button
+              type="button"
+              className={`${secondaryButton} min-h-0! py-1! text-xs!`}
+              onClick={() => onJumpToClaim(linkedParent.creditor.id, linkedParent.claimIndex)}
+            >
+              원 담보권({linkedParent.creditor.name.trim() || '미입력'}) 보기 →
+            </button>
+          )}
+        </div>
+      )}
       {linkedParent && linkedParent.claim.facts.partialTransfer?.value !== 'yes' && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950">
           <span>연결된 원 담보권의 &apos;일부 이전·질권 부기등기&apos;가 &apos;예&apos;로 설정되어 있지 않습니다.</span>
@@ -573,6 +630,7 @@ export function CaseFacts({
             <FactField
               key={definition.key}
               definition={definition}
+              displayLabel={derivativeDisplayLabel(definition.key)}
               fact={claim.facts[definition.key]}
               onChange={(patch) => updateFact(creditor.id, claim, definition.key, patch)}
             />
@@ -593,6 +651,7 @@ export function CaseFacts({
               <FactField
                 key={definition.key}
                 definition={definition}
+                displayLabel={derivativeDisplayLabel(definition.key)}
                 fact={claim.facts[definition.key]}
                 onChange={(patch) => updateFact(creditor.id, claim, definition.key, patch)}
               />
