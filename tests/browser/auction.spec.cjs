@@ -263,7 +263,7 @@ test('당해세 한 건의 물건별 안분과 확정 부담액을 미리보기�
 test('법원표 사례 10을 불러와 물건별 배당표와 HWPX를 확인한다', async ({ page }) => {
   await signIn(page);
   await page.getByRole('button', { name: '연습 사례', exact: true }).click();
-  await page.getByRole('button', { name: /28 · 별도 근저당 4건과 물건별 당해세 안분/ }).click();
+  await page.getByRole('button', { name: /28 · 개별매각 · 물건별 근저당과 당해세 안분/ }).click();
   const analysis = page.locator('#analysis');
   await expect(analysis.getByText(/목록 1·2·4의 집행비용은 역산한 가정값/)).toBeVisible();
   await expect(analysis.getByText('이 물건의 당해세 부담액 1,284,179원')).toBeVisible();

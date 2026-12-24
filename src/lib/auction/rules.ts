@@ -5,22 +5,63 @@ export const ruleVersion = '배당 길라잡이 2026 · 2.0';
 export const exampleNames = {
   101: '근저당권 순위배당', 102: '일반채권 안분배당', 103: '채권최고액 제한',
   104: '집행비용과 잉여금', 105: '주택임차인의 우선변제',
-  108: '복수 임차인과 실제 배당할 금액의 절반', 109: '상가 환산보증금', 110: '전세권과 근저당권',
+  108: '복수 소액임차인과 1/2 한도', 109: '상가 환산보증금', 110: '전세권과 근저당권',
   111: '임금·퇴직급여의 우선순위', 112: '가압류채권의 공탁',
   119: '증액 보증금의 순위', 120: '동일자 등기와 산정 보류',
   121: '담보가등기와 근저당권', 122: '임차권등기명령의 당연배당', 123: '근저당권부 질권·일부대위',
   124: '일반 저당권 미등기 이자 제외', 125: '배당표 각주·잉여금 가압류 통지',
   126: '한정상속인 복수 잉여금 분배', 127: '동일 채권자 복수 근저당 개별 열',
-  128: '별도 근저당 4건과 물건별 당해세 안분',
+  128: '개별매각 · 물건별 근저당과 당해세 안분',
   129: '형식적 경매 · 가압류 공탁과 신청인 잉여금',
-  130: '일괄매각 공동저당 · 채무자 소유 우선 충당',
-  131: '일괄매각 다물건 · 복수 당해세와 공통 일반채권 안분',
-  1: '복합 채권의 배당순위', 2: '압류선착', 3: '소액임차인', 4: '당해세 대신 변제',
-  5: '공과금과 순환배당', 6: '선행 가압류', '6b': '복수 가압류', 7: '소유권 이전과 임금 대위',
+  130: '일괄매각 · 물상보증인 공동저당 우선 충당',
+  131: '일괄매각 · 복수 당해세와 공통 일반채권',
+  1: '복합 채권의 배당순위', 2: '조세 간 압류선착 조정', 3: '소액임차인과 선행 가압류', 4: '당해세 대신 변제',
+  5: '공과금과 순환배당', 6: '선행 가압류와 흡수배당', '6b': '선행·후행 가압류와 조세 안분', 7: '소유권 이전과 임금 대위',
 };
 export type Example = keyof typeof exampleNames;
-// Display order is independent of the IDs in saved cases.
-export const lessonOrder: Example[] = [101,102,103,104,105,1,3,108,109,110,111,112,2,6,'6b',4,5,7,119,120,121,122,123,124,125,126,127,128,129,130,131];
+export type LessonCategory = '기초' | '권리별' | '심화' | '배당표 실무' | '다물건 배당';
+export const lessonCategories: readonly { key: LessonCategory; subtitle: string }[] = [
+  { key: '기초', subtitle: '배당 원리' },
+  { key: '권리별', subtitle: '주요 권리 배당' },
+  { key: '심화', subtitle: '경합과 배당 조정' },
+  { key: '배당표 실무', subtitle: '보류 · 각주 · 잉여금' },
+  { key: '다물건 배당', subtitle: '매각물건별 · 공동저당' },
+];
+// Display order and category are independent of the IDs in saved cases.
+export const lessonCatalog: readonly { id: Example; category: LessonCategory }[] = [
+  { id: 101, category: '기초' },
+  { id: 102, category: '기초' },
+  { id: 103, category: '기초' },
+  { id: 104, category: '기초' },
+  { id: 105, category: '기초' },
+  { id: 1, category: '권리별' },
+  { id: 3, category: '권리별' },
+  { id: 108, category: '권리별' },
+  { id: 109, category: '권리별' },
+  { id: 110, category: '권리별' },
+  { id: 111, category: '권리별' },
+  { id: 112, category: '권리별' },
+  { id: 121, category: '권리별' },
+  { id: 122, category: '권리별' },
+  { id: 124, category: '권리별' },
+  { id: 2, category: '심화' },
+  { id: 6, category: '심화' },
+  { id: '6b', category: '심화' },
+  { id: 4, category: '심화' },
+  { id: 5, category: '심화' },
+  { id: 7, category: '심화' },
+  { id: 119, category: '심화' },
+  { id: 123, category: '심화' },
+  { id: 120, category: '배당표 실무' },
+  { id: 125, category: '배당표 실무' },
+  { id: 126, category: '배당표 실무' },
+  { id: 127, category: '배당표 실무' },
+  { id: 128, category: '다물건 배당' },
+  { id: 129, category: '다물건 배당' },
+  { id: 130, category: '다물건 배당' },
+  { id: 131, category: '다물건 배당' },
+];
+export const lessonOrder: Example[] = lessonCatalog.map((entry) => entry.id);
 export function lessonNumber(id: Example) {
   return String(lessonOrder.indexOf(id) + 1).padStart(2, '0');
 }

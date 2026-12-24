@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { formatWon } from '@/lib/auction-distribution';
-import { lessonNumber, lessonOrder, exampleNames, type Example } from '@/lib/auction/rules';
+import { lessonNumber, lessonCatalog, lessonCategories, exampleNames, type Example } from '@/lib/auction/rules';
 import { practice } from '@/lib/auction/examples';
 import { reviewDistribution, type AuctionReview } from '@/lib/auction/review';
 import { prepareCaseForReview } from '@/lib/auction/prepare';
@@ -169,7 +169,7 @@ const lessons: Record<Exclude<Example, 5>, Lesson> & { 5: Pick<Lesson, "question
     outcome: '신한은행은 3개 등기 열에서 총 2억 5,000만원을 수령하고, 재원이 소진된 4번 등기(0원)는 배당표 본표와 HWPX에서 자동 제외됩니다.',
   },
   128: {
-    question: '2025타경616의 근저당 4건과 당해세를 물건별로 어떻게 배당할까요?',
+    question: '물건별 근저당 4건과 당해세는 어떻게 나누어 배당할까요?',
     basis: '법원 배당계획안 사례 10입니다. 근저당 4건은 같은 농협의 별도 계약입니다. 각 근저당을 해당 목록에 연결하고, 당해세 한 건은 네 목록에 연결합니다.',
     calculation: '각 물건의 매각대금과 이자에서 집행비용을 뺀 배당 가능액의 비율로 당해세 6,576,100원을 나눕니다. 각 재원에서 당해세 부담액을 공제한 뒤 해당 근저당에 배당합니다. 목록 3의 집행비용은 확인값이며, 목록 1·2·4의 집행비용은 역산한 가정값입니다. 절차 일자와 경매신청 범위도 시험 입력입니다.',
     outcome: '목록 1~4의 근저당 배당액은 각각 121,476,658원, 139,547,071원, 79,490,066원, 66,543,546원입니다. 목록 3의 당해세 부담액은 1,284,179원입니다.',
@@ -195,37 +195,35 @@ const lessons: Record<Exclude<Example, 5>, Lesson> & { 5: Pick<Lesson, "question
 };
 
 export function LessonList({ active, busy, open }: { active?: Example; busy: boolean; open: (id: Example) => void }) {
-  const sections: [string, string, number, number][] = [
-    ['기초', '배당 원리', 0, 5],
-    ['실무', '권리별 배당', 5, 13],
-    ['심화', '경합과 조정', 13, 23],
-    ['확장', '최근 추가 사례', 23, lessonOrder.length],
-  ];
   return (
     <div className="space-y-5 overflow-y-auto p-4 text-sm text-[#17365d]">
       <p>사례를 선택하면 연습 자료와 배당 결과가 열립니다. 입력값을 바꾸면 배당표에 반영됩니다.</p>
-      {sections.map(([level, subtitle, start, end]) => (
-        <section key={level}>
-          <h4 className="mb-2 font-bold text-[#0d5c59]">{level} · {subtitle}</h4>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {lessonOrder.slice(start, end).map(id => {
-              const data = practice(id);
-              const claimCount = data.creditors.reduce((sum, c) => sum + c.claims.length, 0);
-              return (
-                <button key={id} type="button" disabled={busy} aria-pressed={active === id} onClick={() => open(id)}
-                  className="rounded border border-[#dce2e8] p-3 text-left hover:border-teal-600 aria-pressed:bg-teal-50">
-                  <strong>{lessonNumber(id)} · {exampleNames[id]}</strong>
-                  <span className="my-1 block break-keep text-[13px]">{lessons[id].question}</span>
-                  <span className="text-xs text-[#4b6086]">
-                    매각대금 {formatWon(BigInt(data.salePrice))} · 채권자 {data.creditors.length}명
-                    {claimCount > data.creditors.length ? ` · 권리 ${claimCount}건` : ''}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-      ))}
+      {lessonCategories.map(({ key: level, subtitle }) => {
+        const items = lessonCatalog.filter((entry) => entry.category === level);
+        if (!items.length) return null;
+        return (
+          <section key={level}>
+            <h4 className="mb-2 font-bold text-[#0d5c59]">{level} · {subtitle}</h4>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {items.map(({ id }) => {
+                const data = practice(id);
+                const claimCount = data.creditors.reduce((sum, c) => sum + c.claims.length, 0);
+                return (
+                  <button key={id} type="button" disabled={busy} aria-pressed={active === id} onClick={() => open(id)}
+                    className="rounded border border-[#dce2e8] p-3 text-left hover:border-teal-600 aria-pressed:bg-teal-50">
+                    <strong>{lessonNumber(id)} · {exampleNames[id]}</strong>
+                    <span className="my-1 block break-keep text-[13px]">{lessons[id].question}</span>
+                    <span className="text-xs text-[#4b6086]">
+                      매각대금 {formatWon(BigInt(data.salePrice))} · 채권자 {data.creditors.length}명
+                      {claimCount > data.creditors.length ? ` · 권리 ${claimCount}건` : ''}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        );
+      })}
     </div>
   );
 }

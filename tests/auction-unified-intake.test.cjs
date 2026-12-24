@@ -6,7 +6,7 @@ const { prepareSave } = load('src/lib/auction/storage.ts');
 const { emptyAuctionClaimV2 } = load('src/lib/auction-distribution-v2.ts');
 const { intakeSave, readIntakeRecord, newIntake, stripSample } = load('src/lib/auction/intake.ts');
 
-const { lessonOrder } = load('src/lib/auction/rules.ts');
+const { exampleNames, lessonCatalog, lessonOrder } = load('src/lib/auction/rules.ts');
 
 test('전체 연습 사례를 동일한 입력 화면의 저장 경로로 왕복한다', () => {
   for (const id of lessonOrder) {
@@ -64,12 +64,19 @@ test('연습 해설은 원본 기준으로 계산 과정을 설명하고 변경 
   const render = (component, props) => require('react-dom/server').renderToStaticMarkup(
     require('react').createElement(component, props));
   const list = render(LessonList, {});
-  assert.equal(new Set(lessonOrder).size, 31);
-  assert.equal((list.match(/<button/g) || []).length, 31);
-  assert.match(list, /28 · 별도 근저당 4건과 물건별 당해세 안분/);
+  assert.equal(new Set(lessonOrder).size, lessonOrder.length);
+  assert.equal(lessonOrder.length, Object.keys(exampleNames).length);
+  assert.equal(lessonCatalog.length, lessonOrder.length);
+  assert.equal((list.match(/<button/g) || []).length, lessonOrder.length);
+  assert.match(list, /기초 · 배당 원리/);
+  assert.match(list, /권리별 · 주요 권리 배당/);
+  assert.match(list, /심화 · 경합과 배당 조정/);
+  assert.match(list, /배당표 실무 · 보류 · 각주 · 잉여금/);
+  assert.match(list, /다물건 배당 · 매각물건별 · 공동저당/);
+  assert.match(list, /28 · 개별매각 · 물건별 근저당과 당해세 안분/);
   assert.match(list, /29 · 형식적 경매 · 가압류 공탁과 신청인 잉여금/);
-  assert.match(list, /30 · 일괄매각 공동저당 · 채무자 소유 우선 충당/);
-  assert.match(list, /31 · 일괄매각 다물건 · 복수 당해세와 공통 일반채권 안분/);
+  assert.match(list, /30 · 일괄매각 · 물상보증인 공동저당 우선 충당/);
+  assert.match(list, /31 · 일괄매각 · 복수 당해세와 공통 일반채권/);
   for (const id of lessonOrder) {
     const result = reviewDistribution(practice(id));
     const view = render(LessonReview, { id });
