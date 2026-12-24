@@ -52,13 +52,14 @@ test('법원표 사례 14 연습 입력은 가압류 공탁과 신청인 잉여�
   assert.ok(!xml.includes('기타 (미분류)'));
   const printedText = [...xml.matchAll(/<hp:t>([^<]*)<\/hp:t>/g)].map(match => match[1]).join('').replace(/\s+/g, '');
   assert.ok(printedText.includes('매각대금이자금11,506'));
-  assert.ok(printedText.includes('이자·집행비용·당해세전액을목록1에배정한가정'));
+  assert.ok(printedText.includes('매각대금이자·집행비용·당해세전액을목록1에배정'));
+  assert.ok(!printedText.includes('2025타경31673'));
   const { DistributionReport } = load('src/app/auction-distribution/DistributionReport.tsx');
   const html = require('react-dom/server').renderToStaticMarkup(
     require('react').createElement(DistributionReport, { data, result, showDraft: true }),
   );
   assert.ok(html.includes('배당표 각주 · 통지 사항'));
-  assert.ok(html.includes('이자·집행비용·당해세 전액을 목록 1에 배정한 가정입니다.'));
+  assert.ok(html.includes('매각대금이자·집행비용·당해세 전액을 목록 1에 배정했습니다.'));
   assert.ok(html.includes('이 재원에 대한 검토용 초안입니다.'));
   assert.ok(!html.includes('단일 재단에 대한 검토용 초안입니다.'));
   data.distributionPools.pools[1].recipient = '';

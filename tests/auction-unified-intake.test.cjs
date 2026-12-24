@@ -81,7 +81,7 @@ test('연습 해설은 원본 기준으로 계산 과정을 설명하고 변경 
     if (id === 112) assert.equal(result.draft.deposit, 10000000n);
     if (id === 120) assert.match(view, /보류/);
     if (id === 128) assert.match(view, /목록 1·2·4의 집행비용은 역산한 가정값/);
-    if (id === 129) assert.match(view, /법원 통합표에는 신청인이 2순위.*그 밖의 목록 배당표에서 신청인이 1순위/);
+    if (id === 129) assert.match(view, /파주시에 20,210원.*저축은행 몫 4,549,886원.*신청인 갑에게 1순위 잉여금/);
   }
   const data = practice(120);
   data.creditors.forEach((c,i) => {

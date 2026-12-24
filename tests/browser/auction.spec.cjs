@@ -281,9 +281,9 @@ test('법원표 사례 14를 불러와 가압류 공탁과 신청인 잉여금�
   await page.getByRole('button', { name: '연습 사례', exact: true }).click();
   await page.getByRole('button', { name: /29 · 특정 목록의 가압류 공탁과 신청인 잉여금/ }).click();
   const analysis = page.locator('#analysis');
-  await expect(analysis.getByText(/이자·집행비용·당해세 전액을 목록 1에 배정했다고 가정/)).toBeVisible();
+  await expect(analysis.getByText(/파주시에 20,210원을 지급하고 저축은행 몫 4,549,886원은 공탁/)).toBeVisible();
   await expect(analysis.getByText('배당표 각주 · 통지 사항 (배당표 보충 명세 별지 출력)')).toBeVisible();
-  await expect(analysis.getByText(/법원 통합표에는 신청인이 2순위/)).toBeVisible();
+  await expect(analysis.getByText(/신청인 갑에게 1순위 잉여금/)).toBeVisible();
   await page.getByRole('button', { name: '배당표 미리보기', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '배당표 미리보기' });
   const tables = dialog.getByRole('table', { name: '배당표' });
@@ -303,5 +303,5 @@ test('법원표 사례 14를 불러와 가압류 공탁과 신청인 잉여금�
   await expect(paid(rest).getByText('6,767,832', { exact: true })).toBeVisible();
   const download = page.waitForEvent('download');
   await dialog.getByRole('button', { name: 'HWPX 다운로드', exact: true }).click();
-  expect((await download).suggestedFilename()).toContain('2025타경31673_배당표.hwpx');
+  expect((await download).suggestedFilename()).toContain('사례 29 · 특정 목록의 가압류 공탁과 신청인 잉여금_배당표.hwpx');
 });

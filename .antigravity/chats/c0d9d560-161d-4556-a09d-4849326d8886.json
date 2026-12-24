@@ -496,6 +496,54 @@
       "created_at": "2026-12-24T10:20:13.848Z",
       "sender": "ios",
       "is_cancelled": false
+    },
+    {
+      "id": "50566136-c5c3-446a-b9f2-39885f3c3733",
+      "role": "agent",
+      "content": "**연습 사례 29 (`129`)** 점검에서 확인된 항목을 수정하고 검증을 마쳤습니다.\n\n### 변경 파일 및 주요 내용\n- [review.ts](https://github.com/ocean3885/courtai/blob/main/src/lib/auction/review.ts#L915-L936): 물건별 배당재원 구성 시, 사건의 `fundDetails`가 단일 항목(예: `매각대금이자`)이거나 한 재원에 전액 집중된 경우 물건별 `pool.input.fundDetails`를 유지하도록 수정했습니다. (복수 항목이 여러 재원에 나뉜 경우에는 임의 추정 없이 `기타 (미분류)` 유지)\n  - 결과: 사례 29 `목록 1 · 배당표`에서 `기타 (미분류)` 대신 **`매각대금이자 11,506`**으로 출력됩니다.\n- [distributionSheet.ts](https://github.com/ocean3885/courtai/blob/main/src/app/auction-distribution/distributionSheet.ts#L31-L202): 물건별 배당표에서 모든 물건 본표(`목록 1 · 배당표` → `그 밖의 목록 · 배당표`)를 연속 배치하고, `사건 전체 매각목록`·`배당표 보충 명세` 별지는 마지막 본표 뒤에 모아 출력하도록 정리했습니다.\n- [DistributionReport.tsx](https://github.com/ocean3885/courtai/blob/main/src/app/auction-distribution/DistributionReport.tsx#L41-L49), [DistributionReport.tsx](https://github.com/ocean3885/courtai/blob/main/src/app/auction-distribution/DistributionReport.tsx#L224): 물건별 배당 초안 화면에도 `배당표 각주 · 통지 사항`을 표시하고, 하위 재원 패널의 하단 문구를 `\"이 재원에 대한 검토용 초안입니다.\"`로 구분했습니다.\n- [auction-pools.test.cjs](https://github.com/ocean3885/courtai/blob/main/tests/auction-pools.test.cjs#L44-L82), [auction.spec.cjs](https://github.com/ocean3885/courtai/blob/main/tests/browser/auction.spec.cjs#L261-L290): 사례 29의 `매각대금이자` 분류 유지, 페이지 순서(`본표 → 본표 → 보충 명세`), 화면 각주 렌더링, 복수 항목 분산 시 미분류 유지 검증을 추가·갱신했습니다.\n- *(유지)* `applicantName`은 청산형 형식적 경매(`formal`)에서 경매신청 채권자가 0건일 때 비워 두는 것이 [participation.ts](https://github.com/ocean3885/courtai/blob/main/src/lib/auction/participation.ts#L13-L25) 명의 대조 규칙과 일치하므로 변경하지 않았습니다.\n\n### 검증 결과\n- `node --test tests/auction-pools.test.cjs tests/auction-distribution-sheet.test.cjs tests/auction-participation.test.cjs tests/auction-plans.test.cjs tests/auction-unified-intake.test.cjs`: **116 / 116 통과**\n- `npx tsc --noEmit`: 통과\n- `npm run lint`: 통과\n- *(참고)* 이 환경에 Playwright 브라우저 캐시가 없어 `test:auction:browser`는 실행하지 않았습니다.\n\n다음으로 **연습 사례 28 (`128` · 2025타경616)** 점검으로 이어갈까요? (로컬에서 수동 커밋이 필요하시면 함께 알려주세요.)",
+      "status": "completed",
+      "model": "auto",
+      "client_type": "gemini-bridge",
+      "parent_message_id": "797b0559-d6f1-4ab0-8a20-f6b8678ce955",
+      "created_at": "2026-12-24T10:23:54.874Z",
+      "sender": "macOS",
+      "is_cancelled": false
+    },
+    {
+      "id": "3337a95e-bb69-4712-8111-7e2a2305b918",
+      "role": "user",
+      "content": "사례29 제목 설명 적절성 점검",
+      "status": "pending",
+      "model": "auto",
+      "client_type": "gemini-bridge",
+      "parent_message_id": null,
+      "created_at": "2026-12-24T10:24:40.163Z",
+      "sender": "ios",
+      "is_cancelled": false
+    },
+    {
+      "id": "31316361-f4d1-4d01-85de-7560f10a9928",
+      "role": "agent",
+      "content": "**연습 사례 29 (`129`)**의 제목·설명 문구([rules.ts](https://github.com/ocean3885/courtai/blob/main/src/lib/auction/rules.ts#L15), [Practice.tsx](https://github.com/ocean3885/courtai/blob/main/src/app/auction-distribution/Practice.tsx#L177-L182), [examples.ts](https://github.com/ocean3885/courtai/blob/main/src/lib/auction/examples.ts#L547-L565))를 점검한 결과, **사용자 화면에 내부 검산용 표현·실제 사건번호가 그대로 노출되어 있고, 법리·배당 결과 요약이 빠져 있는 점**을 보완할 필요가 있습니다.\n\n---\n\n### 1. 현재 문구 점검 결과\n\n| 위치 | 현재 문구 | 점검 소견 |\n| --- | --- | --- |\n| **목록 제목** ([rules.ts](https://github.com/ocean3885/courtai/blob/main/src/lib/auction/rules.ts#L15)) | `특정 목록의 가압류 공탁과 신청인 잉여금` | 핵심은 전달되나 **물건별 배당**·**형식적 경매** 맥락이 드러나지 않음 (무난하지만 `물건별 배당` 또는 `형식적 경매`를 넣으면 더 명확) |\n| **사건번호** ([examples.ts](https://github.com/ocean3885/courtai/blob/main/src/lib/auction/examples.ts#L559)) | `사례 29 · 2025타경31673` | **비식별·형식 불일치**: 사례 1~27은 모두 `사례 NN · <제목>` 형식이며, [auction-plan-regression.md](https://github.com/ocean3885/courtai/blob/main/docs/auction-plan-regression.md#L8)에서도 사건번호 제외를 원칙으로 함. 현재는 HWPX 파일명(`2025타경31673_배당표.hwpx`)과 가압류 사건번호(`2025카단10005`)까지 노출됨 |\n| **질문** ([Practice.tsx](https://github.com/ocean3885/courtai/blob/main/src/app/auction-distribution/Practice.tsx#L178)) | `2025타경31673에서 목록 1의 가압류와 나머지 목록의 잉여금은 어떻게 나뉠까요?` | ① 일반 사용자는 `2025타경31673`이 무엇인지 모름 ② 본문은 `그 밖의 목록`인데 질문은 `나머지 목록`으로 용어 혼용 |\n| **판단 근거** ([Practice.tsx](https://github.com/ocean3885/courtai/blob/main/src/app/auction-distribution/Practice.tsx#L179)) | `법원 배당계획안 사례 14입니다. 가압류는 목록 1에만 연결합니다. 물건별 매각대금과 절차 일자는 시험 입력이며, 이자·집행비용·당해세 전액을 목록 1에 배정했다고 가정합니다.` | ① **`사례 14`**는 내부 회귀 검증 문서 번호로, 화면의 **`원본 해설 29`**와 번호가 충돌해 혼란 유발 ② **법리 근거 누락**: 왜 목록 1에만 배당되는지(해당 목록 한정 등기), 왜 공탁인지(집행권원·지급 증빙 미제출), 왜 신청인 잉여금인지(청산형 형식적 경매)가 없고 입력 가정 설명만 있음 |\n| **계산 과정** ([Practice.tsx](https://github.com/ocean3885/courtai/blob/main/src/app/auction-distribution/Practice.tsx#L180)) | `목록 1의 배당 가능액 4,570,096원에서 당해세 20,210원을 배당하고, 남은 4,549,886원은 가압류권자의 공탁 예정액으로 표시합니다. 그 밖의 목록에는 참가 채권이 없어 재원 6,767,832원 전부가 신청인 잉여금입니다.` | 금액은 정확하나, `4,570,096원`의 산출식(`6,478,168 + 11,506 − 1,919,578`)과 가압류 배당비율(`16.44%`)이 빠져 전체 매각대금(`13,246,000원`)과의 연결이 바로 보이지 않음 |\n| **배당 결과** ([Practice.tsx](https://github.com/ocean3885/courtai/blob/main/src/app/auction-distribution/Practice.tsx#L181)) | `법원 통합표에는 신청인이 2순위로 적혀 있습니다. 이 예시에서는 각 재원에서 순위를 따로 매기므로 그 밖의 목록 배당표에서 신청인이 1순위로 표시됩니다.` | ① **정작 최종 배당 결과(지급·공탁·잉여금) 요약이 없음** ② `\"법원 통합표\"`는 내부 원본 PDF를 전제한 표현으로 일반 사용자에게 생소함 |\n| **배당표 각주** ([examples.ts](https://github.com/ocean3885/courtai/blob/main/src/lib/auction/examples.ts#L564)) | `검산용 예시. 물건별 매각대금은 시험 입력입니다. 이자·집행비용·당해세 전액을 목록 1에 배정한 가정입니다. 신청인은 법원 통합표에서 2순위, 그 밖의 목록 별도 배당표에서 1순위로 표시됩니다.` | 실제 배당표 별지에 출력되는 문구에 `\"검산용 예시\"`, `\"시험 입력\"`, `\"법원 통합표\"` 등 내부 개발·검산 메모가 섞여 있음 (`source` 출처 문자열에도 `법원표 사례 14 검산용` 포함) |\n\n---\n\n### 2. 수정 제안안\n\n- **목록 제목**: `특정 목록의 가압류 공탁과 신청인 잉여금` *(유지 가능, 또는 `물건별 배당 · 특정 목록 가압류 공탁과 신청인 잉여금`)*\n- **사건번호**: `사례 29 · 특정 목록의 가압류 공탁과 신청인 잉여금` *(사례 1~27과 동일 형식, 실제 사건번호 제거; 가압류 사건번호도 `2025카단10005` → `2025카단00001` 등 예시 번호로 일반화 권장)*\n- **질문**:\n  > `청산을 위한 형식적 경매에서 특정 목록에만 가압류가 걸려 있으면 배당금과 잉여금은 어떻게 나뉠까요?`\n- **판단 근거**:\n  > `목록 1에만 등기된 가압류는 목록 1의 배당재원에서만 배당받고, 지급 증빙(집행권원 등)이 확인되지 않아 공탁 대상으로 처리합니다. 참가 채권이 없는 그 밖의 목록 재원은 청산을 위한 형식적 경매의 지정 귀속자(신청인)에게 잉여금으로 배정합니다.`\n- **계산 과정**:\n  > `목록 1은 매각대금 6,478,168원 + 매각대금이자 11,506원 − 집행비용 1,919,578원 = 배당 가능액 4,570,096원입니다. 당해세 20,210원을 먼저 배당하고 남은 4,549,886원을 가압류권자(청구액 27,669,386원, 배당비율 16.44%)에 배당합니다. 그 밖의 목록 6,767,832원은 참가 채권이 없어 전액 신청인 잉여금이 됩니다.`\n- **배당 결과**:\n  > `목록 1에서 임실군에 20,210원을 지급하고 한국투자저축은행 몫 4,549,886원은 공탁합니다. 그 밖의 목록 6,767,832원은 별도 배당표에서 신청인 갑에게 1순위 잉여금(100%)으로 표시됩니다.`\n- **배당표 각주 (`distributionNotes`) / 사실 출처 (`source`)**:\n  - `distributionNotes`: `연습용 가정: 물건별 매각대금은 예시 입력이며, 매각대금이자·집행비용·당해세 전액을 목록 1에 배정했습니다. 물건별 배당표는 각 재원 안에서 순위를 따로 산정합니다.`\n  - `source`: `연습 사례 29 · 연습용 가정 포함`\n  - *(원본 사례 14와의 대조 정보는 내부 검증 문서인 [auction-plan-regression.md](https://github.com/ocean3885/courtai/blob/main/docs/auction-plan-regression.md)에만 유지)*\n\n---\n\n**확인 요청**\n1. 위 방향대로 **실제 사건번호(`2025타경31673`, `2025카단10005`)와 내부 참조(`사례 14`, `법원 통합표`, `검산용 예시`)를 사용자 화면에서 제거**하고 일반 실무·학습용 해설로 다듬을까요?\n2. 기관명(`임실군`, `한국투자저축은행`)도 사례 1~27처럼 익명/일반 예시명(`예시군` 또는 `임실군` 유지, `저축은행` 등)으로 바꿀지, 그대로 둘지도 알려주시면 함께 반영하겠습니다. (수정 시 관련 테스트 [auction-pools.test.cjs](https://github.com/ocean3885/courtai/blob/main/tests/auction-pools.test.cjs), [auction-unified-intake.test.cjs](https://github.com/ocean3885/courtai/blob/main/tests/auction-unified-intake.test.cjs), [auction.spec.cjs](https://github.com/ocean3885/courtai/blob/main/tests/browser/auction.spec.cjs)도 함께 갱신합니다.)",
+      "status": "completed",
+      "model": "auto",
+      "client_type": "gemini-bridge",
+      "parent_message_id": "3337a95e-bb69-4712-8111-7e2a2305b918",
+      "created_at": "2026-12-24T10:25:37.606Z",
+      "sender": "macOS",
+      "is_cancelled": false
+    },
+    {
+      "id": "de8eef21-bee6-41d8-956b-35b2a9b9e5b7",
+      "role": "user",
+      "content": "일반실무학습용해설로다듬어\n일반예시명",
+      "status": "pending",
+      "model": "auto",
+      "client_type": "gemini-bridge",
+      "parent_message_id": null,
+      "created_at": "2026-12-24T10:27:30.744Z",
+      "sender": "ios",
+      "is_cancelled": false
     }
   ]
 }
