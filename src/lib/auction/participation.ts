@@ -22,7 +22,9 @@ export function applications(data: AuctionCaseV2) {
     .filter(Boolean);
   const names = new Set(entries.map(({ owner }) => normalize(owner.name)).filter(Boolean));
   const mismatch =
-    listed.length > 0 && (listed.some((name) => !names.has(name)) || [...names].some((name) => !listed.includes(name)));
+    data.auctionType !== 'formal' &&
+    listed.length > 0 &&
+    (listed.some((name) => !names.has(name)) || [...names].some((name) => !listed.includes(name)));
   return { entries, mismatch };
 }
 

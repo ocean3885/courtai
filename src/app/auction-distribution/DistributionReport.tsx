@@ -29,9 +29,11 @@ export function DistributionReport({ data, result, showDraft, edit, navigate, re
             <dt className="text-xs">{label}</dt><dd className="break-words font-semibold">{formatWon(amount as bigint)}</dd>
           </div>)}
         </dl>
-        {result.sharedTax && <p className="mt-2 break-words text-xs">
-          물건별 배분 대상 당해세 · {result.sharedTax.name} · <strong>{formatWon(result.sharedTax.total)}</strong>
-        </p>}
+        {(result.sharedTaxes?.length ? result.sharedTaxes : result.sharedTax ? [result.sharedTax] : []).map((tax, idx) => (
+          <p key={'key' in tax ? String(tax.key) : idx} className="mt-2 break-words text-xs">
+            물건별 배분 대상 당해세 · {tax.name} · <strong>{formatWon(tax.total)}</strong>
+          </p>
+        ))}
         {draft.payouts?.some(p => p.amount > 0n) && <details className="mt-2 text-xs">
           <summary className="cursor-pointer">채권자별 실제 수령 예정액</summary>
           <ul className="mt-1 space-y-1">{draft.payouts.filter(p => p.amount > 0n).map(p =>
@@ -40,8 +42,29 @@ export function DistributionReport({ data, result, showDraft, edit, navigate, re
       </section>
       {result.pools.map(pool => <details key={pool.id} open className="min-w-0 space-y-2 rounded border border-[#dce2e8] bg-white p-3">
         <summary className="cursor-pointer break-words text-sm font-bold">{pool.label} · {formatWon(pool.result.available)}</summary>
-        {pool.result.taxAllocation && <p className="text-xs">이 물건의 당해세 부담액 {formatWon(pool.result.taxAllocation.amount)}</p>}
-        {pool.joint && <p className="text-xs">선순위 공제 후 경매대가 {formatWon(pool.joint.capacity)} · 공동저당 할당액 {formatWon(pool.joint.allocation)}</p>}
+        {pool.result.taxAllocations?.length === 1 && (
+          <p className="text-xs">이 물건의 당해세 부담액 {formatWon(pool.result.taxAllocations[0].amount)}</p>
+        )}
+        {(pool.result.taxAllocations?.length ?? 0) > 1 && pool.result.taxAllocations!.map(tax => (
+          <p key={tax.key} className="text-xs">{tax.name || '당해세'} 당해세 부담액 {formatWon(tax.amount)}</p>
+        ))}
+        {!pool.result.taxAllocations?.length && pool.result.taxAllocation && (
+          <p className="text-xs">이 물건의 당해세 부담액 {formatWon(pool.result.taxAllocation.amount)}</p>
+        )}
+        {pool.joints?.length === 1 && (
+          <p className="text-xs">선순위 공제 후 경매대가 {formatWon(pool.joints[0].capacity)} · 공동저당 할당액 {formatWon(pool.joints[0].allocation)}</p>
+        )}
+        {(pool.joints?.length ?? 0) > 1 && pool.joints!.map(j => (
+          <p key={j.key} className="text-xs">{j.name} · 선순위 공제 후 경매대가 {formatWon(j.capacity)} · 공동저당 할당액 {formatWon(j.allocation)}</p>
+        ))}
+        {!pool.joints?.length && pool.joint && (
+          <p className="text-xs">선순위 공제 후 경매대가 {formatWon(pool.joint.capacity)} · 공동저당 할당액 {formatWon(pool.joint.allocation)}</p>
+        )}
+        {pool.sharedAllocations?.map(s => (
+          <p key={s.key + ':' + s.kind} className="text-xs">
+            {s.kind === 'firstWage' ? '최우선 임금' : '공통 참가'} · {s.name} · 이 물건 배정 {formatWon(s.allocated)} (배당 {formatWon(s.paid)} / 전체 {formatWon(s.total)})
+          </p>
+        ))}
         <DistributionReport data={pool.input} result={pool.result} showDraft={showDraft}
           recipient={pool.recipient} edit={(index, key) => edit(originalIndexes.get(key) ?? index, key)} navigate={navigate} />
       </details>)}

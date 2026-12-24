@@ -3,7 +3,7 @@
 import './workspace.css';
 import { PoolFields, PoolLinks } from './PoolFields';
 import { DistributionPreview } from './DistributionPreview';
-import { sumFunds, shareGuide } from './caseForm';
+import { initialExtraFund, shareGuide, sumFunds, syncOtherProceeds } from './caseForm';
 import { fundDifference, fundLabels } from './distributionSheet';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { useLinkedCase } from './useLinkedCase';
@@ -96,7 +96,7 @@ const extraAddKinds: readonly ClaimKindV2[] = [
 
 export default function AuctionDistributionIntake() {
   const { user: authUser } = useAuth();
-  const [extraFund, setExtraFund] = useState<string>();
+  const [extraFund, setExtraFund] = useState<string>('');
   const [sameOwner, setSameOwner] = useState(false);
   const [data, setData] = useState<AuctionCaseV2>(newIntake);
   const review = useCaseReview(data);
@@ -108,14 +108,15 @@ export default function AuctionDistributionIntake() {
   const [step, setStep] = useState<StepTab>('case');
   const [activeClaimIdx, setActiveClaimIdx] = useState(0);
   const [showPreview, setShowPreview] = useState(false);
-  const autoFund = extraFund !== undefined;
   const difference = fundDifference(data);
   const excessDetails = difference < 0n;
   const details = fundLabels.map((_, i) => data.fundDetails?.[i] ?? '');
   function editFunds(fundDetails: string[], extra = extraFund) {
     setExtraFund(extra);
-    change(c => ({ ...c, fundDetails,
-      otherProceeds: extra === undefined ? c.otherProceeds : sumFunds(fundDetails, extra),
+    change((c) => ({
+      ...c,
+      fundDetails,
+      otherProceeds: sumFunds(fundDetails, extra),
     }));
   }
   const [showLoadModal, setShowLoadModal] = useState(false);
@@ -190,7 +191,7 @@ export default function AuctionDistributionIntake() {
     ...caseGuide(data,[...result.issues,...result.reviews.flatMap(r=>r.issues)]),
     ...(staleShare ? ['공유지분 내역'] : []),
     ...(data.coOwned === 'yes' ? ['공유지분 여부'] : []),
-    ...(excessDetails && !autoFund ? ['기타 배당재원 명세 초과'] : []),
+    ...(excessDetails ? ['기타 배당재원 명세 초과'] : []),
     ...shares.issues,
   ];
   const caseMoneyError = [data.salePrice,data.otherProceeds,data.enforcementCost,extraFund,...details,
@@ -203,7 +204,7 @@ export default function AuctionDistributionIntake() {
     const row=reviewsByKey.get(JSON.stringify([creditor.id,claim.id]));
     const errors=badClaimAmounts(claim,unified);
     const missing=row?.excluded ? [] : claimGuide(prepared.creditors[i].claims[j],prepared,catalog);
-    if (data.distributionPools && !claim.poolLinks?.length) missing.unshift('참가 배당재원');
+    if (data.distributionPools && !claim.poolLinks?.length) missing.unshift('배당 대상 물건');
     if (row?.issues.some(t=>t.includes('채권 식별번호')) && !claim.debtKey?.trim()) missing.unshift('채권 식별번호 (중복 구분용)');
     const status=errors.length?'금액 오류':row?.excluded && !row.issues.length?'제외':
       missing.length?'미입력 '+missing.length+'건':!row||row.issues.length?'검토 필요':'✓ 완료';
@@ -248,12 +249,30 @@ export default function AuctionDistributionIntake() {
   }
   function jumpCase(label:string) {
     setStep('case');
-    const target = label === '기타 배당재원 명세 초과' ? '기타 배당재원' :
+    const target = label === '기타 배당재원 명세 초과'
+      ? fundLabels[details.findIndex((v) => !!v && v !== '0')] || fundLabels[0] :
       label === '잉여금 지분 합계' ? '귀속자 1 분자' :
       label === '현재 소유자' && sameOwner ? '채무자' :
-      label === '금액 오류' && autoFund && invalidAmount(data.otherProceeds)
-        ? fundLabels[details.findIndex(v => !!v && v !== '0')] || '기타(미분류)' : label;
+      label === '금액 오류' && !details.some(invalidAmount) && !invalidAmount(extraFund) && invalidAmount(data.otherProceeds)
+        ? fundLabels[details.findIndex((v) => !!v && v !== '0')] || '기타(미분류)' : label;
     requestAnimationFrame(()=>focusInput(document.getElementById('case-fields'),target));
+  }
+
+  function syncOwnerPools(current: AuctionCaseV2, nextOwnerName: string) {
+    if (!current.distributionPools) return undefined;
+    const prevOwner = current.ownerName.trim();
+    const nextOwner = nextOwnerName.trim();
+    return {
+      ...current.distributionPools,
+      pools: current.distributionPools.pools.map((pool) => {
+        const rec = pool.recipient.trim();
+        const role = pool.recipientRole.trim();
+        if (!rec || (rec === prevOwner && (!role || role === '소유자'))) {
+          return { ...pool, recipient: nextOwner, recipientRole: nextOwner ? '소유자' : '' };
+        }
+        return pool;
+      }),
+    };
   }
 
   function replaceDraft(next: AuctionCaseV2) {
@@ -261,7 +280,7 @@ export default function AuctionDistributionIntake() {
     setFrozen(null);
     setSavedRevision(null);
     setShowReasons(false);
-    setExtraFund(undefined);
+    setExtraFund(initialExtraFund(next.otherProceeds, next.fundDetails));
     setSameOwner(false);
     setData(next);
     setSnapshot(next);
@@ -947,10 +966,19 @@ export default function AuctionDistributionIntake() {
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
 
                 <Field label="채무자" value={data.debtorName} onChange={debtorName =>
-                  change(c => ({ ...c, debtorName, ownerName: sameOwner ? debtorName : c.ownerName }))} />
+                  change(c => {
+                    const nextOwnerName = sameOwner ? debtorName : c.ownerName;
+                    return {
+                      ...c,
+                      debtorName,
+                      ownerName: nextOwnerName,
+                      ...(sameOwner ? { distributionPools: syncOwnerPools(c, nextOwnerName) } : {}),
+                    };
+                  })} />
                 <div className="min-w-0">
                   <fieldset className="min-w-0 disabled:opacity-70" disabled={sameOwner}>
-                    <Field label="현재 소유자" value={data.ownerName} onChange={v => updateCase('ownerName', v)} />
+                    <Field label="현재 소유자" value={data.ownerName} onChange={ownerName =>
+                      change(c => ({ ...c, ownerName, distributionPools: syncOwnerPools(c, ownerName) }))} />
                   </fieldset>
                   <label className="mt-1 flex items-center gap-1.5 text-xs">
                     <input type="checkbox" checked={sameOwner} onChange={e => {
@@ -958,12 +986,12 @@ export default function AuctionDistributionIntake() {
                       if (linked && data.ownerName && data.ownerName !== data.debtorName &&
                         !window.confirm('현재 소유자 이름을 채무자 이름으로 바꿀까요?')) return;
                       setSameOwner(linked);
-                      if (linked) updateCase('ownerName', data.debtorName);
+                      if (linked) change(c => ({ ...c, ownerName: c.debtorName, distributionPools: syncOwnerPools(c, c.debtorName) }));
                     }} />
                     채무자와 동일
                   </label>
                 </div>
-                <Field label="경매신청 채권자" maxLength={500} value={data.applicantName} onChange={(v) => updateCase('applicantName', v)} />
+                <Field label={data.auctionType === 'formal' ? '경매 신청인' : '경매신청 채권자'} maxLength={500} value={data.applicantName} onChange={(v) => updateCase('applicantName', v)} />
                 <SelectField label="공유지분 여부" value={data.coOwned}
                   options={[{value:'',label:'미확인'},{value:'no',label:'단독 소유'},{value:'yes',label:'공유지분 매각 · 별도 검토'}]}
                   onChange={v => {
@@ -978,7 +1006,11 @@ export default function AuctionDistributionIntake() {
                 {staleShare && <p className="col-span-full text-sm text-amber-900">단독 소유라면 공유지분 내역을 지워 주세요.</p>}
               </div>
               <div className="space-y-1 text-xs leading-5 text-[#4b6086]">
-                <p>신청 채권자가 여러 명이면 쉼표로 구분하세요. 신청에 사용한 권리는 채권별로 지정하세요.</p>
+                <p>
+                  {data.auctionType === 'formal'
+                    ? '형식적 경매의 신청인은 채권 목록에 별도로 지정하지 않습니다. 잉여금 귀속은 아래 매각물건별 배당 또는 잉여금 배분 설정에서 지정하세요.'
+                    : '신청 채권자가 여러 명이면 쉼표로 구분하세요. 신청에 사용한 권리는 채권별로 지정하세요.'}
+                </p>
                 {applicants.entries.map(({owner,claim,index}) => (
                   <button type="button" key={JSON.stringify([owner.id,claim.id])}
                     className="mr-3 text-[#137975] underline" onClick={() => { resetFilters(); jump(owner.id,index); }}>
@@ -1002,27 +1034,13 @@ export default function AuctionDistributionIntake() {
                   부분 전세권 사건입니다. 매각대금에는 해당 부분에 배정된 금액을 입력하고 그 재원에 참가하는 채권만 등록하세요. 이미 공제한 비용은 다시 입력하지 마세요.
                 </p>
               )}
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                 <Field
                   label="매각대금"
                   type="money"
                   value={data.salePrice}
                   onChange={(value) => updateCase('salePrice', value)}
                 />
-                {autoFund ? (
-                  <div className="min-w-0 text-[13px]">
-                    기타 배당재원 · 자동 합산
-                    <div className="mt-1 font-bold">{!data.otherProceeds || invalidAmount(data.otherProceeds)
-                      ? '금액 확인 필요' : won(BigInt(data.otherProceeds))}</div>
-                  </div>
-                ) : (
-                  <Field
-                    label="기타 배당재원 (빈칸=0원)"
-                    type="money"
-                    value={data.otherProceeds}
-                    onChange={(value) => updateCase('otherProceeds', value)}
-                  />
-                )}
                 <Field
                   label="집행비용 (빈칸=0원)"
                   type="money"
@@ -1036,41 +1054,73 @@ export default function AuctionDistributionIntake() {
                   </strong>
                 </div>
               </div>
-              <details className="case-extra" open={autoFund || excessDetails || details.some(invalidAmount)}>
-                <summary>기타 배당재원 세부내역 <span>{autoFund ? '자동 합산' : details.some(Boolean) ? '총액 내 명세 입력됨' : '선택'}</span></summary>
-                <div className="my-2 flex flex-wrap items-center gap-3 text-[13px]">
-                  <label className="flex items-center gap-2">
-                    <input type="checkbox" checked={autoFund}
-                      disabled={details.some(invalidAmount) || invalidAmount(extraFund) || invalidAmount(data.otherProceeds)}
-                      onChange={e => {
-                        if (!e.target.checked) return setExtraFund(undefined);
-                        if (difference > 0n && !window.confirm('기존 총액 중 명세에 없는 ' + won(difference) +
-                          '을 기타(미분류)에 유지합니다. 이미 총액에 포함된 금액을 구분하려면 취소 후 명세만 입력하세요.')) return;
-                        editFunds(details, difference > 0n ? String(difference) : '');
-                      }} />
-                    세부 금액으로 총액 자동 합산
-                  </label>
-                  <p className="text-xs text-[#4b6086]">{autoFund
-                    ? '아래 다섯 금액만 합산합니다. 해제하면 현재 합계가 총액으로 유지됩니다.'
-                    : '위 총액에 포함된 금액을 구분합니다. 총액을 모르면 자동 합산을 켜세요.'}</p>
+              <div className="space-y-2 rounded-[4px] border border-[#dce2e8] bg-[#f8fafb] p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[#17365d]">
+                    기타 배당재원{' '}
+                    <span className="font-normal text-[#4b6086]">(선택 · 빈칸=0원 · 자동 합산)</span>
+                  </span>
+                  <span className="text-xs font-semibold text-[#17365d] tabular-nums">
+                    합계{' '}
+                    {invalidAmount(data.otherProceeds) || details.some(invalidAmount) || invalidAmount(extraFund)
+                      ? '확인 필요'
+                      : won(BigInt(data.otherProceeds || '0'))}
+                  </span>
                 </div>
-                <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
-                  {fundLabels.map((label,i) => <Field key={label} type="money" label={label} value={details[i]}
-                    onChange={v => editFunds(details.map((amount,j) => i === j ? v : amount))} />)}
-                  {autoFund ? <Field label="기타(미분류)" type="money" value={extraFund} onChange={v => editFunds(details,v)} />
-                    : <p className="self-center text-xs">기타(미분류) {excessDetails || caseMoneyError ? '확인 필요' : won(difference)}</p>}
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                  {fundLabels.map((label, i) => (
+                    <Field
+                      key={label}
+                      type="money"
+                      label={label}
+                      value={details[i]}
+                      onChange={(v) => editFunds(details.map((amount, j) => (i === j ? v : amount)))}
+                    />
+                  ))}
+                  <Field
+                    label="기타(미분류)"
+                    type="money"
+                    value={extraFund}
+                    onChange={(v) => editFunds(details, v)}
+                  />
                 </div>
-                {autoFund && invalidAmount(data.otherProceeds) && <p role="alert">합계가 15자리를 넘습니다. 세부 금액을 줄여 주세요.</p>}
-                {excessDetails && !caseMoneyError && <p role="alert" className="text-sm text-red-700">
-                  세부 금액이 총액을 {won(-difference)} 초과했습니다. 총액 또는 세부 금액을 수정하세요.</p>}
-              </details>
-              {unified && <PoolFields data={data} change={distributionPools =>
-                change(current => ({
-                  ...current, distributionPools,
-                  creditors: distributionPools ? current.creditors : current.creditors.map(creditor => ({
-                    ...creditor, claims: creditor.claims.map(claim => ({ ...claim, poolLinks: undefined, poolTaxMode: undefined })),
-                  })),
-                }))} />}
+                {!details.some(invalidAmount) && !invalidAmount(extraFund) && invalidAmount(data.otherProceeds) && (
+                  <p role="alert" className="text-xs text-red-700">
+                    합계가 15자리를 넘습니다. 세부 금액을 줄여 주세요.
+                  </p>
+                )}
+                {excessDetails && !caseMoneyError && (
+                  <p role="alert" className="text-xs text-red-700">
+                    세부 금액이 저장된 합계를 {won(-difference)} 초과했습니다. 금액을 다시 확인하세요.
+                  </p>
+                )}
+              </div>
+              {unified && (
+                <PoolFields
+                  data={data}
+                  onSyncTotals={(totals) => {
+                    const synced = syncOtherProceeds(data.fundDetails, totals.otherProceeds);
+                    setExtraFund(synced.extraFund);
+                    change((current) => ({ ...current, ...totals, fundDetails: synced.fundDetails }));
+                  }}
+                  change={(distributionPools) =>
+                    change((current) => ({
+                      ...current,
+                      distributionPools,
+                      creditors: distributionPools
+                        ? current.creditors
+                        : current.creditors.map((creditor) => ({
+                            ...creditor,
+                            claims: creditor.claims.map((claim) => ({
+                              ...claim,
+                              poolLinks: undefined,
+                              poolTaxMode: undefined,
+                            })),
+                          })),
+                    }))
+                  }
+                />
+              )}
             </section>
             <section className="scroll-mt-40 space-y-2.5 rounded-[4px] border border-[#dce2e8] bg-white p-3.5">
               <h2 className="flex items-center gap-1.5 border-b border-[#4b6086] pb-1 text-sm font-bold text-[#17365d]">
@@ -1079,7 +1129,7 @@ export default function AuctionDistributionIntake() {
               </h2>
 
               <p className="text-xs text-[#4b6086]">개시결정 등기일과 배당요구 종기는 필수입니다. 나머지 날짜가 필요한 경우 상단에 안내합니다.</p>
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
                 <Field
                   label="첫 경매개시결정 등기일"
                   type="date"
@@ -1143,8 +1193,18 @@ export default function AuctionDistributionIntake() {
               </div>
               <CaseBasis data={data} updateCase={updateCase} review={review} frozen={frozen} section="rules" />
             </section>
-            <SurplusFields rows={recipients} guide={shares}
-              onChange={rows => updateCase('surplusRecipients', rows.length ? rows : undefined)} />
+            {data.distributionPools && recipients.length === 0 ? (
+              <div className="rounded-[4px] border border-[#dce2e8] bg-[#f8fafb] px-3.5 py-2.5 text-xs leading-5 text-[#4b6086]">
+                <strong className="text-[#17365d]">잉여금 배분 설정</strong> · 매각물건별 배당 사용 중입니다. 각 물건 카드의 ‘잉여금 귀속자’(
+                {data.distributionPools.pools
+                  .map((pool, i) => `${pool.label || `물건 ${i + 1}`}: ${pool.recipient || '미입력'}`)
+                  .join(' · ')}
+                )가 적용됩니다.
+              </div>
+            ) : (
+              <SurplusFields rows={recipients} guide={shares}
+                onChange={rows => updateCase('surplusRecipients', rows.length ? rows : undefined)} />
+            )}
             <details
               open={ownershipOpen}
               className="case-extra rounded-[4px] border border-[#dce2e8] bg-white p-3.5"
@@ -1172,7 +1232,10 @@ export default function AuctionDistributionIntake() {
               </div>
             </details>
 
-            <details className="case-extra rounded border border-[#dce2e8] bg-white p-3.5">
+            <details
+              open={Boolean(data.propertyLabel.trim() || data.distributionNotes?.trim()) || undefined}
+              className="case-extra rounded border border-[#dce2e8] bg-white p-3.5"
+            >
               <summary className="cursor-pointer text-sm font-bold text-[#17365d]">배당표 출력정보 · 부동산 표시 및 각주 <span>{[data.propertyLabel.trim() && '부동산 표시 입력됨', data.distributionNotes?.trim() && '각주 입력됨'].filter(Boolean).join(' · ') || '선택'}</span></summary>
               <div className="mt-3">
                 <Field type="memo" rows={6} maxLength={propertyLabelLimit} label="부동산의 표시 (별지)" placeholder="물건별 소재지, 지번, 면적, 건물 내역 등을 입력하세요." value={data.propertyLabel} onChange={v => updateCase('propertyLabel', v)} />
@@ -1550,6 +1613,21 @@ export default function AuctionDistributionIntake() {
                             <span className="block break-all text-xs leading-5 text-[#4b6086]">
                               {title} · {check.errors.length || (claim.kind !== 'wage' && invalidAmount(value)) ? '금액 확인' : value ? won(BigInt(value)) : derivType === 'fullSubrogation' ? '전액 승계' : '금액 미입력'}
                             </span>
+                            {data.distributionPools && (() => {
+                              const poolLabels = (claim.poolLinks ?? []).map(
+                                (link) =>
+                                  data.distributionPools!.pools.find((p) => p.id === link.poolId)?.label || '이름 미입력',
+                              );
+                              return poolLabels.length > 0 ? (
+                                <span className="mt-0.5 inline-block rounded-[2px] border border-[#b9d9d7] bg-[#e2f2f1] px-1.5 py-0 text-[11px] font-medium text-[#0d5c59]">
+                                  {poolLabels.length === 1 ? poolLabels[0] : `${poolLabels[0]} 외 ${poolLabels.length - 1}`}
+                                </span>
+                              ) : (
+                                <span className="mt-0.5 inline-block rounded-[2px] border border-amber-200 bg-amber-50 px-1.5 py-0 text-[11px] font-medium text-amber-900">
+                                  물건 미연결
+                                </span>
+                              );
+                            })()}
                           </button>
                         );
                       })}

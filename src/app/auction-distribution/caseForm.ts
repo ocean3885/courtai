@@ -9,6 +9,34 @@ export function sumFunds(details: string[], extra: string) {
   return String(fields.reduce((sum, value) => sum + BigInt(value || 0), 0n));
 }
 
+export function initialExtraFund(otherProceeds: string | undefined, fundDetails: string[] | undefined): string {
+  if (invalidAmount(otherProceeds) || (fundDetails ?? []).some(invalidAmount)) return '';
+  const diff =
+    BigInt(otherProceeds || '0') - (fundDetails ?? []).reduce((sum, v) => sum + BigInt(v || '0'), 0n);
+  return diff > 0n ? String(diff) : '';
+}
+
+export function syncOtherProceeds(
+  currentDetails: string[] | undefined,
+  nextOtherProceeds: string,
+): { fundDetails: string[] | undefined; extraFund: string } {
+  const nextOther = invalidAmount(nextOtherProceeds) ? 0n : BigInt(nextOtherProceeds || '0');
+  const detailsValid = !(currentDetails ?? []).some(invalidAmount);
+  const detailSum = detailsValid
+    ? (currentDetails ?? []).reduce((sum, v) => sum + BigInt(v || '0'), 0n)
+    : 0n;
+  if (nextOther > 0n && detailsValid && detailSum <= nextOther) {
+    return {
+      fundDetails: currentDetails,
+      extraFund: nextOther > detailSum ? String(nextOther - detailSum) : '',
+    };
+  }
+  return {
+    fundDetails: undefined,
+    extraFund: nextOther > 0n ? String(nextOther) : '',
+  };
+}
+
 export function percentage(n: bigint, d: bigint) {
   const rounded = (n * 10000n + d / 2n) / d;
   if (!rounded && n) return '0.01% 미만';

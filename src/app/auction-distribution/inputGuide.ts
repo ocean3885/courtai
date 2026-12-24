@@ -151,7 +151,11 @@ export function claimGuide(c: AuctionClaimV2, d: AuctionCaseV2, catalog: Catalog
   };
   const defs = intakeFields[c.kind];
   const v = (key: string) => c.facts[key]?.value || '';
-  if ((c.kind === 'localTax' || c.kind === 'nationalTax') && (c.poolLinks?.length ?? 0) > 1) {
+  if (
+    (c.kind === 'localTax' || c.kind === 'nationalTax') &&
+    v('propertyTax') === 'yes' &&
+    (c.poolLinks?.length ?? 0) > 1
+  ) {
     need('당해세 배분 방식', c.poolTaxMode);
     if (c.poolTaxMode === 'manual') {
       for (const pool of d.distributionPools?.pools ?? []) {

@@ -67,7 +67,7 @@ test('연습 해설은 원본 기준으로 계산 과정을 설명하고 변경 
   assert.equal(new Set(lessonOrder).size, 29);
   assert.equal((list.match(/<button/g) || []).length, 29);
   assert.match(list, /28 · 별도 근저당 4건과 물건별 당해세 안분/);
-  assert.match(list, /29 · 특정 목록의 가압류 공탁과 신청인 잉여금/);
+  assert.match(list, /29 · 형식적 경매 · 가압류 공탁과 신청인 잉여금/);
   for (const id of lessonOrder) {
     const result = reviewDistribution(practice(id));
     const view = render(LessonReview, { id });

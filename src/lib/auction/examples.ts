@@ -556,8 +556,8 @@ function practiceAttachmentPool(number: 129) {
     ...data,
     editor: 'unified',
     rules: { ...newRules(), source, date: distributionDate, approval: '2026-04-01', sample: number },
-    caseNumber: '사례 ' + lessonNumber(number) + ' · ' + exampleNames[number],
-    auctionType: 'formal', location: '경기도 파주시', buildingType: 'other', coOwned: 'no', ownerName,
+    caseNumber: '사례 ' + lessonNumber(number) + ' · 형식적 경매',
+    auctionType: 'formal', applicantName: '신청인 갑', location: '경기도 파주시', buildingType: 'other', coOwned: 'no', ownerName,
     firstRegistrationDate: '2026-01-10', demandDeadline: '2026-03-31', salePaymentDate: '2026-05-10', distributionDate,
     salePrice: '13246000', otherProceeds: '11506', enforcementCost: '1919578',
     fundDetails: ['0', '0', '11506', '0'],
@@ -582,7 +582,7 @@ function practiceAttachmentPool(number: 129) {
       { id: 'attachment-holder', name: '저축은행', claims: [{
         ...emptyAuctionClaimV2('attachment', 'provisional'),
         claimedPrincipal: '27669386', claimedInterest: '0', claimedCosts: '0',
-        attachmentCaseNumber: '2025카단00001',
+        attachmentCaseNumber: '고양지원 2025카단00001',
         poolLinks: [{ poolId: 'listed' }],
         facts: facts({
           registrationDate: '2025-12-01', faceAmount: '27669386', ordinaryRight: 'yes',

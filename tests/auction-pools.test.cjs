@@ -47,8 +47,10 @@ test('법원표 사례 14 연습 입력은 가압류 공탁과 신청인 잉여�
   assert.equal(result.pools[1].input.fundDetails, undefined);
   const xml = new TextDecoder().decode(readZipEntries(distributionHwpx(pages))
     .find(file => file.name === 'Contents/section0.xml').data);
-  for (const value of ['청산을 위한 형식적 경매', '목록 1 · 배당표', '그 밖의 목록 · 배당표', '4,549,886', '6,767,832', '신청인 갑'])
+  for (const value of ['청산을 위한 형식적 경매', '목록 1 · 배당표', '그 밖의 목록 · 배당표', '4,549,886', '6,767,832', '신청인 갑', '고양지원 2025카단00001'])
     assert.ok(xml.includes(value), value);
+  assert.ok(!xml.includes('사건번호 · 사례 29'));
+  assert.ok(!xml.includes('… (별지)'));
   assert.ok(!xml.includes('기타 (미분류)'));
   const printedText = [...xml.matchAll(/<hp:t>([^<]*)<\/hp:t>/g)].map(match => match[1]).join('').replace(/\s+/g, '');
   assert.ok(printedText.includes('매각대금이자금11,506'));
@@ -213,4 +215,376 @@ test('당해세 안분의 동률 단수는 재원 순서와 무관하며 0원 �
   assert.deepEqual(requireDraft(reversed), requireDraft(initial));
   assert.deepEqual(reversed.pools.map(item => [item.id, item.result.taxAllocation.amount]), [['a', 1n], ['b', 0n]]);
   assert.equal(reversed.reviews[0].excluded, false);
+});
+
+test('PoolFields SSR: 기타 재원 요약 표시, 입력 순서 일치, 총액 불일치 시 맞추기 버튼 노출', () => {
+  const React = require('react');
+  const { renderToStaticMarkup } = require('react-dom/server');
+  const { PoolFields, nextPoolIndex } = load('src/app/auction-distribution/PoolFields.tsx');
+
+  assert.equal(nextPoolIndex([pool('1', { label: '물건 1' }), pool('3', { label: '물건 3' })]), 2);
+  assert.equal(nextPoolIndex([pool('1', { label: '물건 1' }), pool('2', { label: '물건 2' })]), 3);
+
+  const data = practice(129);
+  const matchedHtml = renderToStaticMarkup(
+    React.createElement(PoolFields, { data, change: () => {}, onSyncTotals: () => {} }),
+  );
+  assert.ok(matchedHtml.indexOf('>물건명<') < matchedHtml.indexOf('>매각대금 (원)<'));
+  assert.ok(matchedHtml.indexOf('>매각대금 (원)<') < matchedHtml.indexOf('>기타 재원 (선택) (원)<'));
+  assert.ok(matchedHtml.indexOf('>기타 재원 (선택) (원)<') < matchedHtml.indexOf('>집행비용 (선택) (원)<'));
+  assert.match(matchedHtml, /title="연결된 채권 2건\(파주시, 저축은행\) 해제 후 삭제 가능"/);
+  assert.match(matchedHtml, /<strong>물건 합계:<\/strong> 대금 13,246,000원 \+ 기타 11,506원 − 비용 1,919,578원 = <strong>배당 가능액 11,337,928원<\/strong>/);
+  assert.doesNotMatch(matchedHtml, /물건별 합계로 전체 배당재원 맞추기/);
+
+  // 빈 기타 재원·집행비용은 0원으로 처리
+  const blankOptional = {
+    ...data,
+    otherProceeds: '0',
+    enforcementCost: '0',
+    distributionPools: {
+      mode: 'manual',
+      pools: [
+        { ...data.distributionPools.pools[0], salePrice: '6000000', otherProceeds: '', enforcementCost: '' },
+        { ...data.distributionPools.pools[1], salePrice: '7246000', otherProceeds: '', enforcementCost: '' },
+      ],
+    },
+  };
+  const blankResolved = resolvePoolFunds(blankOptional);
+  assert.ok(blankResolved.amounts);
+  assert.equal(blankResolved.amounts[0].other, 0n);
+  assert.equal(blankResolved.amounts[0].cost, 0n);
+
+  const mismatched = {
+    ...data,
+    distributionPools: {
+      ...data.distributionPools,
+      pools: [
+        { ...data.distributionPools.pools[0], salePrice: '7000000' },
+        data.distributionPools.pools[1],
+      ],
+    },
+  };
+  const mismatchedHtml = renderToStaticMarkup(
+    React.createElement(PoolFields, { data: mismatched, change: () => {}, onSyncTotals: () => {} }),
+  );
+  assert.match(mismatchedHtml, /물건별 합계로 전체 배당재원 맞추기/);
+
+  // ratio 모드는 기타 재원 0원·귀속자 입력 완료 시 물건명·감정가격 2개 입력칸만 기본 노출(행별 배당가능액·연결 열 제외)
+  const ratioCompactData = {
+    ...data,
+    salePrice: '100000000',
+    otherProceeds: '0',
+    enforcementCost: '5000000',
+    distributionPools: {
+      mode: 'ratio',
+      pools: [
+        pool('a', { ratio: '60000000', otherProceeds: '' }),
+        pool('b', { ratio: '40000000', otherProceeds: '' }),
+      ],
+    },
+  };
+  const ratioCompactHtml = renderToStaticMarkup(
+    React.createElement(PoolFields, { data: ratioCompactData, change: () => {} }),
+  );
+  assert.match(ratioCompactHtml, /감정가격 \(비율 기준\)/);
+  assert.match(ratioCompactHtml, /aria-label="귀속자 변경"/);
+  assert.doesNotMatch(ratioCompactHtml, />배당 가능액</);
+  assert.doesNotMatch(ratioCompactHtml, />연결 채권</);
+  assert.doesNotMatch(ratioCompactHtml, /기타 재원 \(선택 · 비우면 비율 안분\)/);
+  assert.doesNotMatch(ratioCompactHtml, /기타 재원을 모두 비우면/);
+  assert.doesNotMatch(ratioCompactHtml, />잉여금 귀속자</);
+
+  // ratio 모드에서 사건 기타 배당재원이 있으면 기타 재원 입력칸 표시, 귀속자가 비어 있어도 1행 유지(변경 버튼으로 펼침)
+  const ratioWithOtherData = {
+    ...ratioCompactData,
+    otherProceeds: '1000000',
+    distributionPools: {
+      mode: 'ratio',
+      pools: [
+        pool('a', { ratio: '60000000', otherProceeds: '', recipient: '' }),
+        pool('b', { ratio: '40000000', otherProceeds: '' }),
+      ],
+    },
+  };
+  const ratioWithOtherHtml = renderToStaticMarkup(
+    React.createElement(PoolFields, { data: ratioWithOtherData, change: () => {} }),
+  );
+  assert.match(ratioWithOtherHtml, /기타 재원 \(선택 · 비우면 비율 안분\)/);
+  assert.match(ratioWithOtherHtml, /기타 재원을 모두 비우면/);
+  assert.match(ratioWithOtherHtml, />미입력</);
+  assert.doesNotMatch(ratioWithOtherHtml, />잉여금 귀속자</);
+  assert.match(ratioWithOtherHtml, /aria-label="귀속자 변경"/);
+});
+
+test('PoolLinks SSR: 단일·복수 물건 선택이 동일한 칩 UI와 선택 방식 안내로 렌더링된다', () => {
+  const React = require('react');
+  const { renderToStaticMarkup } = require('react-dom/server');
+  const { PoolLinks } = load('src/app/auction-distribution/PoolFields.tsx');
+
+  const data = practice(129);
+  const taxClaim = data.creditors[0].claims[0];
+  const provClaim = data.creditors[1].claims[0];
+  const mortgageData = practice(128);
+  const mortgageClaim = mortgageData.creditors[1].claims[0];
+  const generalClaim = { ...provClaim, kind: 'general' };
+  const tenantClaim = { ...provClaim, kind: 'housingTenant' };
+
+  const provHtml = renderToStaticMarkup(
+    React.createElement(PoolLinks, { config: data.distributionPools, claim: provClaim, change: () => {}, confirm: () => {} }),
+  );
+  assert.match(provHtml, /복수 선택 가능/);
+  assert.match(provHtml, /class="sr-only" type="checkbox"/);
+  assert.match(provHtml, /전체 물건 선택/);
+  assert.match(provHtml, /aria-hidden="true"[^>]*>✓</);
+
+  const generalHtml = renderToStaticMarkup(
+    React.createElement(PoolLinks, { config: data.distributionPools, claim: generalClaim, change: () => {}, confirm: () => {} }),
+  );
+  assert.match(generalHtml, /class="sr-only" type="checkbox"/);
+  assert.match(generalHtml, /전체 물건 선택/);
+
+  const tenantHtml = renderToStaticMarkup(
+    React.createElement(PoolLinks, { config: data.distributionPools, claim: tenantClaim, change: () => {}, confirm: () => {} }),
+  );
+  assert.match(tenantHtml, /1개 선택/);
+  assert.match(tenantHtml, /class="sr-only" type="radio"/);
+
+  const taxHtml = renderToStaticMarkup(
+    React.createElement(PoolLinks, { config: data.distributionPools, claim: taxClaim, change: () => {}, confirm: () => {} }),
+  );
+  assert.match(taxHtml, /복수 선택 가능 \(당해세 안분\)/);
+  assert.match(taxHtml, /class="sr-only" type="checkbox"/);
+
+  const mortgageHtml = renderToStaticMarkup(
+    React.createElement(PoolLinks, { config: mortgageData.distributionPools, claim: mortgageClaim, change: () => {}, confirm: () => {} }),
+  );
+  assert.match(mortgageHtml, /복수 선택 가능 \(공동저당\)/);
+  assert.match(mortgageHtml, /class="sr-only" type="checkbox"/);
+});
+
+test('비율 안분 모드는 물건별 기타 재원이 모두 비어 있으면 사건 기타 배당재원을 감정가격 비율로 자동 안분한다', () => {
+  const data = scenario([], { salePrice: '100', otherProceeds: '10', enforcementCost: '0' });
+  data.distributionPools = {
+    mode: 'ratio',
+    pools: [
+      pool('a', { ratio: '60', otherProceeds: '' }),
+      pool('b', { ratio: '40', otherProceeds: '' }),
+    ],
+  };
+  const resolved = resolvePoolFunds(data);
+  assert.ok(resolved.amounts, resolved.issue);
+  assert.deepEqual(
+    resolved.amounts.map(item => [item.pool.id, item.sale, item.other, item.available]),
+    [['a', 60n, 6n, 66n], ['b', 40n, 4n, 44n]],
+  );
+  // 하나라도 명시하면 수동 합계 검증 적용
+  data.distributionPools.pools[0].otherProceeds = '7';
+  assert.match(resolvePoolFunds(data).issue, /합계/);
+});
+
+test('다중 당해세(재산세 + 종합부동산세) 2건을 동시에 물건별 배분한다', () => {
+  const data = scenario([
+    right('localTax', {
+      propertyTax: 'yes', taxItem: '재산세', taxPrincipal: '1000000', collectionAmount: '1000000',
+    }, { claimedPrincipal: '1000000' }),
+    right('nationalTax', {
+      propertyTax: 'yes', taxItem: '종합부동산세', taxPrincipal: '2000000', collectionAmount: '2000000',
+    }, { claimedPrincipal: '2000000' }),
+    right('mortgage', { registrationDate: '2022-01-01', securedPrincipal: '50000000', maximumAmount: '60000000' }),
+    right('mortgage', { registrationDate: '2022-02-01', securedPrincipal: '50000000', maximumAmount: '60000000' }),
+  ], { salePrice: '100000000', otherProceeds: '0', enforcementCost: '0', ownerName: '갑', debtorName: '갑' });
+  data.distributionPools = {
+    mode: 'ratio',
+    pools: [pool('a', { ratio: '60', otherProceeds: '' }), pool('b', { ratio: '40', otherProceeds: '' })],
+  };
+  const [localTax, nationalTax, mA, mB] = data.creditors.map(c => c.claims[0]);
+  localTax.poolLinks = [{ poolId: 'a' }, { poolId: 'b' }];
+  localTax.poolTaxMode = 'ratio';
+  nationalTax.poolLinks = [{ poolId: 'a' }, { poolId: 'b' }];
+  nationalTax.poolTaxMode = 'manual';
+  nationalTax.poolLinks[0].taxShare = '1500000';
+  nationalTax.poolLinks[1].taxShare = '500000';
+  mA.poolLinks = [{ poolId: 'a' }];
+  mB.poolLinks = [{ poolId: 'b' }];
+
+  const result = review(data);
+  const draft = requireDraft(result);
+  assert.equal(result.sharedTaxes.length, 2);
+  assert.deepEqual(
+    result.pools[0].result.taxAllocations.map(t => t.amount),
+    [600000n, 1500000n],
+  );
+  assert.deepEqual(
+    result.pools[1].result.taxAllocations.map(t => t.amount),
+    [400000n, 500000n],
+  );
+  assert.equal(draft.distributed, 3000000n + 50000000n + 39100000n);
+  assert.equal(draft.remainder, 7900000n);
+});
+
+test('복수 공동저당 2건은 선순위부터 순차 동시배당하고 교차 순위는 보류한다', () => {
+  const data = scenario([
+    right('mortgage', { registrationDate: '2020-01-01', securedPrincipal: '20000000', maximumAmount: '30000000' }),
+    right('mortgage', { registrationDate: '2021-01-01', jointMortgage: 'yes', securedPrincipal: '30000000', maximumAmount: '40000000' }),
+    right('mortgage', { registrationDate: '2022-01-01', jointMortgage: 'yes', securedPrincipal: '40000000', maximumAmount: '50000000' }),
+  ], { salePrice: '100000000', otherProceeds: '0', enforcementCost: '0', ownerName: '갑', debtorName: '갑' });
+  const pools = [pool('a', { ratio: '60', otherProceeds: '' }), pool('b', { ratio: '40', otherProceeds: '' })];
+  data.distributionPools = { mode: 'ratio', pools, jointConfirmed: true };
+  const [seniorA, j1, j2] = data.creditors.map(c => c.claims[0]);
+  seniorA.poolLinks = [{ poolId: 'a' }];
+  // A: 60M - 20M = 40M, B: 40M -> j1 (30M) splits 15M / 15M
+  // After j1: A: 25M, B: 25M -> j2 (40M) splits 20M / 20M, leaving 5M / 5M remainder
+  j1.poolLinks = [
+    { poolId: 'a', registrationDate: '2021-01-01' },
+    { poolId: 'b', registrationDate: '2021-01-01' },
+  ];
+  j2.poolLinks = [
+    { poolId: 'a', registrationDate: '2022-01-01' },
+    { poolId: 'b', registrationDate: '2022-01-01' },
+  ];
+  const result = review(data);
+  const draft = requireDraft(result);
+  assert.deepEqual(
+    result.pools[0].joints.map(j => [j.capacity, j.allocation]),
+    [[40000000n, 15000000n], [25000000n, 20000000n]],
+  );
+  assert.deepEqual(
+    result.pools[1].joints.map(j => [j.capacity, j.allocation]),
+    [[40000000n, 15000000n], [25000000n, 20000000n]],
+  );
+  assert.equal(draft.remainder, 10000000n);
+
+  // 물건별 선후순위 교차 시 안전 보류
+  j1.poolLinks[1].registrationDate = '2023-01-01';
+  const crossed = review(data);
+  assert.equal(crossed.draft, undefined);
+  assert.match(crossed.issues.join(' '), /교차/);
+});
+
+test('다물건 최우선 임금은 공동저당 전에 경매대가 비율로 안분한다', () => {
+  const data = scenario([
+    right('wage', {
+      employerName: '갑',
+      employerProperty: 'yes',
+      workerProof: 'yes',
+      lastThreeMonths: '10000000',
+      subrogatedAmount: '4000000',
+      subrogatedBy: '근로복지공단',
+      paymentDate: '2024-02-10',
+      agencyProof: 'yes',
+    }, { claimedPrincipal: '10000000' }),
+    right('mortgage', { registrationDate: '2021-01-01', jointMortgage: 'yes', securedPrincipal: '50000000', maximumAmount: '60000000' }),
+  ], { salePrice: '100000000', otherProceeds: '0', enforcementCost: '0', ownerName: '갑', debtorName: '갑' });
+  data.distributionPools = {
+    mode: 'ratio',
+    pools: [pool('a', { ratio: '60', otherProceeds: '' }), pool('b', { ratio: '40', otherProceeds: '' })],
+    jointConfirmed: true,
+  };
+  const [wage, joint] = data.creditors.map(c => c.claims[0]);
+  wage.poolLinks = [{ poolId: 'a' }, { poolId: 'b' }];
+  joint.poolLinks = [
+    { poolId: 'a', registrationDate: '2021-01-01' },
+    { poolId: 'b', registrationDate: '2021-01-01' },
+  ];
+  const result = review(data);
+  const draft = requireDraft(result);
+  assert.deepEqual(
+    result.pools.map(p => p.result.draft.rows.filter(r => r.kind === 'firstWage').map(r => [r.paid, r.agency])),
+    [[[6000000n, 2400000n]], [[4000000n, 1600000n]]],
+  );
+  // After firstWage: A has 54M, B has 36M -> joint (50M) splits 30M / 20M
+  assert.deepEqual(
+    result.pools.map(p => [p.joint.capacity, p.joint.allocation]),
+    [[54000000n, 30000000n], [36000000n, 20000000n]],
+  );
+  assert.equal(draft.remainder, 40000000n);
+});
+
+test('안A 공통 일반채권: 부족 재원·잉여 재원 혼재 시 잔여금을 재배분해 이중배당과 부당 잉여금을 막는다', () => {
+  // Pool A: 30M (single general 30M + shared general 20M -> tight!)
+  // Pool B: 50M (shared general 20M only -> surplus!)
+  const data = scenario([
+    right('general', {}, { claimedPrincipal: '30000000' }),
+    right('general', {}, { claimedPrincipal: '20000000' }),
+  ], { salePrice: '80000000', otherProceeds: '0', enforcementCost: '0' });
+  data.distributionPools = {
+    mode: 'manual',
+    pools: [
+      pool('a', { salePrice: '30000000', enforcementCost: '0', otherProceeds: '0' }),
+      pool('b', { salePrice: '50000000', enforcementCost: '0', otherProceeds: '0' }),
+    ],
+  };
+  const [singleA, sharedAB] = data.creditors.map(c => c.claims[0]);
+  singleA.poolLinks = [{ poolId: 'a' }];
+  sharedAB.poolLinks = [{ poolId: 'a' }, { poolId: 'b' }];
+
+  const result = review(data);
+  const draft = requireDraft(result);
+  const sharedKey = JSON.stringify([data.creditors[1].id, sharedAB.id]);
+  const sharedPaid = draft.rows.filter(r => r.claimKey === sharedKey).reduce((s, r) => s + r.paid, 0n);
+  // 공통 일반채권자는 합계 20,000,000원 전액(이중배당 없음) 수령하고 Pool B의 잉여금에서 부족분을 채움
+  assert.equal(sharedPaid, 20000000n);
+  assert.equal(draft.distributed + draft.remainder, 80000000n);
+  assert.equal(result.pools[0].result.draft.remainder, 0n);
+  // Pool A 단독 채권자는 비율(30:50) 기준 24,000,000원 유지, 부족분 1,500,000원은 Pool B 잉여금에서 충당
+  const singleKey = JSON.stringify([data.creditors[0].id, singleA.id]);
+  assert.equal(result.pools[0].result.draft.rows.find(r => r.claimKey === singleKey).paid, 24000000n);
+  assert.equal(result.pools[0].result.draft.rows.find(r => r.claimKey === sharedKey).paid, 6000000n);
+  assert.equal(result.pools[1].result.draft.rows.find(r => r.claimKey === sharedKey).paid, 14000000n);
+  assert.equal(result.pools[1].result.draft.remainder, 36000000n);
+  assert.ok(result.pools[1].sharedAllocations.some(s => s.key === sharedKey));
+});
+
+test('안A 공통 일반채권: 양 물건 모두 부족할 때 잔여 재원 비율로 안분하며 순서를 바꿔도 결과가 같다', () => {
+  const data = scenario([
+    right('general', {}, { claimedPrincipal: '40000000' }),
+    right('general', {}, { claimedPrincipal: '100000000' }),
+  ], { salePrice: '100000000', otherProceeds: '0', enforcementCost: '0' });
+  const pools = [
+    pool('a', { ratio: '60', otherProceeds: '' }),
+    pool('b', { ratio: '40', otherProceeds: '' }),
+  ];
+  data.distributionPools = { mode: 'ratio', pools };
+  const [singleA, sharedAB] = data.creditors.map(c => c.claims[0]);
+  singleA.poolLinks = [{ poolId: 'a' }];
+  sharedAB.poolLinks = [{ poolId: 'a' }, { poolId: 'b' }];
+
+  const first = review(data);
+  const firstDraft = requireDraft(first);
+  const sharedKey = JSON.stringify([data.creditors[1].id, sharedAB.id]);
+  const firstSharedPaid = firstDraft.rows.filter(r => r.claimKey === sharedKey).reduce((s, r) => s + r.paid, 0n);
+  // Pool A: cap 60M -> shared alloc 60M, Pool B: cap 40M -> shared alloc 40M
+  // Pool A distributes 60M between singleA (40M) & shared (60M) => 24M / 36M; Pool B gives 40M to shared => total 76M
+  assert.equal(firstSharedPaid, 76000000n);
+  assert.equal(firstDraft.remainder, 0n);
+  assert.equal(first.pools[0].result.draft.rows.find(r => r.claimKey !== sharedKey).paid, 24000000n);
+
+  data.distributionPools.pools = [...pools].reverse();
+  const second = review(data);
+  const secondDraft = requireDraft(second);
+  const secondSharedPaid = secondDraft.rows.filter(r => r.claimKey === sharedKey).reduce((s, r) => s + r.paid, 0n);
+  assert.equal(secondSharedPaid, firstSharedPaid);
+});
+
+test('다물건 일반 조세(비당해세)가 공동저당보다 선순위이면 안전하게 보류한다', () => {
+  const data = scenario([
+    right('localTax', {
+      propertyTax: 'no', taxItem: '취득세', statutoryDate: '2020-01-01', taxPrincipal: '10000000', collectionAmount: '10000000',
+    }, { claimedPrincipal: '10000000' }),
+    right('mortgage', { registrationDate: '2021-01-01', jointMortgage: 'yes', securedPrincipal: '50000000', maximumAmount: '60000000' }),
+  ], { salePrice: '100000000', otherProceeds: '0', enforcementCost: '0', ownerName: '갑', debtorName: '갑' });
+  data.distributionPools = {
+    mode: 'ratio',
+    pools: [pool('a', { ratio: '60', otherProceeds: '' }), pool('b', { ratio: '40', otherProceeds: '' })],
+    jointConfirmed: true,
+  };
+  const [tax, joint] = data.creditors.map(c => c.claims[0]);
+  tax.poolLinks = [{ poolId: 'a' }, { poolId: 'b' }];
+  joint.poolLinks = [
+    { poolId: 'a', registrationDate: '2021-01-01' },
+    { poolId: 'b', registrationDate: '2021-01-01' },
+  ];
+  const result = review(data);
+  assert.equal(result.draft, undefined);
+  assert.match(result.issues.join(' '), /선순위|별도 검토/);
 });

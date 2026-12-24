@@ -157,10 +157,38 @@ function buildSingleSheet(data: AuctionCaseV2, result: AuctionReview, pool?: Poo
   if (draft.rows.some(p => p.paid && (p.derivativeKind || p.substitute || p.agency || p.recipient))) {
     notes.push('실제 수령인별 예상 지급액 (공탁액 제외)', ...(draft.payouts ?? []).map(p => p.name + '   ' + amount(p.amount) + '원'));
   }
-  if (pool?.joint) notes.push(
-    '공동저당 동시배당 · 선순위 공제 후 경매대가 ' + amount(pool.joint.capacity) + '원 · 할당액 ' + amount(pool.joint.allocation) + '원',
-  );
-  if (result.taxAllocation) notes.push('이 물건의 당해세 부담액 · ' + amount(result.taxAllocation.amount) + '원');
+  if (pool?.joints?.length === 1) {
+    notes.push(
+      '공동저당 동시배당 · 선순위 공제 후 경매대가 ' + amount(pool.joints[0].capacity) + '원 · 할당액 ' + amount(pool.joints[0].allocation) + '원',
+    );
+  } else if ((pool?.joints?.length ?? 0) > 1) {
+    for (const j of pool!.joints!) {
+      notes.push(
+        j.name + ' · 공동저당 동시배당 · 선순위 공제 후 경매대가 ' + amount(j.capacity) + '원 · 할당액 ' + amount(j.allocation) + '원',
+      );
+    }
+  } else if (pool?.joint) {
+    notes.push(
+      '공동저당 동시배당 · 선순위 공제 후 경매대가 ' + amount(pool.joint.capacity) + '원 · 할당액 ' + amount(pool.joint.allocation) + '원',
+    );
+  }
+  if (result.taxAllocations?.length === 1) {
+    notes.push('이 물건의 당해세 부담액 · ' + amount(result.taxAllocations[0].amount) + '원');
+  } else if ((result.taxAllocations?.length ?? 0) > 1) {
+    for (const tax of result.taxAllocations!) {
+      notes.push((tax.name || '당해세') + ' · 이 물건의 당해세 부담액 · ' + amount(tax.amount) + '원');
+    }
+  } else if (result.taxAllocation) {
+    notes.push('이 물건의 당해세 부담액 · ' + amount(result.taxAllocation.amount) + '원');
+  }
+  if (pool?.sharedAllocations?.length) {
+    for (const s of pool.sharedAllocations) {
+      notes.push(
+        (s.kind === 'firstWage' ? '최우선 임금 다물건 안분 · ' : '공통 참가 배분 · ') +
+        s.name + ' · 이 물건 배정 ' + amount(s.allocated) + '원 (배당 ' + amount(s.paid) + '원 / 전체 ' + amount(s.total) + '원)',
+      );
+    }
+  }
   return { tables, headerNotes, notes, reference };
 }
 
@@ -171,8 +199,9 @@ export function distributionPages(data: AuctionCaseV2, result: AuctionReview, po
     const headerNotes = new Set<string>();
     const notes: string[] = [];
     let reference = '';
-    if (result.sharedTax) {
-      notes.push('사건 전체 당해세 배분 대상액 · ' + result.sharedTax.name + ' · ' + amount(result.sharedTax.total) + '원');
+    const sharedTaxes = result.sharedTaxes?.length ? result.sharedTaxes : result.sharedTax ? [result.sharedTax] : [];
+    for (const tax of sharedTaxes) {
+      notes.push('사건 전체 당해세 배분 대상액 · ' + tax.name + ' · ' + amount(tax.total) + '원');
     }
     for (const item of result.pools) {
       const built = buildSingleSheet({ ...item.input, distributionNotes: undefined, propertyLabel: '' }, item.result, item);

@@ -1,4 +1,5 @@
 import { apportionWon } from '../apportion-won';
+import { apportionByWeights, apportionCapped, orderJointMortgages, scalePartsToAmount } from './multi-pool';
 import { resolvePoolFunds, sumPoolAmounts } from './pool-funds';
 import { participation } from './participation';
 import { evaluateSurplusShares } from './surplus';
@@ -631,13 +632,37 @@ function splitTenants(tenants: Tenant[], parts: Part[], available: bigint, data:
   });
 }
 
-type TaxAllocation = { key: string; total: bigint; amount: bigint; principal: bigint };
+export type TaxAllocation = { key: string; name?: string; total: bigint; amount: bigint; principal: bigint };
+export type JointPoolAllocation = { key: string; name: string; capacity: bigint; allocation: bigint };
+export type SharedPoolAllocation = {
+  key: string;
+  name: string;
+  kind: 'firstWage' | 'shared';
+  total: bigint;
+  allocated: bigint;
+  paid: bigint;
+};
+type SharedAllocationInput = {
+  key: string;
+  name: string;
+  kind: 'firstWage' | 'shared';
+  amount: bigint;
+  total: bigint;
+  partKinds: readonly PartKind[];
+  agency?: bigint;
+};
 
 function reviewSingle(data: AuctionCaseV2, catalog: Catalog, options?: {
   pool?: boolean;
   jointAllocation?: { key: string; amount: bigint };
+  jointAllocations?: Array<{ key: string; amount: bigint }>;
   taxAllocation?: TaxAllocation;
+  taxAllocations?: TaxAllocation[];
+  sharedAllocations?: SharedAllocationInput[];
 }) {
+  const allTaxes = options?.taxAllocations ?? (options?.taxAllocation ? [options.taxAllocation] : []);
+  const allJoints = options?.jointAllocations ?? (options?.jointAllocation ? [options.jointAllocation] : []);
+  const allShared = options?.sharedAllocations ?? [];
   const issues: string[] = [], reviews: Review[] = [], parts: Part[] = [], tenants: Tenant[] = [], pendingDerivatives: PendingDerivative[] = [];
   const comparisons: Comparison[] = [];
   const valid = validateAuctionCaseV2(data);
@@ -645,7 +670,9 @@ function reviewSingle(data: AuctionCaseV2, catalog: Catalog, options?: {
   const proceeds=fund?.gross??0n, cost=fund?.cost??0n, available=fund?.available??0n;
   const detailed=valid&&data.editor==='unified'?reviewClaimRows(data):null;
   const result = { detailed, standard:catalogLabel(catalog), issues, reviews, comparisons, proceeds, cost, available,
-    taxAllocation: options?.taxAllocation, draft: undefined as ReturnType<typeof rankAndAllocate> };
+    taxAllocation: allTaxes.length === 1 ? allTaxes[0] : undefined,
+    taxAllocations: allTaxes.length ? allTaxes : undefined,
+    draft: undefined as ReturnType<typeof rankAndAllocate> };
   if (!valid) { issues.push('날짜·금액·입력 형식 또는 저장 한도를 확인하세요.'); return result; }
   if ((!options?.pool && !money(data.salePrice)) || !data.otherProceeds || !data.enforcementCost || fund?.available === undefined)
     issues.push('매각대금·기타 재원·집행비용을 확인하세요. 없는 항목은 0원으로 입력하세요.');
@@ -739,18 +766,17 @@ function reviewSingle(data: AuctionCaseV2, catalog: Catalog, options?: {
     parentPart.derivativeClaimKey = item.review.key;
     parentReview.reasons.push(item.review.name + ' (' + derivativeKindLabel(item.subType) + ') 연결 · 배당액 수령인 재분배 반영');
   }
-  if (options?.taxAllocation) {
-    const { key, total, amount } = options.taxAllocation;
+  for (const { key, total, amount } of allTaxes) {
     const review = reviews.find(row => row.key === key)!;
     const index = parts.findIndex(row => row.claimKey === key);
     const part = parts[index];
     // Run the standard checks on the full claim before narrowing its amount in this pool.
     if (review.excluded || review.reported !== total || review.admitted !== total ||
         part?.kind !== 'propertyTax' || part.claim !== total) {
-      review.issues.push('교부청구로 전액 인정된 당해세만 여러 재원에 배분할 수 있습니다.');
+      review.issues.push('교부청구로 전액 인정된 당해세만 여러 물건에 배분할 수 있습니다.');
     } else if (!review.issues.length) {
       review.reported = review.admitted = amount;
-      review.reasons.push('당해세 사건 전체 ' + formatWon(total) + ' · 이 재원 부담액 ' + formatWon(amount));
+      review.reasons.push('당해세 사건 전체 ' + formatWon(total) + ' · 이 물건 부담액 ' + formatWon(amount));
       if (amount) part.claim = part.unpaid = amount;
       else {
         parts.splice(index, 1);
@@ -770,15 +796,67 @@ function reviewSingle(data: AuctionCaseV2, catalog: Catalog, options?: {
   }
   splitTenants(tenants, parts, available, data, catalog);
   if (reviews.some(r => r.issues.length) || issues.length) return result;
-  if (options?.jointAllocation) {
-    const { key, amount } = options.jointAllocation;
-    const part = parts.find(row => row.claimKey === key)!;
-    const review = reviews.find(row => row.key === key)!;
-    part.claim = amount;
-    part.jointAllocated = true;
-    part.unpaid = amount;
-    review.admitted = amount;
-    review.reasons.push('공동저당 동시배당 · 재단별 할당액 ' + formatWon(amount));
+  for (const { key, amount } of allJoints) {
+    const index = parts.findIndex(row => row.claimKey === key && row.kind === 'mortgage');
+    const review = reviews.find(row => row.key === key);
+    if (!review || index < 0) continue;
+    const part = parts[index];
+    if (amount > 0n) {
+      part.claim = amount;
+      part.jointAllocated = true;
+      part.unpaid = amount;
+      review.admitted = amount;
+      review.reasons.push('공동저당 동시배당 · 물건별 할당액 ' + formatWon(amount));
+    } else {
+      parts.splice(index, 1);
+      review.admitted = 0n;
+      review.excluded = true;
+      review.reasons.push('공동저당 동시배당 · 이 물건 할당액 0원');
+    }
+  }
+  if (allShared.length) {
+    const removeParts = new Set<Part>();
+    const touchedKeys = new Set<string>();
+    for (const { key, kind, amount, total, partKinds, agency } of allShared) {
+      const review = reviews.find(row => row.key === key);
+      if (!review) continue;
+      const matching = parts.filter(p => p.claimKey === key && partKinds.includes(p.kind) && !removeParts.has(p));
+      if (!matching.length) continue;
+      const scaled = scalePartsToAmount(matching, amount);
+      let agencyRemaining = agency;
+      matching.forEach((part, idx) => {
+        const nextClaim = scaled[idx];
+        if (nextClaim <= 0n) {
+          removeParts.add(part);
+        } else {
+          part.claim = nextClaim;
+          part.unpaid = nextClaim;
+          if (kind === 'firstWage' && agencyRemaining !== undefined && part.agency !== undefined) {
+            const share = agencyRemaining > nextClaim ? nextClaim : agencyRemaining;
+            part.agency = share;
+            agencyRemaining -= share;
+          }
+        }
+      });
+      touchedKeys.add(key);
+      review.reasons.push(
+        kind === 'firstWage'
+          ? '최우선 임금 다물건 안분 · 전체 ' + formatWon(total) + ' 중 이 물건 ' + formatWon(amount)
+          : '공통 참가 채권 잔여 재원 비율 안분 · 전체 ' + formatWon(total) + ' 중 이 물건 ' + formatWon(amount),
+      );
+    }
+    if (removeParts.size) {
+      for (let i = parts.length - 1; i >= 0; i--) {
+        if (removeParts.has(parts[i])) parts.splice(i, 1);
+      }
+    }
+    for (const key of touchedKeys) {
+      const review = reviews.find(row => row.key === key);
+      if (!review) continue;
+      const admitted = sumPoolAmounts(parts.filter(p => p.claimKey === key).map(p => p.claim));
+      review.admitted = admitted;
+      if (admitted === 0n) review.excluded = true;
+    }
   }
   if (!parts.length) {
     if (!options?.pool) issues.push('배당할 권리가 없습니다.');
@@ -833,8 +911,17 @@ export type PoolReview = {
   input: AuctionCaseV2;
   result: SingleReview;
   joint?: { capacity: bigint; allocation: bigint };
+  joints?: JointPoolAllocation[];
+  sharedAllocations?: SharedPoolAllocation[];
 };
-export type AuctionReview = SingleReview & { pools?: PoolReview[]; sharedTax?: { name: string; total: bigint } };
+export type AuctionReview = SingleReview & {
+  pools?: PoolReview[];
+  sharedTax?: { name: string; total: bigint };
+  sharedTaxes?: Array<{ key: string; name: string; total: bigint }>;
+};
+
+const sharedMultiKinds = new Set(['wage', 'general', 'provisional', 'nationalTax', 'localTax', 'publicCharge']);
+const maxBig = (a: bigint, b: bigint) => (a > b ? a : b);
 
 export function reviewDistribution(data: AuctionCaseV2, catalog: Catalog = baseline): AuctionReview {
   if (!data.distributionPools) return reviewSingle(data, catalog);
@@ -843,7 +930,7 @@ export function reviewDistribution(data: AuctionCaseV2, catalog: Catalog = basel
   const result: AuctionReview = {
     detailed: null, standard: catalogLabel(catalog), issues: [], reviews: [], comparisons: [],
     proceeds: fund?.gross ?? 0n, cost: fund?.cost ?? 0n, available: fund?.available ?? 0n, draft: undefined,
-    taxAllocation: undefined, pools: [],
+    taxAllocation: undefined, taxAllocations: undefined, pools: [],
   };
   const fail = (message: string) => {
     result.issues.push(message);
@@ -853,45 +940,65 @@ export function reviewDistribution(data: AuctionCaseV2, catalog: Catalog = basel
   const resolved = resolvePoolFunds(data);
   if (!resolved.amounts) return fail(resolved.issue);
   if (data.coOwned !== 'no' || data.shareDetails.trim() || data.surplusRecipients?.length)
-    return fail('복수 재원은 단독 소유이며 재원마다 잉여금 귀속자가 한 명인 사건을 지원합니다.');
+    return fail('매각물건별 배당은 단독 소유이며 물건마다 잉여금 귀속자가 한 명인 사건을 지원합니다.');
   if (data.previousOwnerName || data.ownershipTransferDate || data.rules?.previousAcquired || data.rules?.arrears?.length)
-    return fail('복수 재원과 소유권 이전이 함께 있는 사건은 별도 검토가 필요합니다.');
+    return fail('매각물건별 배당과 소유권 이전이 함께 있는 사건은 별도 검토가 필요합니다.');
 
   const config = data.distributionPools;
   const claims = data.creditors.flatMap((creditor, index) => creditor.claims.map(claim => ({
-    claim, index, key: JSON.stringify([creditor.id, claim.id]),
+    claim, index, name: creditor.name.trim() || '채권자 ' + (index + 1), key: JSON.stringify([creditor.id, claim.id]),
   })));
   const indexes = new Map(claims.map(({ key, index }) => [key, index]));
+  const namesByKey = new Map(claims.map(({ key, name }) => [key, name]));
   const ids = new Set(config.pools.map(pool => pool.id));
   if (claims.some(({ claim }) => !claim.poolLinks?.length || claim.poolLinks.some(link => !ids.has(link.poolId))))
-    return fail('채권 입력에서 각 채권이 참가하는 배당재원을 연결하세요.');
+    return fail('채권 입력에서 각 채권이 참가하는 배당 대상 물건을 연결하세요.');
+
   const taxes = claims.filter(({ claim }) =>
-    (claim.kind === 'nationalTax' || claim.kind === 'localTax') && claim.poolLinks!.length > 1);
-  if (taxes.length > 1) return fail('여러 재원에 걸쳐 배분할 수 있는 당해세는 사건당 한 건입니다.');
-  const shared = claims.filter(item => !taxes.includes(item) &&
-    (item.claim.poolLinks!.length > 1 || item.claim.kind === 'mortgage' && item.claim.facts.jointMortgage?.value === 'yes'));
-  if (shared.length > 1 || shared.some(({ claim }) => claim.kind !== 'mortgage' ||
-      claim.facts.jointMortgage?.value !== 'yes' || claim.poolLinks!.length < 2))
-    return fail('여러 재원에 걸친 권리는 공동저당 한 건과 당해세 한 건까지 지원합니다.');
-  const joint = shared[0];
-  if (joint && (!config.jointConfirmed || !data.ownerName.trim() ||
-      data.ownerName.trim() !== data.debtorName.trim() ||
-      joint.claim.facts.partialTransfer?.value !== 'no' ||
-      joint.claim.poolLinks!.some(link => !link.registrationDate)))
-    return fail('공동저당의 각 재원별 등기일과 동일 채무자 소유·전체 담보의 동시배당 여부를 확인하세요.');
+    (claim.kind === 'nationalTax' || claim.kind === 'localTax') &&
+    claim.facts.propertyTax?.status === 'verified' &&
+    claim.facts.propertyTax?.value === 'yes' &&
+    claim.poolLinks!.length > 1,
+  );
+  const taxKeys = new Set(taxes.map(t => t.key));
+  const joints = claims.filter(({ claim, key }) =>
+    !taxKeys.has(key) &&
+    claim.kind === 'mortgage' &&
+    (claim.poolLinks!.length > 1 || claim.facts.jointMortgage?.value === 'yes'),
+  );
+  const jointKeys = new Set(joints.map(j => j.key));
+  const multiOthers = claims.filter(({ claim, key }) =>
+    !taxKeys.has(key) && !jointKeys.has(key) && claim.poolLinks!.length > 1,
+  );
+  const disallowed = multiOthers.find(({ claim }) => !sharedMultiKinds.has(claim.kind));
+  if (disallowed) {
+    return fail('임차권·전세권·가등기담보·질권/대위권은 특정 물건 한 곳에만 연결하세요.');
+  }
+  const sharedMulti = multiOthers;
+
+  for (const joint of joints) {
+    if (joint.claim.facts.jointMortgage?.value !== 'yes' || joint.claim.poolLinks!.length < 2)
+      return fail('공동저당은 두 개 이상의 물건에 연결하고 공동저당 여부를 ‘예’로 확인하세요.');
+    if (!config.jointConfirmed || !data.ownerName.trim() ||
+        data.ownerName.trim() !== data.debtorName.trim() ||
+        joint.claim.facts.partialTransfer?.value !== 'no' ||
+        joint.claim.poolLinks!.some(link => !link.registrationDate))
+      return fail('공동저당의 각 물건별 등기일과 동일 채무자 소유·전체 담보의 동시배당 여부를 확인하세요.');
+  }
 
   result.detailed = reviewClaimRows(data);
   if (result.detailed.some(row => row.duplicate))
-    return fail('재원 간 중복 채권을 확인하세요. 같은 채권은 한 번만 등록해 재원을 연결하세요.');
+    return fail('물건 간 중복 채권을 확인하세요. 같은 채권은 한 번만 등록해 물건을 연결하세요.');
 
-  const taxByPool = new Map<string, TaxAllocation>();
-  const sharedTax = taxes[0];
-  if (sharedTax) {
-    const { claim, key, index } = sharedTax;
+  // Stage 2: Multiple property taxes
+  const taxByPool = new Map<string, TaxAllocation[]>();
+  const sharedTaxes: Array<{ key: string; name: string; total: bigint }> = [];
+  for (const sharedTax of taxes) {
+    const { claim, key, name } = sharedTax;
     const { facts, poolTaxMode } = claim;
     if (facts.propertyTax?.status !== 'verified' || facts.propertyTax.value !== 'yes' ||
         facts.seizureDate?.value || facts.seizureKind?.value !== 'none')
-      return fail('재원별 당해세 배분은 당해세가 확인되고 교부청구로 참가하는 경우에 지원합니다. 당해세 여부와 압류 구분을 확인하세요.');
+      return fail('물건별 당해세 배분은 당해세가 확인되고 교부청구로 참가하는 경우에 지원합니다. 당해세 여부와 압류 구분을 확인하세요.');
     if (!poolTaxMode) return fail('채권 입력에서 당해세의 물건별 배분 방식을 선택하세요.');
     const principal = money(facts.taxPrincipal?.value);
     const total = principal + (facts.surchargeClaimed?.value === 'yes' ? money(facts.surcharge?.value) : 0n);
@@ -900,19 +1007,25 @@ export function reviewDistribution(data: AuctionCaseV2, catalog: Catalog = basel
     const bases = new Map(resolved.amounts.map(item => [item.pool.id, item.available]));
     const weights = links.map(link => bases.get(link.poolId)!);
     if (poolTaxMode === 'ratio' && total > sumPoolAmounts(weights))
-      return fail('연결된 재원의 배당 가능액 합계가 당해세 총액보다 작습니다. 재원 연결을 확인하거나 물건별 부담액을 직접 입력하세요.');
+      return fail('연결된 물건의 배당 가능액 합계가 당해세 총액보다 작습니다. 물건 연결을 확인하거나 물건별 부담액을 직접 입력하세요.');
     if (poolTaxMode === 'manual' && links.some(link => !link.taxShare))
-      return fail('연결된 재원의 당해세 부담액을 모두 입력하세요. 부담이 없는 물건은 0원을 입력하세요.');
+      return fail('연결된 물건의 당해세 부담액을 모두 입력하세요. 부담이 없는 물건은 0원을 입력하세요.');
     const shares = poolTaxMode === 'ratio' ? apportionWon(total, weights) : links.map(link => money(link.taxShare ?? ''));
     if (sumPoolAmounts(shares) !== total)
       return fail('물건별 당해세 부담액 합계와 당해세 총액을 맞춰 주세요.');
     const principals = apportionWon(principal, shares);
-    for (const [i, link] of links.entries())
-      taxByPool.set(link.poolId, { key, total, amount: shares[i], principal: principals[i] });
-    result.sharedTax = { name: data.creditors[index].name.trim(), total };
+    for (const [i, link] of links.entries()) {
+      const list = taxByPool.get(link.poolId) ?? [];
+      list.push({ key, name, total, amount: shares[i], principal: principals[i] });
+      taxByPool.set(link.poolId, list);
+    }
+    sharedTaxes.push({ key, name, total });
+  }
+  if (sharedTaxes.length) {
+    result.sharedTaxes = sharedTaxes;
+    result.sharedTax = sharedTaxes[0];
   }
 
-  const jointPools = new Set(joint?.claim.poolLinks?.map(link => link.poolId) ?? []);
   const caseOtherProceeds = money(data.otherProceeds);
   const caseFundDetails = data.fundDetails;
   const caseFundTotal = (caseFundDetails ?? []).reduce((sum, value) => sum + money(value), 0n);
@@ -923,6 +1036,7 @@ export function reviewDistribution(data: AuctionCaseV2, catalog: Catalog = basel
     caseFundDetails && caseFundTotal === caseOtherProceeds && nonZeroFundIndexes.length === 1
       ? nonZeroFundIndexes[0]
       : -1;
+
   const runs: PoolReview[] = resolved.amounts.map(({ pool, sale, other, cost }) => {
     const poolFundDetails =
       other === 0n
@@ -941,90 +1055,410 @@ export function reviewDistribution(data: AuctionCaseV2, catalog: Catalog = basel
           const link = claim.poolLinks!.find(item => item.poolId === pool.id);
           if (!link) return [];
           const { poolLinks, poolTaxMode, ...plain } = claim;
-          if (poolLinks!.length === 1 || poolTaxMode) return [plain];
-          const fact = (value: string) => ({ value, status: 'verified' as const, source: '재원별 등기 입력' });
-          return [{ ...plain, facts: { ...plain.facts,
-            jointMortgage: fact('no'),
-            registrationDate: fact(link.registrationDate!),
-            registrationReceipt: fact(link.registrationReceipt ?? ''),
-          } }];
+          if (claim.kind === 'mortgage' && poolLinks!.length > 1) {
+            const fact = (value: string) => ({ value, status: 'verified' as const, source: '물건별 등기 입력' });
+            return [{ ...plain, facts: { ...plain.facts,
+              jointMortgage: fact('no'),
+              registrationDate: fact(link.registrationDate!),
+              registrationReceipt: fact(link.registrationReceipt ?? ''),
+            } }];
+          }
+          if (claim.kind === 'provisional' && poolLinks!.length > 1 && link.registrationDate) {
+            const fact = (value: string) => ({ value, status: 'verified' as const, source: '물건별 등기 입력' });
+            return [{ ...plain, facts: { ...plain.facts,
+              registrationDate: fact(link.registrationDate),
+              ...(link.registrationReceipt
+                ? { registrationReceipt: fact(link.registrationReceipt) }
+                : plain.facts.registrationReceipt
+                  ? { registrationReceipt: plain.facts.registrationReceipt }
+                  : {}),
+            } }];
+          }
+          void poolTaxMode;
+          return [plain];
         });
         return local.length ? [{ ...creditor, claims: local }] : [];
       }),
     };
-    return { id: pool.id, label: pool.label.trim(), recipient: {name: pool.recipient.trim(), role: pool.recipientRole.trim()}, input,
-      result: reviewSingle(input, catalog, { pool: true, taxAllocation: taxByPool.get(pool.id) }) };
+    return {
+      id: pool.id,
+      label: pool.label.trim(),
+      recipient: { name: pool.recipient.trim(), role: pool.recipientRole.trim() },
+      input,
+      result: reviewSingle(input, catalog, { pool: true, taxAllocations: taxByPool.get(pool.id) }),
+    };
   });
   result.pools = runs;
+
+  const jointByPool = new Map<string, Array<{ key: string; amount: bigint }>>();
+  const sharedByPool = new Map<string, SharedAllocationInput[]>();
+  const runAllPools = () => {
+    for (const run of runs) {
+      run.result = reviewSingle(run.input, catalog, {
+        pool: true,
+        taxAllocations: taxByPool.get(run.id),
+        jointAllocations: jointByPool.get(run.id),
+        sharedAllocations: sharedByPool.get(run.id),
+      });
+    }
+  };
+  const upsertShared = (poolId: string, entry: SharedAllocationInput) => {
+    const list = sharedByPool.get(poolId) ?? [];
+    const tierId = entry.partKinds.join(',');
+    const idx = list.findIndex(item => item.key === entry.key && item.partKinds.join(',') === tierId);
+    if (idx >= 0) list[idx] = entry;
+    else list.push(entry);
+    sharedByPool.set(poolId, list);
+  };
+
+  // Capture baseline case-level reported/admitted amounts before multi-pool scaling.
+  const reportedByKey = new Map<string, bigint>();
+  const fullAdmittedByKey = new Map<string, bigint>();
+  const baselineDraftsByPool = new Map<string, NonNullable<SingleReview['draft']>>();
+  for (const run of runs) {
+    if (run.result.draft) baselineDraftsByPool.set(run.id, run.result.draft);
+    for (const review of run.result.reviews) {
+      if (taxKeys.has(review.key)) continue;
+      if (!reportedByKey.has(review.key)) reportedByKey.set(review.key, review.reported);
+      const prev = fullAdmittedByKey.get(review.key) ?? 0n;
+      if (review.admitted > prev) fullAdmittedByKey.set(review.key, review.admitted);
+    }
+  }
+  for (const tax of sharedTaxes) {
+    reportedByKey.set(tax.key, tax.total);
+    fullAdmittedByKey.set(tax.key, tax.total);
+  }
+
   const collectReviews = () => {
     const reviews = new Map<string, Review>();
     for (const run of runs) {
       for (const review of run.result.reviews) {
         const previous = reviews.get(review.key);
         const issues = review.issues.map(message => run.label + ' · ' + message);
+        const isTax = taxKeys.has(review.key);
         reviews.set(review.key, {
-          ...review, creditorIndex: indexes.get(review.key)!,
-          reported: sharedTax?.key === review.key ? result.sharedTax!.total : review.reported,
-          excluded: sharedTax?.key === review.key && previous ? previous.excluded && review.excluded : review.excluded,
+          ...review,
+          creditorIndex: indexes.get(review.key)!,
+          reported: reportedByKey.get(review.key) ?? review.reported,
+          excluded: previous ? previous.excluded && review.excluded : review.excluded,
           admitted: review.admitted + (previous?.admitted ?? 0n),
           issues: [...(previous?.issues ?? []), ...issues],
         });
+        if (!isTax && !previous && review.reasons.length && sharedMulti.some(s => s.key === review.key)) {
+          reviews.get(review.key)!.reasons = [...review.reasons];
+        }
       }
     }
     result.reviews = [...reviews.values()];
   };
+
   collectReviews();
   for (const run of runs) result.issues.push(...run.result.issues.map(issue => run.label + ' · ' + issue));
   if (runs.some(run => !run.result.draft)) return result;
-  if (sharedTax && result.reviews.find(row => row.key === sharedTax.key)?.admitted !== result.sharedTax!.total)
-    return fail('배당표 검산 실패 · 물건별 당해세 인정액 합계를 확인하세요.');
-
-  if (joint) {
-    const linked = runs.filter(run => jointPools.has(run.id))
-      .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-    const capacities: bigint[] = [];
-    let claimAmount: bigint | undefined;
-    for (const run of linked) {
-      const draft = run.result.draft!;
-      const rows = draft.rows.filter(row => row.claimKey === joint.key);
-      const row = rows[0];
-      if (rows.length !== 1 || row.kind !== 'mortgage' || row.derivativeKind || draft.movements?.length ||
-          draft.rows.some(other => other !== row && other.priority === row.priority) ||
-          (claimAmount !== undefined && row.claim !== claimAmount))
-        return fail('공동저당과 동순위·별도 지급·복합 안분이 경합하거나 재원별 인정액이 다릅니다. 별도 검토하세요.');
-      claimAmount = row.claim;
-      capacities.push(run.result.available - sumPoolAmounts(
-        draft.rows.filter(other => other.priority < row.priority).map(other => other.paid),
-      ));
-    }
-    const allocations = apportionWon(claimAmount!, capacities);
-    for (const [index, run] of linked.entries()) {
-      run.result = reviewSingle(run.input, catalog, {
-        pool: true, jointAllocation: { key: joint.key, amount: allocations[index] }, taxAllocation: taxByPool.get(run.id),
-      });
-      run.joint = { capacity: capacities[index], allocation: allocations[index] };
-      const allocatedDraft = run.result.draft;
-      const sharedRow = allocatedDraft?.rows.find(row => row.claimKey === joint.key);
-      if (!allocatedDraft || !sharedRow || allocatedDraft.movements?.length || sharedRow.paid !== allocations[index] ||
-          run.result.available - sumPoolAmounts(allocatedDraft.rows
-            .filter(row => row.priority < sharedRow.priority).map(row => row.paid)) !== capacities[index])
-        return fail(run.label + ' · 공동저당의 배정액과 선순위 공제액을 검산할 수 없습니다.');
-    }
-    collectReviews();
+  for (const tax of sharedTaxes) {
+    if (result.reviews.find(row => row.key === tax.key)?.admitted !== tax.total)
+      return fail('배당표 검산 실패 · 물건별 당해세 인정액 합계를 확인하세요.');
   }
+
+  const sortByPoolId = (list: PoolReview[]) =>
+    [...list].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+
+  const allocateSharedTier = (
+    partKinds: readonly PartKind[],
+    kind: 'firstWage' | 'shared',
+    useBaselineAmounts: boolean,
+  ): Array<{ key: string; name: string; total: bigint; allocs: Map<string, bigint>; agencyTotal?: bigint; agencyAllocs?: Map<string, bigint> }> | string => {
+    const entries: Array<{
+      key: string;
+      name: string;
+      total: bigint;
+      linked: PoolReview[];
+      allocs: Map<string, bigint>;
+      agencyTotal?: bigint;
+      agencyAllocs?: Map<string, bigint>;
+    }> = [];
+    const sortedShared = [...sharedMulti].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+    for (const item of sortedShared) {
+      const linkIds = new Set(item.claim.poolLinks!.map(l => l.poolId));
+      const linked = sortByPoolId(runs.filter(run => linkIds.has(run.id)));
+      let total: bigint | undefined;
+      let agencyTotal: bigint | undefined;
+      const caps: bigint[] = [];
+      let hasTierRow = false;
+      for (const run of linked) {
+        const draft = useBaselineAmounts ? baselineDraftsByPool.get(run.id)! : run.result.draft!;
+        const matching = draft.rows.filter(r => r.claimKey === item.key && partKinds.includes(r.kind));
+        if (!matching.length) {
+          caps.push(0n);
+          continue;
+        }
+        hasTierRow = true;
+        const poolClaim = sumPoolAmounts(matching.map(r => r.claim));
+        if (total !== undefined && poolClaim !== total) {
+          return item.name + ' · 물건별 인정 채권액이 서로 다릅니다. 별도 검토하세요.';
+        }
+        total = poolClaim;
+        if (kind === 'firstWage') {
+          const ag = sumPoolAmounts(matching.map(r => r.agency ?? 0n));
+          if (ag > 0n) agencyTotal = ag;
+        }
+        const minPriority = Math.min(...matching.map(r => r.priority));
+        const seniorPaid = sumPoolAmounts(
+          draft.rows.filter(r => r.priority < minPriority).map(r => r.paid),
+        );
+        caps.push(maxBig(0n, run.result.available - seniorPaid));
+      }
+      if (!hasTierRow || !total || total <= 0n) continue;
+      const allocated = kind === 'firstWage'
+        ? apportionCapped(total, caps, caps)
+        : apportionByWeights(total, caps);
+      const allocs = new Map<string, bigint>();
+      linked.forEach((run, i) => allocs.set(run.id, allocated[i]));
+      let agencyAllocs: Map<string, bigint> | undefined;
+      if (kind === 'firstWage' && agencyTotal && agencyTotal > 0n) {
+        const agSplit = apportionWon(agencyTotal, allocated);
+        agencyAllocs = new Map<string, bigint>();
+        linked.forEach((run, i) => agencyAllocs!.set(run.id, agSplit[i]));
+      }
+      entries.push({ key: item.key, name: item.name, total, linked, allocs, agencyTotal, agencyAllocs });
+      for (const run of linked) {
+        upsertShared(run.id, {
+          key: item.key,
+          name: item.name,
+          kind,
+          amount: allocs.get(run.id)!,
+          total,
+          partKinds,
+          agency: agencyAllocs?.get(run.id),
+        });
+      }
+    }
+    if (!entries.length) return [];
+
+    runAllPools();
+    if (runs.some(run => !run.result.draft)) {
+      return '공통 참가 채권 안분 중 배당표 계산에 실패했습니다. 개별 물건의 경합 관계를 확인하세요.';
+    }
+
+    // Iterative surplus redistribution so no linked pool keeps debtor surplus while a shared creditor is unpaid.
+    for (let pass = 0; pass < runs.length + 2; pass++) {
+      let changed = false;
+      for (const entry of entries) {
+        const paidByPool = new Map<string, bigint>();
+        for (const run of entry.linked) {
+          const paid = sumPoolAmounts(
+            run.result.draft!.rows
+              .filter(r => r.claimKey === entry.key && partKinds.includes(r.kind))
+              .map(r => r.paid),
+          );
+          paidByPool.set(run.id, paid);
+        }
+        const totalPaid = sumPoolAmounts([...paidByPool.values()]);
+        const shortfall = entry.total - totalPaid;
+        if (shortfall <= 0n) continue;
+        const surplusPools = entry.linked.filter(run => run.result.draft!.remainder > 0n);
+        if (!surplusPools.length) continue;
+
+        // Keep tight pools at their capacity-ratio share so single-pool creditors receive
+        // no windfall and shortfall is absorbed strictly from linked surplus pools.
+        const extraWeights = surplusPools.map(run => run.result.draft!.remainder);
+        const totalSurplus = sumPoolAmounts(extraWeights);
+        const absorb = shortfall < totalSurplus ? shortfall : totalSurplus;
+        const extras = apportionByWeights(absorb, extraWeights);
+        surplusPools.forEach((run, i) => {
+          entry.allocs.set(run.id, entry.allocs.get(run.id)! + extras[i]);
+        });
+        if (kind === 'firstWage' && entry.agencyTotal && entry.agencyTotal > 0n) {
+          const vec = entry.linked.map(run => entry.allocs.get(run.id)!);
+          const agSplit = apportionWon(entry.agencyTotal, vec);
+          entry.agencyAllocs = new Map<string, bigint>();
+          entry.linked.forEach((run, i) => entry.agencyAllocs!.set(run.id, agSplit[i]));
+        }
+        for (const run of entry.linked) {
+          upsertShared(run.id, {
+            key: entry.key,
+            name: entry.name,
+            kind,
+            amount: entry.allocs.get(run.id)!,
+            total: entry.total,
+            partKinds,
+            agency: entry.agencyAllocs?.get(run.id),
+          });
+        }
+        changed = true;
+      }
+      if (!changed) break;
+      runAllPools();
+      if (runs.some(run => !run.result.draft)) {
+        return '공통 참가 채권 잔여금 재배분 중 배당표 계산에 실패했습니다.';
+      }
+    }
+    return entries;
+  };
+
+  // Stage 3: Multi-property first-priority wages (Civil Code §368(1) analogy)
+  const firstWageResult = allocateSharedTier(['firstWage'], 'firstWage', true);
+  if (typeof firstWageResult === 'string') return fail(firstWageResult);
+
+  // Stage 4: Multiple joint mortgages (sequential simultaneous distribution)
+  if (joints.length > 0) {
+    const edges: [string, string][] = [];
+    for (const run of runs) {
+      const present = run.result.draft!.rows.filter(row => row.claimKey && jointKeys.has(row.claimKey));
+      for (let i = 0; i < present.length; i++) {
+        for (let j = i + 1; j < present.length; j++) {
+          const a = present[i];
+          const b = present[j];
+          if (a.claimKey === b.claimKey) continue;
+          if (a.priority === b.priority)
+            return fail('공동저당끼리 동순위 경합이 있어 자동 계산할 수 없습니다. 별도 검토하세요.');
+          edges.push(a.priority < b.priority ? [a.claimKey!, b.claimKey!] : [b.claimKey!, a.claimKey!]);
+        }
+      }
+    }
+    const orderedJointKeys = orderJointMortgages(joints.map(j => j.key), edges);
+    if (!orderedJointKeys)
+      return fail('물건마다 공동저당의 선후순위가 교차하여 자동 계산할 수 없습니다. 별도 검토하세요.');
+
+    for (const jointKey of orderedJointKeys) {
+      const jointItem = joints.find(j => j.key === jointKey)!;
+      const jointPoolSet = new Set(jointItem.claim.poolLinks!.map(link => link.poolId));
+      const linked = sortByPoolId(runs.filter(run => jointPoolSet.has(run.id)));
+      const capacities: bigint[] = [];
+      let claimAmount: bigint | undefined;
+      for (const run of linked) {
+        const draft = run.result.draft!;
+        const rows = draft.rows.filter(row => row.claimKey === jointKey);
+        const row = rows[0];
+        if (rows.length !== 1 || row.kind !== 'mortgage' || row.derivativeKind || draft.movements?.length ||
+            draft.rows.some(other => other !== row && other.priority === row.priority) ||
+            (claimAmount !== undefined && row.claim !== claimAmount))
+          return fail('공동저당과 동순위·별도 지급·복합 안분이 경합하거나 물건별 인정액이 다릅니다. 별도 검토하세요.');
+        if (draft.rows.some(other => other.claimKey && sharedMulti.some(s => s.key === other.claimKey) &&
+            other.kind !== 'firstWage' && other.priority <= row.priority))
+          return fail('여러 물건에 걸친 조세·가압류가 공동저당보다 선순위이거나 동순위로 경합합니다. 별도 검토하세요.');
+        claimAmount = row.claim;
+        capacities.push(maxBig(0n, run.result.available - sumPoolAmounts(
+          draft.rows.filter(other => other.priority < row.priority).map(other => other.paid),
+        )));
+      }
+      const allocations = apportionCapped(claimAmount!, capacities, capacities);
+      for (const [index, run] of linked.entries()) {
+        const jList = jointByPool.get(run.id) ?? [];
+        jList.push({ key: jointKey, amount: allocations[index] });
+        jointByPool.set(run.id, jList);
+        run.joints = [...(run.joints ?? []), {
+          key: jointKey,
+          name: namesByKey.get(jointKey) ?? jointItem.name,
+          capacity: capacities[index],
+          allocation: allocations[index],
+        }];
+        run.result = reviewSingle(run.input, catalog, {
+          pool: true,
+          taxAllocations: taxByPool.get(run.id),
+          jointAllocations: jointByPool.get(run.id),
+          sharedAllocations: sharedByPool.get(run.id),
+        });
+        const allocatedDraft = run.result.draft;
+        const sharedRow = allocatedDraft?.rows.find(row => row.claimKey === jointKey);
+        if (!allocatedDraft || allocatedDraft.movements?.length)
+          return fail(run.label + ' · 공동저당의 배정액과 선순위 공제액을 검산할 수 없습니다.');
+        if (allocations[index] > 0n) {
+          if (!sharedRow || sharedRow.paid !== allocations[index] ||
+              maxBig(0n, run.result.available - sumPoolAmounts(allocatedDraft.rows
+                .filter(row => row.priority < sharedRow.priority).map(row => row.paid))) !== capacities[index])
+            return fail(run.label + ' · 공동저당의 배정액과 선순위 공제액을 검산할 수 없습니다.');
+        } else if (sharedRow) {
+          return fail(run.label + ' · 공동저당 0원 배정 검산에 실패했습니다.');
+        }
+        if (run.joints.length === 1) {
+          run.joint = { capacity: run.joints[0].capacity, allocation: run.joints[0].allocation };
+        }
+      }
+    }
+  }
+
+  // Stage 5: Shared subordinate/general claims (Option A: remaining capacity proportional + surplus redistribution)
+  const sharedTiers: Array<readonly PartKind[]> = [
+    ['wage'],
+    ['tax', 'charge'],
+    ['provisional', 'general'],
+  ];
+  for (const tier of sharedTiers) {
+    const tierResult = allocateSharedTier(tier, 'shared', false);
+    if (typeof tierResult === 'string') return fail(tierResult);
+  }
+
+  // Populate per-pool shared allocation summaries for reporting & snapshots.
+  for (const run of runs) {
+    const allocatedList = sharedByPool.get(run.id);
+    if (!allocatedList?.length) continue;
+    const summaries: SharedPoolAllocation[] = [];
+    for (const item of allocatedList) {
+      const paid = sumPoolAmounts(
+        run.result.draft!.rows
+          .filter(r => r.claimKey === item.key && item.partKinds.includes(r.kind))
+          .map(r => r.paid),
+      );
+      if (item.amount > 0n || paid > 0n) {
+        summaries.push({
+          key: item.key,
+          name: item.name,
+          kind: item.kind,
+          total: item.total,
+          allocated: item.amount,
+          paid,
+        });
+      }
+    }
+    if (summaries.length) run.sharedAllocations = summaries;
+  }
+
+  // Stage 6: Post-Stage-5 joint mortgage stability check & global invariants
+  if (joints.length > 0) {
+    for (const run of runs) {
+      for (const j of run.joints ?? []) {
+        const row = run.result.draft!.rows.find(r => r.claimKey === j.key);
+        if (j.allocation > 0n) {
+          if (!row || row.paid !== j.allocation)
+            return fail('여러 물건에 걸친 조세·가압류가 공동저당보다 선순위이거나 동순위로 경합합니다. 별도 검토하세요.');
+        } else if (row) {
+          return fail('여러 물건에 걸친 권리가 공동저당 배정액에 영향을 주었습니다. 별도 검토하세요.');
+        }
+      }
+    }
+  }
+
+  collectReviews();
+  for (const tax of sharedTaxes) {
+    if (result.reviews.find(row => row.key === tax.key)?.admitted !== tax.total)
+      return fail('배당표 검산 실패 · 물건별 당해세 인정액 합계를 확인하세요.');
+  }
+
+  const paidTotalsByKey = new Map<string, bigint>();
   const payouts = new Map<string, bigint>();
   const drafts = runs.map(run => run.result.draft!);
   for (const run of runs) {
     if (run.result.draft!.remainder > 0n && (!run.recipient.name || !run.recipient.role))
       return fail(run.label + ' · 잉여금 귀속자와 자격을 입력하세요.');
+    for (const row of run.result.draft!.rows) {
+      if (row.claimKey) {
+        paidTotalsByKey.set(row.claimKey, (paidTotalsByKey.get(row.claimKey) ?? 0n) + row.paid);
+      }
+    }
     for (const payout of run.result.draft!.payouts ?? [])
       payouts.set(payout.name, (payouts.get(payout.name) ?? 0n) + payout.amount);
+  }
+  for (const [key, totalPaid] of paidTotalsByKey) {
+    const cap = fullAdmittedByKey.get(key);
+    if (cap !== undefined && totalPaid > cap)
+      return fail('배당표 검산 실패 · 공통 참가 채권의 합산 배당액이 인정액을 초과했습니다.');
   }
   const distributed = sumPoolAmounts(drafts.map(draft => draft.distributed));
   const remainder = sumPoolAmounts(drafts.map(draft => draft.remainder));
   const deposit = sumPoolAmounts(drafts.map(draft => draft.deposit ?? 0n));
   if (distributed + remainder !== result.available || sumPoolAmounts([...payouts.values()]) + deposit !== distributed)
-    return fail('배당표 검산 실패 · 재원별 지급액·공탁액·잉여금 합계를 확인하세요.');
+    return fail('배당표 검산 실패 · 물건별 지급액·공탁액·잉여금 합계를 확인하세요.');
   result.draft = {
     rows: drafts.flatMap(draft => draft.rows), distributed, remainder, deposit,
     payout: distributed - deposit, payouts: [...payouts].map(([name, amount]) => ({ name, amount })),

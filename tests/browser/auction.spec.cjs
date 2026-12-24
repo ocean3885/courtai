@@ -182,19 +182,21 @@ test('공과금 원금과 가산액을 합산하고 우선권 미확인 시 미�
 test('복수 재원에서 채권과 빈 재원의 잉여금을 따로 저장하고 출력한다', async ({ page }) => {
   const state = await setup(page);
   await page.getByRole('button', { name: /① 사건\s*·기준 설정/ }).first().click();
-  await page.getByRole('button', { name: '+ 물건별 배당재원 설정', exact: true }).click();
-  for (const [name, sale, recipient] of [['목록 1', '20000000', '시험소유자'], ['목록 2', '30000000', '시험신청인']]) {
+  await page.getByRole('button', { name: '+ 매각물건별 배당 설정', exact: true }).click();
+  await page.getByLabel('매각·배분 방식').selectOption('manual');
+  for (const [name, sale, recipient] of [['물건 1', '20000000', '시험소유자'], ['물건 2', '30000000', '시험신청인']]) {
     const fund = page.getByRole('group', { name, exact: true });
-    await control(fund, '배정 매각대금').fill(sale);
-    await control(fund, '부담 집행비용').fill('0');
+    await control(fund, '매각대금').fill(sale);
+    await control(fund, '집행비용 (선택)').fill('0');
+    await fund.getByRole('button', { name: '귀속자 변경' }).click();
     await control(fund, '잉여금 귀속자').fill(recipient);
-    await control(fund, '귀속자 자격').fill('신청인');
+    await control(fund, '귀속자 표시 (선택)').fill('신청인');
   }
   await page.getByRole('button', { name: /다음: ② 채권 입력/ }).click();
   await page.getByRole('button', { name: '+ 임금', exact: true }).click();
   const form = page.locator('[data-wage-form]');
   await page.getByLabel('근로자명', { exact: true }).fill('시험근로자');
-  await page.getByRole('group', { name: '참가 배당재원' }).getByLabel('목록 1', { exact: true }).check();
+  await page.getByRole('group', { name: '배당 대상 물건' }).getByLabel('물건 1', { exact: true }).check();
   await form.getByRole('button', { name: /현재 소유자 이름 사용/ }).click();
   await yes(form, '사업주 소유 재산 확인').click();
   await control(form, '배당요구일').fill('2025-02-01');
@@ -216,13 +218,15 @@ test('복수 재원에서 채권과 빈 재원의 잉여금을 따로 저장하�
 test('당해세 한 건의 물건별 안분과 확정 부담액을 미리보기에서 확인한다', async ({ page }) => {
   const state = await setup(page);
   await page.getByRole('button', { name: /① 사건\s*·기준 설정/ }).first().click();
-  await page.getByRole('button', { name: '+ 물건별 배당재원 설정', exact: true }).click();
-  for (const [name, sale] of [['목록 1', '20000000'], ['목록 2', '30000000']]) {
+  await page.getByRole('button', { name: '+ 매각물건별 배당 설정', exact: true }).click();
+  await page.getByLabel('매각·배분 방식').selectOption('manual');
+  for (const [name, sale] of [['물건 1', '20000000'], ['물건 2', '30000000']]) {
     const fund = page.getByRole('group', { name, exact: true });
-    await control(fund, '배정 매각대금').fill(sale);
-    await control(fund, '부담 집행비용').fill('0');
+    await control(fund, '매각대금').fill(sale);
+    await control(fund, '집행비용 (선택)').fill('0');
+    await fund.getByRole('button', { name: '귀속자 변경' }).click();
     await control(fund, '잉여금 귀속자').fill(owner);
-    await control(fund, '귀속자 자격').fill('소유자');
+    await control(fund, '귀속자 표시 (선택)').fill('소유자');
   }
   await page.getByRole('button', { name: /다음: ② 채권 입력/ }).click();
   await page.getByRole('button', { name: '+ 지방세', exact: true }).click();
@@ -235,17 +239,17 @@ test('당해세 한 건의 물건별 안분과 확정 부담액을 미리보기�
   await control(editor, '법정기일').fill('2024-12-01');
   await control(editor, '본세').fill('1000000');
   await control(editor, '교부청구일').fill('2025-02-01');
-  const links = editor.getByRole('group', { name: '참가 배당재원' });
-  await links.getByLabel('목록 1', { exact: true }).check();
-  await links.getByLabel('목록 2', { exact: true }).check();
+  const links = editor.getByRole('group', { name: '배당 대상 물건' });
+  await links.getByLabel('물건 1', { exact: true }).check();
+  await links.getByLabel('물건 2', { exact: true }).check();
   await control(links, '당해세 배분 방식').selectOption('ratio');
   await page.getByRole('button', { name: /③ 배당표/ }).first().click();
   await expect(page.getByText('이 물건의 당해세 부담액 400,000원')).toBeVisible();
   await expect(page.getByText('이 물건의 당해세 부담액 600,000원')).toBeVisible();
   await page.getByRole('button', { name: /② 채권 입력/ }).first().click();
   await control(links, '당해세 배분 방식').selectOption('manual');
-  await control(links, '목록 1 당해세 부담액').fill('450000');
-  await control(links, '목록 2 당해세 부담액').fill('550000');
+  await control(links, '물건 1 당해세 부담액').fill('450000');
+  await control(links, '물건 2 당해세 부담액').fill('550000');
   await page.getByRole('button', { name: /③ 배당표/ }).first().click();
   await page.getByRole('button', { name: '배당표 미리보기', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '배당표 미리보기' });
@@ -279,7 +283,7 @@ test('법원표 사례 10을 불러와 물건별 배당표와 HWPX를 확인한�
 test('법원표 사례 14를 불러와 가압류 공탁과 신청인 잉여금을 확인한다', async ({ page }) => {
   await signIn(page);
   await page.getByRole('button', { name: '연습 사례', exact: true }).click();
-  await page.getByRole('button', { name: /29 · 특정 목록의 가압류 공탁과 신청인 잉여금/ }).click();
+  await page.getByRole('button', { name: /29 · 형식적 경매 · 가압류 공탁과 신청인 잉여금/ }).click();
   const analysis = page.locator('#analysis');
   await expect(analysis.getByText(/파주시에 20,210원을 지급하고 저축은행 몫 4,549,886원은 공탁/)).toBeVisible();
   await expect(analysis.getByText('배당표 각주 · 통지 사항 (배당표 보충 명세 별지 출력)')).toBeVisible();
@@ -303,5 +307,5 @@ test('법원표 사례 14를 불러와 가압류 공탁과 신청인 잉여금�
   await expect(paid(rest).getByText('6,767,832', { exact: true })).toBeVisible();
   const download = page.waitForEvent('download');
   await dialog.getByRole('button', { name: 'HWPX 다운로드', exact: true }).click();
-  expect((await download).suggestedFilename()).toContain('사례 29 · 특정 목록의 가압류 공탁과 신청인 잉여금_배당표.hwpx');
+  expect((await download).suggestedFilename()).toContain('사례 29 · 형식적 경매_배당표.hwpx');
 });

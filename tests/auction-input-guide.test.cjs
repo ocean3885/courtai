@@ -114,7 +114,7 @@ test('주택가액을 요구하지 않고 가압류 요구일은 등기 순서�
   assert.ok(claimGuide(c, data, baseline).includes('가압류 배당요구일'));
 });
 
-const { sumFunds, shareGuide, equalShares } = load('src/app/auction-distribution/caseForm.ts');
+const { sumFunds, initialExtraFund, syncOtherProceeds, shareGuide, equalShares } = load('src/app/auction-distribution/caseForm.ts');
 const { fundDifference } = load('src/app/auction-distribution/distributionSheet.ts');
 
 test('기타 배당재원은 기존 총액을 더하지 않고 명세와 미분류만 합산한다', () => {
@@ -126,6 +126,28 @@ test('기타 배당재원은 기존 총액을 더하지 않고 명세와 미분�
   assert.equal(sumFunds(['', '', '', ''], ''), '0');
   assert.equal(sumFunds(['wrong'], ''), '');
   assert.equal(sumFunds(['999999999999999'], '1'), '1000000000000000');
+});
+
+test('기타 배당재원 초기 미분류값 계산과 배당재원 합계 동기화가 명세를 보존한다', () => {
+  assert.equal(initialExtraFund('50000', undefined), '50000');
+  assert.equal(initialExtraFund('11506', ['0', '0', '11506', '0']), '');
+  assert.equal(initialExtraFund('1000', ['2000', '', '', '']), '');
+  assert.deepEqual(syncOtherProceeds(['0', '0', '11506', '0'], '11506'), {
+    fundDetails: ['0', '0', '11506', '0'],
+    extraFund: '',
+  });
+  assert.deepEqual(syncOtherProceeds(['0', '0', '11506', '0'], '16506'), {
+    fundDetails: ['0', '0', '11506', '0'],
+    extraFund: '5000',
+  });
+  assert.deepEqual(syncOtherProceeds(['0', '0', '11506', '0'], '5000'), {
+    fundDetails: undefined,
+    extraFund: '5000',
+  });
+  assert.deepEqual(syncOtherProceeds(['0', '0', '11506', '0'], '0'), {
+    fundDetails: undefined,
+    extraFund: '',
+  });
 });
 
 test('잉여금 지분 안내는 잔여·초과 비율과 오류 위치를 구분하고 균등분할은 수령인 정보를 보존한다', () => {

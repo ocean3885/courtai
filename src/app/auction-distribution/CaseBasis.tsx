@@ -61,6 +61,8 @@ export function CaseBasis({
   }
   const resolved = resolveRuleDate(data);
   const autoResolved = resolveRuleDate({ ...data, rules: rules ? { ...rules, date: '' } : undefined });
+  const isManualRuleDate = Boolean(rules?.date && rules.date !== autoResolved.date);
+  const displayResolved = isManualRuleDate ? resolved : autoResolved.date ? autoResolved : resolved;
   const effectiveDate = resolved.date;
   const zone = rules?.zone || region(data.location, effectiveDate, catalog);
   const basis = rules && limits(zone, effectiveDate, data.buildingType === 'housing', catalog);
@@ -107,7 +109,7 @@ export function CaseBasis({
           const hasTenant = data.creditors.some(c => c.claims.some(q =>
             q.kind === 'housingTenant' || q.kind === 'commercialTenant'));
           const showBasisBanner = Boolean(data.buildingType && data.buildingType !== 'other');
-          const toggleLabel = overrideOpen ? '닫기' : rules.date ? '기준일 변경' : '직접 지정';
+          const toggleLabel = overrideOpen ? '닫기' : isManualRuleDate ? '기준일 변경' : '직접 지정';
           return (
             <div className="space-y-2.5 border-t border-[#dce2e8] pt-2.5 text-[13px]">
               {(hasTenant || data.tenantFundNeedsSplit) && (
@@ -143,10 +145,10 @@ export function CaseBasis({
                           basis.scope ? '상가 적용 한도 ' + formatWon(basis.scope) : '',
                         ]
                           .filter(Boolean)
-                          .join(' · ')} · 기준일 ${resolved.date} (${resolved.label})`
+                          .join(' · ')} · 기준일 ${displayResolved.date} (${displayResolved.label})`
                       : zone && effectiveDate
-                        ? `기준일 ${resolved.date} (${resolved.label})에 적용할 ${data.buildingType === 'commercial' ? '상가' : '주택'} 보호 기준표가 수록되어 있지 않습니다.${data.buildingType === 'commercial' ? ' (상가 기준은 2019-04-02 시행표부터 수록)' : ''}`
-                        : `소재지와 경매 일정(배당기일 등)을 입력하면 소액임차인 보호 기준이 자동 적용됩니다.${resolved.date ? ` (기준일 ${resolved.date}, ${resolved.label})` : ''}`}
+                        ? `기준일 ${displayResolved.date} (${displayResolved.label})에 적용할 ${data.buildingType === 'commercial' ? '상가' : '주택'} 보호 기준표가 수록되어 있지 않습니다.${data.buildingType === 'commercial' ? ' (상가 기준은 2019-04-02 시행표부터 수록)' : ''}`
+                        : `소재지와 경매 일정(배당기일 등)을 입력하면 소액임차인 보호 기준이 자동 적용됩니다.${displayResolved.date ? ` (기준일 ${displayResolved.date}, ${displayResolved.label})` : ''}`}
                   </p>
                   <button
                     type="button"
@@ -160,7 +162,7 @@ export function CaseBasis({
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-[3px] border border-[#dce2e8] bg-[#f4f6f8] px-3 py-1.5 text-xs text-[#4b6086]">
                   <p>
                     시행령 적용 기준일:{' '}
-                    {resolved.date ? `${resolved.date} (${resolved.label})` : '경매 일정(배당기일 등) 입력 시 자동 적용'}
+                    {displayResolved.date ? `${displayResolved.date} (${displayResolved.label})` : '경매 일정(배당기일 등) 입력 시 자동 적용'}
                   </p>
                   <button
                     type="button"
