@@ -134,6 +134,7 @@ function planInput(plan) {
     ...([15, 17].includes(plan.id) && plan.noteSummary ? { distributionNotes: plan.noteSummary } : {}),
     ...(plan.id === 18
       ? {
+          auctionType: 'formal',
           surplusRecipients: [
             { id: 's1', name: '60%', shareNumerator: '3', shareDenominator: '5', role: '한정상속인(잉여금)' },
             { id: 's2', name: '40%', shareNumerator: '2', shareDenominator: '5', role: '한정상속인(잉여금)' },

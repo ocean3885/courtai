@@ -10,6 +10,7 @@ const { distributionPages, distributionHwpx } = load('src/app/auction-distributi
 const { readZipEntries } = load('src/lib/zip-writer.ts');
 const { apportionWon } = load('src/lib/apportion-won.ts');
 const { formatPercent } = load('src/lib/auction-distribution.ts');
+const { escapeXml } = load('src/lib/hwpx-builder.ts');
 
 const plan = id => plans.find(p => p.id === id);
 const money = n => n.toLocaleString('ko-KR');
@@ -70,10 +71,26 @@ function sheet(id, setup) {
   const tables = pages.filter(page => page.table);
   const xml = readZipEntries(distributionHwpx(pages)).find(f => f.name === 'Contents/section0.xml');
   const text = new TextDecoder().decode(xml.data);
-  assert.equal((text.match(/<hp:tbl /g) || []).length, tables.length);
+  const xmlTables = [...text.matchAll(/<hp:tbl\s[^>]*>([\s\S]*?)<\/hp:tbl>/g)].map(match => match[1]);
+  assert.equal(xmlTables.length, tables.length);
   const columns = [];
-  for (const { table } of tables) {
-    const band = label => table.rows.find(r => r.cells.some(c => c.text === label)).cells.slice(-3);
+  for (const [pageIndex, { table }] of tables.entries()) {
+    const xmlRows = [...xmlTables[pageIndex].matchAll(/<hp:tr>([\s\S]*?)<\/hp:tr>/g)]
+      .map(match => [...match[1].matchAll(/<hp:tc\s[^>]*>([\s\S]*?)<\/hp:tc>/g)].map(cell => cell[1]));
+    assert.equal(xmlRows.length, table.rows.length);
+    const bands = new Map();
+    const band = label => {
+      if (!bands.has(label)) {
+        const rowIndex = table.rows.findIndex(r => r.cells.some(c => c.text === label));
+        const cells = table.rows[rowIndex].cells.slice(-3);
+        const xmlCells = xmlRows[rowIndex].slice(-3);
+        assert.deepEqual(xmlCells.map(cell => cell.match(/<hp:t>(.*?)<\/hp:t>/)?.[1] ?? ''),
+          cells.map(cell => escapeXml(cell.text ?? '')),
+          '사례 ' + p.id + ' · ' + (pageIndex + 1) + '번째 표 · ' + label);
+        bands.set(label, cells);
+      }
+      return bands.get(label);
+    };
     for (let i = 0; i < 3; i++) {
       const cell = label => band(label)[i].text;
       if (!cell('채 권 자')) continue;
@@ -84,7 +101,16 @@ function sheet(id, setup) {
       });
     }
   }
-  return { p, columns, draft: result.draft, text };
+  return { p, columns, draft: result.draft, text, pages };
+}
+
+function assertDistributionNote({ p, pages, text }) {
+  assert.ok(p.noteSummary);
+  const compact = value => value.replace(/\s+/g, '');
+  const preview = pages.filter(page => 'lines' in page).flatMap(page => page.lines).join('');
+  assert.ok(compact(preview).includes(compact('배당표 각주 · 통지 사항' + p.noteSummary)));
+  const hwpx = [...text.matchAll(/<hp:t>([^<]*)<\/hp:t>/g)].map(match => match[1]).join('');
+  assert.ok(compact(hwpx).includes(compact(escapeXml('배당표 각주 · 통지 사항' + p.noteSummary))));
 }
 
 function expected(r) {
@@ -133,7 +159,8 @@ test('채무자 또는 소유자 이름이 비어 있으면 채무자겸소유�
 });
 for (const id of [3,15]) {
   test('잉여금 ' + id + ' · 채무자겸소유자 표시와 전액 배당', () => {
-    const { p, columns, text } = sheet(id, d => { d.debtorName = ' 갑 '; });
+    const output = sheet(id, d => { d.debtorName = ' 갑 '; });
+    const { p, columns, text } = output;
     const rows = p.rows.map(expected);
     rows.at(-1).label = '갑';
     assert.deepEqual(columns, rows);
@@ -142,8 +169,7 @@ for (const id of [3,15]) {
     assert.ok(ratio.split('</hp:tc>')[3].includes('<hp:t>100 %</hp:t>'));
     if (id === 15) {
       assert.match(text, /배당표 보충 명세/);
-      assert.match(text, /배당표 각주 · 통지 사항/);
-      assert.match(text, /2026\.04\.29\. 서민금융진흥원, 잉여금 채권가압류, 13,163,822원 통지 접수/);
+      assertDistributionNote(output);
     }
   });
 }
@@ -369,14 +395,14 @@ test('조건부 일치 8 · 자동차 일반 저당권 미등기 이자 제외 �
 });
 
 test('조건부 일치 17 · 건설기계 일반 저당권 미등기 이자 제외 시 저당·공과금 원본 일치', () => {
-  const { p, columns, text } = sheet(17);
+  const output = sheet(17);
+  const { p, columns, text } = output;
   assert.deepEqual(columns, p.rows.map(expected));
   assert.ok(text.includes('10,000,000'));
   assert.ok(text.includes('5,157,243'));
   assert.ok(text.includes('10.22 %'));
   assert.match(text, /배당표 보충 명세/);
-  assert.ok(text.includes('7,392,890원'));
-  assert.ok(text.includes('23,036,140원'));
+  assertDistributionNote(output);
 });
 
 test('8·17 경계 · 일반 저당권 이자 등기 여부 미확인 시 보류, 등기됨 선택 시 이자 포함', () => {
@@ -436,6 +462,7 @@ test('조건부 일치 18 · 복수 잉여금 귀속자(한정상속인 3/5·2/5
   const { p, columns, text } = sheet(18);
   assert.deepEqual(columns, p.rows.map(expected));
   assert.equal((text.match(/<hp:tbl /g) || []).length, 2);
+  assert.match(text, /청산을 위한 형식적 경매/);
   assert.match(text, /한정상속인\(잉여금\)/);
   assert.ok(text.includes('37,899,843'));
   assert.ok(text.includes('25,266,562'));
