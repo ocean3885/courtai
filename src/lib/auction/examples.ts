@@ -66,6 +66,7 @@ export function exampleCase(number: 1 | 3) {
 
 
 export function practice(number: Example) {
+  if (number === 128) return practicePropertyTaxPools(number);
   const data = exampleCase(number === 1 ? 1 : 3);
   delete data.exampleNumber;
   const source = '연습 사례 ' + lessonNumber(number) + ' · 연습용 가정 포함';
@@ -469,5 +470,75 @@ export function practice(number: Example) {
       requestedPrincipal: verified(mortgage.claimedPrincipal),
     });
   }
+  return data;
+}
+
+function practicePropertyTaxPools(number: 128) {
+  const data = emptyGuidedCase();
+  const source = '법원표 사례 10 검산용 · 절차 일자·신청 범위 일부 가정';
+  const ownerName = '현 소유자';
+  const bank = '전주농업협동조합';
+  const filed = '2026-03-01';
+  const distributionDate = '2026-12-23';
+  const amounts = [
+    { sale: 125790000, interest: 152660, cost: 2503520, receipt: '11440' },
+    { sale: 144210000, interest: 174595, cost: 2583111, receipt: '11441' },
+    { sale: 83200000, interest: 77764, cost: 2503519, receipt: '11442' },
+    { sale: 70020000, interest: 29736, cost: 2431164, receipt: '11444' },
+  ];
+  const total = (key: 'sale' | 'interest' | 'cost') => String(amounts.reduce((sum, item) => sum + item[key], 0));
+  function facts(values: Record<string, string>): AuctionClaimV2['facts'] {
+    return Object.fromEntries(Object.entries(values).map(([key, value]) => [key, { value, status: 'verified', source }]));
+  }
+  const pools = amounts.map((item, index) => ({
+    id: 'property-' + (index + 1), label: '목록 ' + (index + 1),
+    salePrice: String(item.sale), otherProceeds: String(item.interest), enforcementCost: String(item.cost),
+    ratio: '', recipient: ownerName, recipientRole: '소유자',
+  }));
+  const tax: AuctionClaimV2 = {
+    ...emptyAuctionClaimV2('tax', 'localTax'),
+    claimedPrincipal: '6576100',
+    poolLinks: pools.map(pool => ({ poolId: pool.id })),
+    poolTaxMode: 'ratio',
+    facts: facts({
+      taxItem: '재산세', propertyTax: 'yes', taxPrincipal: '6576100', surcharge: '0',
+      taxpayer: ownerName, taxScope: 'current', securedTax: 'no', seizureKind: 'none',
+      statutoryDate: '2025-08-01', collectionRequestDate: filed, collectionAmount: '6576100',
+    }),
+  };
+  Object.assign(data, {
+    editor: 'unified', rules: { ...newRules(), source, date: distributionDate, approval: '2026-04-01', sample: number },
+    caseNumber: '사례 ' + lessonNumber(number) + ' · 2025타경616',
+    location: '전주시', buildingType: 'other', coOwned: 'no', ownerName,
+    auctionType: 'security', applicantName: bank,
+    firstRegistrationDate: '2026-01-10', demandDeadline: '2026-03-31', salePaymentDate: '2026-05-10', distributionDate,
+    salePrice: total('sale'), otherProceeds: total('interest'), enforcementCost: total('cost'),
+    fundDetails: ['0', '0', total('interest'), '0'],
+    distributionNotes: '검산용 예시. 목록 3의 집행비용 2,503,519원은 확인값이며, 목록 1·2·4의 집행비용은 법원표에서 역산한 가정값입니다. 절차 일자와 경매신청 범위는 시험 입력입니다.',
+    distributionPools: { mode: 'manual', pools },
+  } satisfies Partial<typeof data>);
+  data.creditors = [
+    { id: 'tax-office', name: '전주시 덕진구', claims: [tax] },
+    ...pools.map((pool, index) => {
+      const ownAuction = index === 0;
+      const claim: AuctionClaimV2 = {
+        ...emptyAuctionClaimV2('mortgage-' + (index + 1), 'mortgage'),
+        debtKey: '별도 계약 ' + (index + 1),
+        claimedPrincipal: '180000000', claimedInterest: '33528375', claimedCosts: '0', amountAsOf: distributionDate,
+        laterStatementAmount: '213528375', laterStatementDate: filed,
+        participationRoute: ownAuction ? 'auction' : 'registration',
+        auctionApplicationDate: ownAuction ? '2026-01-05' : '',
+        poolLinks: [{ poolId: pool.id }],
+        facts: facts({
+          mortgageType: 'maximum', registrationDate: '2015-01-29', registrationReceipt: amounts[index].receipt,
+          maximumAmount: '216000000', securedPrincipal: '180000000', contractInterest: '33528375',
+          delayInterest: '0', penalty: '0', extinguished: 'yes', statementFiled: 'yes',
+          ownAuction: ownAuction ? 'yes' : 'no', partialTransfer: 'no', jointMortgage: 'no',
+          ...(ownAuction ? { scope: 'interest', requestedPrincipal: '180000000' } : {}),
+        }),
+      };
+      return { id: pool.id, name: bank, claims: [claim] };
+    }),
+  ];
   return data;
 }

@@ -64,8 +64,9 @@ test('연습 해설은 원본 기준으로 계산 과정을 설명하고 변경 
   const render = (component, props) => require('react-dom/server').renderToStaticMarkup(
     require('react').createElement(component, props));
   const list = render(LessonList, {});
-  assert.equal(new Set(lessonOrder).size, 27);
-  assert.equal((list.match(/<button/g) || []).length, 27);
+  assert.equal(new Set(lessonOrder).size, 28);
+  assert.equal((list.match(/<button/g) || []).length, 28);
+  assert.match(list, /28 · 법원표 사례 10/);
   for (const id of lessonOrder) {
     const result = reviewDistribution(practice(id));
     const view = render(LessonReview, { id });
@@ -78,6 +79,7 @@ test('연습 해설은 원본 기준으로 계산 과정을 설명하고 변경 
     if (id === 104) assert.equal(result.draft.remainder, 28000000n);
     if (id === 112) assert.equal(result.draft.deposit, 10000000n);
     if (id === 120) assert.match(view, /보류/);
+    if (id === 128) assert.match(view, /목록 1·2·4의 집행비용은 역산한 가정값/);
   }
   const data = practice(120);
   data.creditors.forEach((c,i) => {

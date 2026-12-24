@@ -11,6 +11,7 @@ const { prepareSave } = load('src/lib/auction/storage.ts');
 const { baseline } = load('src/lib/auction/standards.ts');
 const { distributionPages, distributionHwpx } = load('src/app/auction-distribution/distributionSheet.ts');
 const { distributionEntries } = load('src/app/auction-distribution/distributionEntries.ts');
+const { practice } = load('src/lib/auction/examples.ts');
 const { readZipEntries } = load('src/lib/zip-writer.ts');
 const fact = value => ({ value, status: 'verified', source: '테스트' });
 const pool = (id, patch = {}) => ({
@@ -105,34 +106,15 @@ test('공동저당은 선순위 공제 후 경매대가로 한 번만 분담하�
   assert.match(review(data).issues.join(' '), /연결/);
 });
 
-test('사례 10은 당해세 한 건을 안분하고 같은 농협의 별도 근저당 4건을 각 목록에서 배당한다', () => {
+test('법원표 사례 10 연습 입력은 당해세 한 건을 안분하고 별도 근저당 4건을 각 목록에서 배당한다', () => {
   const plan = require('./fixtures/auction-plans.json').find(item => item.id === 10);
   const mortgages = plan.rows.slice(1).sort((a, b) => a.label.localeCompare(b.label));
-  const data = planInput(plan);
-  const salePrices = [125790000, 144210000, 83200000, 70020000];
-  const interests = [152660, 174595, 77764, 29736];
-  // Only the cost for property 3 was independently confirmed.
-  const costs = [2503520, 2583111, 2503519, 2431164];
-  data.distributionPools = { mode: 'manual', pools: mortgages.map((row, index) => pool(row.label, {
-    label: row.label,
-    salePrice: String(salePrices[index]),
-    otherProceeds: String(interests[index]),
-    enforcementCost: String(costs[index]),
-  })) };
+  const data = practice(128);
   const tax = data.creditors[0].claims[0];
-  tax.poolLinks = mortgages.map(row => ({ poolId: row.label }));
-  tax.poolTaxMode = 'ratio';
-  const receipts = { 목록1: '11440', 목록2: '11441', 목록3: '11442', 목록4: '11444' };
-  for (const creditor of data.creditors.slice(1)) {
-    const label = creditor.name;
-    creditor.name = '전주농업협동조합';
-    const [claim] = creditor.claims;
-    claim.debtKey = '계약-' + label;
-    claim.facts.registrationReceipt = fact(receipts[label]);
-    claim.poolLinks = [{ poolId: label }];
-  }
   const result = review(data);
   const draft = requireDraft(result);
+  assert.equal(result.proceeds, BigInt(plan.gross));
+  assert.equal(result.cost, BigInt(plan.executionCost));
   assert.equal(draft.distributed, BigInt(plan.net));
   assert.equal(draft.remainder, 0n);
   assert.equal(result.sharedTax.total, 6576100n);
@@ -146,15 +128,19 @@ test('사례 10은 당해세 한 건을 안분하고 같은 농협의 별도 근
     const entry = distributionEntries(item.input, item.result).creditors.find(e => e.row.kind === 'mortgage');
     assert.equal(entry.maximum, 216000000n);
     assert.equal(entry.reported, 213528375n);
-    return [item.id, entry.row.paid, entry.percent];
+    assert.equal(entry.balance, 0n);
+    return [item.label.replace(' ', ''), entry.row.paid, entry.percent];
   }), mortgages.map(row => [row.label, BigInt(row.paid), row.percent + ' %']));
   assert.equal(draft.payouts.find(row => row.name === '전주농업협동조합').amount, 407057341n);
 
   const pages = distributionPages(data, result);
+  assert.equal(pages.filter(page => page.table).length, 4);
   const xml = new TextDecoder().decode(readZipEntries(distributionHwpx(pages))
     .find(file => file.name === 'Contents/section0.xml').data);
   assert.equal(xml.split('6,576,100원').length - 1, 1);
   assert.ok(xml.includes('이 물건의 당해세 부담액 · 1,284,179원'));
+  const printedText = [...xml.matchAll(/<hp:t>([^<]*)<\/hp:t>/g)].map(match => match[1]).join('').replace(/\s+/g, '');
+  assert.ok(printedText.includes('목록1·2·4의집행비용은법원표에서역산한가정값'));
 
   tax.poolTaxMode = 'manual';
   assert.match(review(data).issues.join(' '), /부담액을 모두 입력/);

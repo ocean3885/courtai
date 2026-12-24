@@ -179,27 +179,37 @@ test('부분 비교 5 · 지분 재원을 이미 확정한 경우에 한해 이�
   assert.deepEqual(columns, p.rows.map(expected));
 });
 
-test('부분 비교 9 · 등기 5건을 사전 합산한 한 건의 수치만 검증', () => {
-  const { p, columns } = sheet(9);
+test('조건부 일치 9 · 근저당 5건의 원본 합산 칸을 대표 담보 입력으로 재현', () => {
+  const { p, columns, draft, text } = sheet(9);
   assert.deepEqual(columns, p.rows.map(expected));
+  assert.deepEqual(draft.payouts, [{ name: '합산', amount: 296088626n }]);
+  assert.match(text, /2017\.05\.04\.제46166호/);
 });
 
-test('사례 9 확장 · 동일 채권자 복수 근저당 5건 개별 등기 열 배당 및 순서 무관성', () => {
+test('사례 9 확장 · 실제 등기와 가정한 등기별 금액으로 개별 열 배당 및 순서 무관성 검증', () => {
   const p = plan(9);
   const { right, scenario } = require('./auction-c1-audit.cjs');
-  const entries = [
-    { id: 'm1', date: '2017-05-04', receipt: '101', principal: '100000000', interest: '30000000', maximum: '120000000', own: true },
-    { id: 'm2', date: '2017-05-04', receipt: '102', principal: '90000000', interest: '28000000', maximum: '110000000', own: false },
-    { id: 'm3', date: '2018-03-10', receipt: '', principal: '85000000', interest: '27000000', maximum: '100000000', own: false },
-    { id: 'm4', date: '2019-06-15', receipt: '', principal: '75220000', interest: '26509303', maximum: '90000000', own: false },
-    { id: 'm5', date: '2020-01-20', receipt: '', principal: '60000000', interest: '25000000', maximum: '78000000', own: false },
+  // 원본에는 합산액만 표시된다. 등기별 금액과 신청 권리는 시험 가정이다.
+  const amounts = [
+    { principal: '100000000', interest: '30000000', maximum: '120000000' },
+    { principal: '90000000', interest: '28000000', maximum: '110000000' },
+    { principal: '85000000', interest: '27000000', maximum: '100000000' },
+    { principal: '75220000', interest: '26509303', maximum: '90000000' },
+    { principal: '60000000', interest: '25000000', maximum: '78000000' },
   ];
+  assert.equal(amounts.length, p.mortgageRegistrations.length);
+  const entries = p.mortgageRegistrations.map((registration, index) => ({
+    ...registration, ...amounts[index], id: 'm' + (index + 1), own: index === 0,
+  }));
+  for (const field of ['principal', 'interest', 'maximum']) {
+    assert.equal(entries.reduce((sum, row) => sum + BigInt(row[field]), 0n), BigInt(p.rows[0][field]));
+  }
   const makeCase = (list) => {
     const claims = list.map((e) => {
       const total = String(BigInt(e.principal) + BigInt(e.interest));
       return right('mortgage', {
         registrationDate: e.date,
-        ...(e.receipt ? { registrationReceipt: e.receipt } : {}),
+        registrationReceipt: e.receipt,
         mortgageType: 'maximum',
         maximumAmount: e.maximum,
         securedPrincipal: e.principal,
@@ -250,22 +260,23 @@ test('사례 9 확장 · 동일 채권자 복수 근저당 5건 개별 등기 �
   const resF = reviewDistribution(forward);
   assert.ok(resF.draft, [...resF.issues, ...resF.reviews.flatMap(r => r.issues)].join('\n'));
   assert.deepEqual(resF.draft.rows.map(r => [r.priority, r.date, r.receipt, r.claim, r.paid]), [
-    [1, '2017-05-04', '101', 120000000n, 120000000n],
-    [2, '2017-05-04', '102', 110000000n, 110000000n],
-    [3, '2018-03-10', '', 100000000n, 66088626n],
-    [4, '2019-06-15', '', 90000000n, 0n],
-    [5, '2020-01-20', '', 78000000n, 0n],
+    [1, '2017-05-04', '46166', 120000000n, 120000000n],
+    [2, '2020-05-04', '49204', 110000000n, 110000000n],
+    [3, '2021-04-21', '40585', 100000000n, 66088626n],
+    [4, '2022-04-13', '31448', 90000000n, 0n],
+    [5, '2023-04-21', '33571', 78000000n, 0n],
   ]);
   assert.deepEqual(resF.draft.payouts, [{ name: '단일은행', amount: BigInt(p.net) }]);
   assert.equal(resF.draft.remainder, 0n);
+  assert.equal(formatPercent(resF.draft.distributed, BigInt(p.rows[0].maximum)), p.rows[0].percent + ' %');
 
   const pagesF = distributionPages(forward, resF);
   const tablesF = pagesF.filter(page => page.table);
   // 0원 후순위 2건은 배당표 열에서 제외되므로 3열 = 1쪽
   assert.equal(tablesF.length, 1);
   const xmlF = new TextDecoder().decode(readZipEntries(distributionHwpx(pagesF)).find(f => f.name === 'Contents/section0.xml').data);
-  assert.match(xmlF, /2017\.05\.04\.제101호/);
-  assert.match(xmlF, /2017\.05\.04\.제102호/);
+  for (const receipt of ['46166', '49204', '40585']) assert.ok(xmlF.includes('제' + receipt + '호'));
+  for (const receipt of ['31448', '33571']) assert.ok(!xmlF.includes('제' + receipt + '호'));
   assert.match(xmlF, /66,088,626/);
 
   // 5건 입력 순서를 뒤집어도 동일한 순위·배당액·HWPX 결과
@@ -277,6 +288,7 @@ test('사례 9 확장 · 동일 채권자 복수 근저당 5건 개별 등기 �
     resF.draft.rows.map(r => [r.priority, r.date, r.receipt, r.claim, r.paid]),
   );
   assert.deepEqual(resR.draft.payouts, resF.draft.payouts);
+  assert.deepEqual(distributionPages(reversed, resR), pagesF);
 });
 
 test('7 · 소액분 판단과 별도로 확정일자부 보증금만 정산하면 법원표의 두 칸과 일치', () => {

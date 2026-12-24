@@ -429,6 +429,13 @@
     "gross": 301323529,
     "executionCost": 5234903,
     "net": 296088626,
+    "mortgageRegistrations": [
+      { "date": "2017-05-04", "receipt": "46166" },
+      { "date": "2020-05-04", "receipt": "49204" },
+      { "date": "2021-04-21", "receipt": "40585" },
+      { "date": "2022-04-13", "receipt": "31448" },
+      { "date": "2023-04-21", "receipt": "33571" }
+    ],
     "rows": [
       {
         "page": 19,

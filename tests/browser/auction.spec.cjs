@@ -255,3 +255,23 @@ test('당해세 한 건의 물건별 안분과 확정 부담액을 미리보기�
   await saveAndReopen(page, state);
   expect(state.saved().snapshot.sharedTax.total).toBe('1000000');
 });
+
+test('법원표 사례 10을 불러와 물건별 배당표와 HWPX를 확인한다', async ({ page }) => {
+  await signIn(page);
+  await page.getByRole('button', { name: '연습 사례', exact: true }).click();
+  await page.getByRole('button', { name: /28 · 법원표 사례 10/ }).click();
+  const analysis = page.locator('#analysis');
+  await expect(analysis.getByText(/목록 1·2·4의 집행비용은 역산한 가정값/)).toBeVisible();
+  await expect(analysis.getByText('이 물건의 당해세 부담액 1,284,179원')).toBeVisible();
+  await page.getByRole('button', { name: '배당표 미리보기', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '배당표 미리보기' });
+  const tables = dialog.getByRole('table', { name: '배당표' });
+  await expect(tables).toHaveCount(4);
+  for (const [index, amount] of ['121,476,658', '139,547,071', '79,490,066', '66,543,546'].entries()) {
+    const table = tables.filter({ hasText: '목록 ' + (index + 1) + ' · 배당표' });
+    await expect(table.getByRole('row').filter({ hasText: /배\s*당\s*액/ }).getByText(amount, { exact: true })).toBeVisible();
+  }
+  const download = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'HWPX 다운로드', exact: true }).click();
+  expect((await download).suggestedFilename()).toContain('2025타경616_배당표.hwpx');
+});

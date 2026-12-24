@@ -86,7 +86,13 @@ function planInput(plan) {
     case 6: mortgage('근저당', '2019-02-27'); break;
     case 7: tax('대체분', '2025-11-21', true); tenant('65000000', '2023-02-01', '2023-01-17'); break;
     case 8: tax(); mortgage('저당', '2024-08-12', true, true); break;
-    case 9: mortgage('합산', '2017-05-04'); break;
+    case 9: {
+      // 합산 칸의 수치 검증을 위해 가장 앞선 등기를 대표 입력으로 사용한다.
+      const [first] = plan.mortgageRegistrations;
+      mortgage('합산', first.date);
+      claims[0].facts.registrationReceipt = { value: first.receipt, status: 'verified', source: '배당계획안' };
+      break;
+    }
     case 10:
       tax();
       // 사용자 확인: 각 목록에 별도 계약으로 설정된 근저당권이다. 이 기본 입력은 단일 재원 가정을 비교한다.

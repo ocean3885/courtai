@@ -25,30 +25,36 @@ test('모든 사례의 배당표와 HWPX는 같은 채권 순서와 연속 잔�
     }
     const pages = distributionPages(data,result);
     const tables = pages.filter(p => p.table);
-    const paidRows = result.draft.rows.flatMap(r => {
-      const sub = r.substitute ?? 0n;
-      return [
-        ...(sub ? [{ ...r, name: r.beneficiary, paid: sub }] : []),
-        ...(r.paid > sub ? [{ ...r, paid: r.paid - sub }] : []),
-      ];
-    });
-    const surplusCount = result.draft.remainder > 0n ? (data.surplusRecipients?.length || 1) : 0;
-    assert.equal(tables.length, Math.max(1, Math.ceil((paidRows.length + surplusCount) / 3)));
-    let rest = result.available;
-    paidRows.forEach((row,i) => {
-      const rows = tables[Math.floor(i / 3)].table.rows;
-      const value = label => rows.find(r => r.cells[0].text === label).cells[i%3+1].text;
-      assert.equal(value('채 권 자'),row.name);
-      assert.equal(value('배 당 액'),row.paid.toLocaleString('ko-KR'));
-      rest -= row.paid;
-      assert.equal(value('잔 여 액'),rest.toLocaleString('ko-KR'));
-      if (row.settlement === 'deposit' && row.paid) assert.match(value('공 탁 번 호\n(공 탁 일)'), /공탁 예정/);
-    });
-    assert.equal(rest,result.draft.remainder);
     const xml = section(pages);
     assert.equal((xml.match(/<hp:tbl /g)||[]).length,tables.length);
-    assert.match(xml,/부동산의 표시/);
     assert.equal((xml.match(/pageBreak="1"/g)||[]).length,pages.length-1);
+    const groups = result.pools ?? [{ input: data, result }];
+    let tableIndex = 0;
+    for (const group of groups) {
+      const { draft, available } = group.result;
+      const paidRows = draft.rows.flatMap(r => {
+        const sub = r.substitute ?? 0n;
+        return [
+          ...(sub ? [{ ...r, name: r.beneficiary, paid: sub }] : []),
+          ...(r.paid > sub ? [{ ...r, paid: r.paid - sub }] : []),
+        ];
+      });
+      const surplusCount = draft.remainder > 0n ? (group.input.surplusRecipients?.length || 1) : 0;
+      let rest = available;
+      paidRows.forEach((row,i) => {
+        const rows = tables[tableIndex + Math.floor(i / 3)].table.rows;
+        const value = label => rows.find(r => r.cells[0].text === label).cells[i%3+1].text;
+        assert.equal(value('채 권 자'),row.name);
+        assert.equal(value('배 당 액'),row.paid.toLocaleString('ko-KR'));
+        rest -= row.paid;
+        assert.equal(value('잔 여 액'),rest.toLocaleString('ko-KR'));
+        if (row.settlement === 'deposit' && row.paid) assert.match(value('공 탁 번 호\n(공 탁 일)'), /공탁 예정/);
+      });
+      assert.equal(rest,draft.remainder);
+      tableIndex += Math.max(1, Math.ceil((paidRows.length + surplusCount) / 3));
+    }
+    assert.equal(tables.length, tableIndex);
+    if (!result.pools) assert.match(xml,/부동산의 표시/);
     if (id === 123) assert.match(xml,/보증기관\s+20,000,000원/);
     if (id === 124) {
       assert.match(xml,/10,000,000/);
