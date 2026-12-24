@@ -1,6 +1,6 @@
 import type { AuctionCaseV2 } from '@/lib/auction-distribution-v2';
 import { distributionEntries } from './distributionEntries';
-import type { AuctionReview } from '@/lib/auction/review';
+import type { AuctionReview, PoolReview } from '@/lib/auction/review';
 import { buildHwpxPackage, CHAR_PR, PARA_PR, HWPX_BODY_WIDTH, type HwpxBlock, type HwpxTableSpec, type HwpxCell } from '@/lib/hwpx-builder';
 
 export const fundLabels = ['지연이자 및 절차비용', '전경매보증금', '매각대금이자', '항고보증금'];
@@ -31,7 +31,17 @@ function wrap(text: string, width: number) {
 
 export type SheetPage = { table: HwpxTableSpec } | { title: string; reference: string; lines: string[] };
 
-export function distributionPages(data: AuctionCaseV2, result: AuctionReview): SheetPage[] {
+export function distributionPages(data: AuctionCaseV2, result: AuctionReview, pool?: PoolReview, sharedTax?: AuctionReview['sharedTax']): SheetPage[] {
+  if (!result.draft) throw Error('배당표 계산을 먼저 완료하세요.');
+  if (result.pools) {
+    const pages = result.pools.flatMap((item, index) =>
+      distributionPages({ ...item.input, distributionNotes: index === 0 ? data.distributionNotes : undefined, propertyLabel: index === 0 ? data.propertyLabel : '' },
+        item.result, item, index === 0 ? result.sharedTax : undefined));
+    const first = pages[0];
+    if (first && 'table' in first) first.table.pageBreakBefore = false;
+    return pages;
+  }
+
   const { draft, available, proceeds, cost } = result;
   if (!draft) throw Error('배당표 계산을 먼저 완료하세요.');
   const other = fundDifference(data);
@@ -47,11 +57,13 @@ export function distributionPages(data: AuctionCaseV2, result: AuctionReview): S
   const reference = short('사건번호', data.caseNumber, 32);
   const division = short('담당계', data.auctionDivision ?? '', 18);
   const court = short('법원', data.court, 36) || '법원 __________________';
-  const type = data.auctionType === 'security' ? '부동산임의경매' : data.auctionType === 'compulsory' ? '부동산강제경매' : '부동산경매';
+  const type = data.auctionType === 'security' ? '부동산임의경매' : data.auctionType === 'compulsory' ? '부동산강제경매' :
+    data.auctionType === 'formal' ? '청산을 위한 형식적 경매' : '부동산경매';
   const heading = data.court.trim() && units(court) <= 20 ? Array.from(court.replace(/\s/g, '')).join('　') : court;
   const divisionText = division && (division.startsWith('(') ? division : '(' + division + ')');
   const caseLine = ['사　　 건　　　　', reference, type, divisionText].filter(Boolean).join('   ');
-  const { creditors, surpluses } = distributionEntries(data, result);
+  const poolLabel = pool && short('배당재원', pool.label, 23);
+  const { creditors, surpluses } = distributionEntries(data, result, pool?.recipient);
   const paidCreditors = creditors.filter(({ row }) => row.paid > 0n);
   const columns = paidCreditors.map(({ row: p, reason, parts, reported, maximum, balance, percent }, index) => {
     const key = '제' + (index + 1) + '열';
@@ -119,7 +131,7 @@ export function distributionPages(data: AuctionCaseV2, result: AuctionReview): S
     const rows = [
       line(7800, { colSpan: 5, paragraphs: [
         { text: heading, charPr: CHAR_PR.FORM_TITLE, paraPr: PARA_PR.TABLE_CENTER },
-        { text: '배  당  표' + (total > 1 ? '   (' + (page+1) + '/' + total + ')' : ''), charPr: CHAR_PR.FORM_TITLE, paraPr: PARA_PR.TABLE_CENTER },
+        { text: (poolLabel ? poolLabel + ' · 배당표' : '배  당  표') + (total > 1 ? '   (' + (page+1) + '/' + total + ')' : ''), charPr: CHAR_PR.FORM_TITLE, paraPr: PARA_PR.TABLE_CENTER },
         { text: '　　' + caseLine, paraPr: PARA_PR.TABLE_LEFT, charPr: CHAR_PR.TABLE_TEXT },
       ]}),
       funds('배 당 할 금 액 (①)', proceeds),
@@ -127,7 +139,7 @@ export function distributionPages(data: AuctionCaseV2, result: AuctionReview): S
         {...center(i === 1 ? '지연이자 및\n절차비용' : label), charPr: i === 1 ? CHAR_PR.TABLE_REMARK : CHAR_PR.TABLE_TEXT},fundCell(n))),
       funds('집 행 비 용 (②)',cost),
       funds('실제 배당할 금액\n(① − ②)', available, 2800),
-      line(2600,center('매각부동산',2),{ text: '별지 기재와 같음', colSpan: 3 }),
+      line(2600,center('매각부동산',2),{ text: poolLabel || '별지 기재와 같음', colSpan: 3 }),
       band(0,'채 권 자',3000), band(1,'원 금',2200,true), band(2,'이 자',2200,true), band(3,'비 용',2200,true),
       band(4,'계',2200,true), band(5,'배 당 순 위'), band(6,'이 유',reasonLines >= 4 ? 5100 : 3900), band(7,'채 권 최 고 액',2200,true),
       band(8,'배 당 액',2200,true), band(9,'잔 여 액',2200,true), band(10,'배 당 비 율'),
@@ -141,12 +153,17 @@ export function distributionPages(data: AuctionCaseV2, result: AuctionReview): S
       const reduction = Math.ceil(excess / regular.length);
       regular.forEach(row => { row.height -= reduction; });
     }
-    pages.push({table:{ columnWidths, rows, treatAsChar:true, pageBreak:'NONE', pageBreakBefore:page>0,
+    pages.push({table:{ columnWidths, rows, treatAsChar:true, pageBreak:'NONE', pageBreakBefore:!!pool || page>0,
       cellMargin:{left:280, right:280, top:65, bottom:65} }});
   }
   if (draft.rows.some(p => p.paid && (p.derivativeKind || p.substitute || p.agency || p.recipient))) {
     notes.push('실제 수령인별 예상 지급액 (공탁액 제외)', ...(draft.payouts ?? []).map(p => p.name + '   ' + amount(p.amount) + '원'));
   }
+  if (pool?.joint) notes.push(
+    '공동저당 동시배당 · 선순위 공제 후 경매대가 ' + amount(pool.joint.capacity) + '원 · 할당액 ' + amount(pool.joint.allocation) + '원',
+  );
+  if (sharedTax) notes.push('사건 전체 당해세 배분 대상액 · ' + sharedTax.name + ' · ' + amount(sharedTax.total) + '원');
+  if (result.taxAllocation) notes.push('이 물건의 당해세 부담액 · ' + amount(result.taxAllocation.amount) + '원');
   if (data.distributionNotes?.trim()) {
     notes.push('배당표 각주 · 통지 사항', data.distributionNotes);
   }
@@ -154,7 +171,7 @@ export function distributionPages(data: AuctionCaseV2, result: AuctionReview): S
     const lines = wrap(content, 72);
     for (let i=0; i<lines.length; i+=32) pages.push({ title: title + (i ? ' (계속)' : ''), reference, lines:lines.slice(i,i+32) });
   };
-  annex('부동산의 표시', data.propertyLabel.trim() ? data.propertyLabel : '');
+  if (!pool || data.propertyLabel.trim()) annex(pool ? '사건 전체 매각목록' : '부동산의 표시', data.propertyLabel.trim() ? data.propertyLabel : '');
   if (notes.length) annex('배당표 보충 명세', notes.join('\n'));
   return pages;
 }

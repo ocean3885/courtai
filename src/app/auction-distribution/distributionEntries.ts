@@ -22,7 +22,8 @@ function components(p: Part, c: AuctionClaimV2 | undefined, result: AuctionRevie
   } else if (['small', 'fixed'].includes(p.kind) || c?.kind === 'jeonse' || c?.kind === 'securityRegistration') {
     return [total, 0n, 0n];
   } else if (['tax', 'propertyTax', 'charge'].includes(p.kind)) {
-    principal = v(p.kind === 'charge' ? 'chargePrincipal' : 'taxPrincipal');
+    principal = result.taxAllocation && p.claimKey === result.taxAllocation.key
+      ? result.taxAllocation.principal : v(p.kind === 'charge' ? 'chargePrincipal' : 'taxPrincipal');
     interest = costs = 0n;
   }
   if (principal + interest + costs === total) return [principal, interest, costs];
@@ -146,7 +147,7 @@ export type SurplusEntry = {
 
 export const surplusNotice = '잉여금은 소유자 귀속으로 표시했습니다. 실제 지급 전 최고액 초과분, 공유지분과 잉여금 반환청구권 압류 여부를 확인하세요.';
 
-export function distributionEntries(data: AuctionCaseV2, result: AuctionReview) {
+export function distributionEntries(data: AuctionCaseV2, result: AuctionReview, recipient?: { name: string; role: string }) {
   const { draft, available } = result;
   if (!draft) throw Error('배당표 계산을 먼저 완료하세요.');
   const claims = new Map(data.creditors.flatMap(owner => owner.claims.map(c => [JSON.stringify([owner.id, c.id]), c] as const)));
@@ -173,7 +174,9 @@ export function distributionEntries(data: AuctionCaseV2, result: AuctionReview) 
       claim?.kind === 'provisional' && claim.facts.reported?.value === 'no' && !convertedWithClaimed;
     const statement = statements.get(row.claimKey ?? '');
     let reported: bigint | undefined;
-    if (pledgeRole === 'parent') {
+    if (row.jointAllocated) {
+      reported = row.claim;
+    } else if (pledgeRole === 'parent') {
       // Some applications only record the secured components. Preserve the unsplit debt.
       const facts = claim?.facts;
       const debt = money(facts?.securedPrincipal?.value) + money(facts?.contractInterest?.value)
@@ -187,7 +190,7 @@ export function distributionEntries(data: AuctionCaseV2, result: AuctionReview) 
       reported = statement - (original.claim - row.claim);
     }
     const parts = pledgeRole === 'holder' ? [reported ?? row.claim, 0n, 0n]
-      : unreported ? undefined : components(row, claim, result, reported ?? row.claim);
+      : unreported || row.jointAllocated ? undefined : components(row, claim, result, reported ?? row.claim);
     const mortgageField = claim?.facts.mortgageType?.value === 'ordinary' ? 'registeredPrincipal' : 'maximumAmount';
     const maximum = displayMaximum ?? (row.kind === 'mortgage' ? money(claim?.facts[mortgageField]?.value)
       : row.kind === 'provisional' ? money(claim?.facts.faceAmount?.value) : 0n);
@@ -195,13 +198,13 @@ export function distributionEntries(data: AuctionCaseV2, result: AuctionReview) 
     priority = Math.max(priority, row.priority);
     const reason = taxSource
       ? substitutionReason(original, taxSource)
-      : distributionReason(row, claim);
+      : distributionReason(row, claim) + (row.jointAllocated ? '\n공동저당 동시배당 할당분' : '');
     return { row, original, reason, parts, maximum, balance, reported,
       percent: formatPercent(row.paid, row.claim) };
   });
   if (balance < 0n || balance !== draft.remainder || available - balance !== draft.distributed)
     throw Error('배당 후 잔액을 확인하세요.');
-  const owner = data.ownerName.trim();
+  const owner = recipient?.name || data.ownerName.trim();
   const surpluses: SurplusEntry[] =
     balance > 0n
       ? data.surplusRecipients?.length
@@ -220,7 +223,7 @@ export function distributionEntries(data: AuctionCaseV2, result: AuctionReview) 
         : [
             {
               name: owner || '소유자',
-              reason: owner && owner === data.debtorName.trim() ? '채무자겸소유자(잉여금)' : '소유자(잉여금)',
+              reason: recipient?.role || (owner && owner === data.debtorName.trim() ? '채무자겸소유자(잉여금)' : '소유자(잉여금)'),
               percent: formatPercent(balance, balance),
               priority: priority + 1,
               amount: balance,

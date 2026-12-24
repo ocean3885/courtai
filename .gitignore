@@ -64,3 +64,6 @@ next-env.d.ts
 # Python validation artifacts
 __pycache__/
 *.py[cod]
+
+# Playwright browser test output
+/test-results/

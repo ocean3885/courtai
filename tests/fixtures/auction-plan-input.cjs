@@ -89,8 +89,11 @@ function planInput(plan) {
     case 9: mortgage('합산', '2017-05-04'); break;
     case 10:
       tax();
-      // 목록별 재원을 지정할 수 없으므로 접수번호 유무에 따른 진단에만 사용한다.
-      for (const label of ['목록3', '목록4', '목록1', '목록2']) mortgage(label, '2015-01-29');
+      // 사용자 확인: 각 목록에 별도 계약으로 설정된 근저당권이다. 이 기본 입력은 단일 재원 가정을 비교한다.
+      for (const label of ['목록3', '목록4', '목록1', '목록2']) {
+        mortgage(label, '2015-01-29');
+        claims.at(-1).facts.jointMortgage = { value: 'no', status: 'verified', source: '사용자 확인' };
+      }
       break;
     case 11:
       mortgage('승계인', '2012-12-27', true, false, true);

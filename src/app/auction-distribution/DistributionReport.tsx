@@ -8,14 +8,46 @@ import type { AuctionReview } from '@/lib/auction/review';
 
 const tableStyle = 'ad-table whitespace-nowrap text-right tabular-nums';
 
-export function DistributionReport({ data, result, showDraft, edit, navigate }: {
+export function DistributionReport({ data, result, showDraft, edit, navigate, recipient }: {
+  recipient?: { name: string; role: string };
   data: AuctionCaseV2; result: AuctionReview; showDraft: boolean; edit: (index: number, claimKey: string) => void; navigate: (step: number) => void;
 }) {
   const [opened, setOpened] = useState<string>();
   const prefix = useId();
   const { issues, reviews, comparisons, draft, available } = result;
   const byKey = new Map(reviews.map(r => [r.key, r]));
-  const entries = showDraft && draft ? distributionEntries(data, result) : undefined;
+  if (result.pools && draft) {
+    const originalIndexes = new Map(reviews.map(review => [review.key, review.creditorIndex]));
+    return <div className="space-y-3">
+      <section className="rounded border border-[#b9d9d7] bg-[#f1f9f8] p-3 text-sm">
+        <h2 className="font-bold">물건별 배당 · 사건 합계</h2>
+        <dl className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {[
+            ['배당 가능액', available], ['예상 지급액', draft.payout ?? 0n],
+            ['예상 공탁액', draft.deposit ?? 0n], ['잉여금', draft.remainder],
+          ].map(([label, amount]) => <div key={String(label)}>
+            <dt className="text-xs">{label}</dt><dd className="break-words font-semibold">{formatWon(amount as bigint)}</dd>
+          </div>)}
+        </dl>
+        {result.sharedTax && <p className="mt-2 break-words text-xs">
+          물건별 배분 대상 당해세 · {result.sharedTax.name} · <strong>{formatWon(result.sharedTax.total)}</strong>
+        </p>}
+        {draft.payouts?.some(p => p.amount > 0n) && <details className="mt-2 text-xs">
+          <summary className="cursor-pointer">채권자별 실제 수령 예정액</summary>
+          <ul className="mt-1 space-y-1">{draft.payouts.filter(p => p.amount > 0n).map(p =>
+            <li key={p.name}>{p.name} · {formatWon(p.amount)}</li>)}</ul>
+        </details>}
+      </section>
+      {result.pools.map(pool => <details key={pool.id} open className="min-w-0 space-y-2 rounded border border-[#dce2e8] bg-white p-3">
+        <summary className="cursor-pointer break-words text-sm font-bold">{pool.label} · {formatWon(pool.result.available)}</summary>
+        {pool.result.taxAllocation && <p className="text-xs">이 물건의 당해세 부담액 {formatWon(pool.result.taxAllocation.amount)}</p>}
+        {pool.joint && <p className="text-xs">선순위 공제 후 경매대가 {formatWon(pool.joint.capacity)} · 공동저당 할당액 {formatWon(pool.joint.allocation)}</p>}
+        <DistributionReport data={pool.input} result={pool.result} showDraft={showDraft}
+          recipient={pool.recipient} edit={(index, key) => edit(originalIndexes.get(key) ?? index, key)} navigate={navigate} />
+      </details>)}
+    </div>;
+  }
+  const entries = showDraft && draft ? distributionEntries(data, result, recipient) : undefined;
   const surpluses = entries?.surpluses ?? [];
   const pending = reviews.filter(r => r.issues.length).length;
   const excluded = reviews.filter(r => r.excluded).length;
@@ -35,7 +67,7 @@ export function DistributionReport({ data, result, showDraft, edit, navigate }: 
           ['배당 가능액', available],
           ['채권자 예상 지급액', draft.payout ?? draft.distributed],
           ['예상 공탁액', draft.deposit ?? 0n],
-          ['소유자 잉여금(예상)', draft.remainder],
+          [recipient ? '잉여금(예상)' : '소유자 잉여금(예상)', draft.remainder],
         ].map(([label, amount]) => (
           <div key={String(label)} className="rounded-[4px] border border-[#b9d9d7] bg-[#e2f2f1]/60 px-3 py-2">
             <p className="text-xs font-medium text-[#4b6086]">{label}</p>
@@ -107,10 +139,10 @@ export function DistributionReport({ data, result, showDraft, edit, navigate }: 
         </table>
       </div>
       <div className="rounded-[4px] border border-[#b9d9d7] bg-[#e2f2f1]/50 p-3 leading-6 text-[#17365d]">
-        <p className="font-bold text-[#0d5c59]">배당 가능액 {formatWon(available)} = 채권자 배당액 {formatWon(draft.distributed)} + 소유자 잉여금 {formatWon(draft.remainder)}</p>
+        <p className="font-bold text-[#0d5c59]">배당 가능액 {formatWon(available)} = 채권자 배당액 {formatWon(draft.distributed)} + {recipient ? '재원별 잉여금' : '소유자 잉여금'} {formatWon(draft.remainder)}</p>
         <p>채권자 예상 지급액 {formatWon(draft.payout??draft.distributed)} · 예상 공탁액 {formatWon(draft.deposit??0n)}</p>
         <p>집행비용 {formatWon(result.cost)} 포함 총 재원 {formatWon(result.proceeds)} · 제외 {excluded}건</p>
-        {draft.remainder > 0n && <p className="text-xs text-[#4b6086]">{surplusNotice}</p>}
+        {draft.remainder > 0n && <p className="text-xs text-[#4b6086]">{recipient ? '잉여금은 이 재원에 지정된 귀속자에게 표시합니다.' : surplusNotice}</p>}
       </div>
       {data.distributionNotes?.trim() && (
         <div className="rounded-[4px] border border-amber-200 bg-amber-50/70 p-3 text-xs leading-5 text-amber-950">

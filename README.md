@@ -37,6 +37,18 @@ npm run lint
 npm run build
 ```
 
+## 경매배당 브라우저 테스트
+
+```bash
+npx playwright install chromium
+npm run test:auction:browser
+```
+
+임금·전세권·공과금 입력, 저장 후 다시 열기, 배당표 미리보기를 Chromium에서 검증합니다.
+테스트가 로그인 및 사건 API 응답을 메모리에서 제공하고, 저장 데이터는 실제 서버의 검증·스냅샷 생성 함수로 처리합니다. 테스트 계정이나 DB 설정은 필요하지 않습니다.
+
+이미 실행 중인 로컬 개발 서버를 쓰려면 `COURTAI_E2E_URL=http://127.0.0.1:3000`을, 시스템 Chromium을 쓰려면 `COURTAI_E2E_CHROMIUM`에 실행 파일 경로를 지정합니다.
+
 ## 인증과 문서 이력
 
 - 로그인 토큰은 HttpOnly 쿠키로 전달되며 최대 하루 동안 유효합니다.

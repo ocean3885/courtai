@@ -310,7 +310,27 @@ export type SurplusRecipient = {
   shareDenominator: string;
   role?: string;
 };
+export type DistributionPoolLink = { poolId: string; registrationDate?: string; registrationReceipt?: string; taxShare?: string };
+export type PoolTaxMode = 'ratio' | 'manual';
+export type DistributionPool = {
+  id: string;
+  label: string;
+  ratio: string;
+  salePrice: string;
+  otherProceeds: string;
+  enforcementCost: string;
+  recipient: string;
+  recipientRole: string;
+};
+export type DistributionPools = {
+  mode: 'manual' | 'ratio';
+  pools: DistributionPool[];
+  jointConfirmed?: boolean;
+};
+
 export type AuctionClaimV2 = {
+  poolLinks?: DistributionPoolLink[];
+  poolTaxMode?: PoolTaxMode;
   id: string; kind: ClaimKindV2; debtorName: string; debtKey?: string;
   claimedPrincipal: string; claimedInterest: string; claimedCosts: string; amountAsOf: string;
   initialRequestedAmount: string; laterStatementAmount: string; laterStatementDate: string;
@@ -322,6 +342,7 @@ export type AuctionClaimV2 = {
 };
 export type AuctionCreditorV2 = { id: string; name: string; claims: AuctionClaimV2[] };
 export type AuctionCaseV2 = {
+  distributionPools?: DistributionPools;
   tenantFundNeedsSplit?: boolean;
   priorityDate?: string; housingValue?: string; priorityRegion?: string;
   manualDeposit?: string; manualLimit?: string; manualSource?: string;
@@ -329,7 +350,7 @@ export type AuctionCaseV2 = {
   editor?: 'live' | 'guided' | 'unified';
   rules?: Rules;
   exampleNumber?: 1 | 3;
-  court: string; caseNumber: string; auctionType: '' | 'compulsory' | 'security'; applicantName: string;
+  court: string; caseNumber: string; auctionType: '' | 'compulsory' | 'security' | 'formal'; applicantName: string;
   auctionDivision?: string; fundDetails?: string[]; distributionNotes?: string;
   propertyLabel: string; location: string; buildingType: '' | 'housing' | 'commercial' | 'other';
   ownerName: string; debtorName: string; previousOwnerName: string; ownershipTransferDate: string;
@@ -415,10 +436,21 @@ function validateShape(value: unknown, live: boolean): boolean {
     (data.manualSource !== undefined && !validText(data.manualSource)) ||
     !['housingValue', 'manualDeposit', 'manualLimit'].every(key => data[key] === undefined || validMoney(data[key])) ||
     !['court', 'caseNumber', 'applicantName', 'location', 'ownerName', 'debtorName', 'previousOwnerName', 'shareDetails'].every(key => validText(data[key], 500)) ||
-    !has(['', 'compulsory', 'security'], data.auctionType) || !has(['', 'housing', 'commercial', 'other'], data.buildingType) || !has(['', 'yes', 'no'], data.coOwned) ||
+    !has(['', 'compulsory', 'security', 'formal'], data.auctionType) || !has(['', 'housing', 'commercial', 'other'], data.buildingType) || !has(['', 'yes', 'no'], data.coOwned) ||
     !['ownershipTransferDate', 'firstRegistrationDate', 'demandDeadline', 'salePaymentDate', 'distributionDate'].every(key => validDate(data[key])) ||
     !['salePrice', 'otherProceeds', 'enforcementCost'].every(key => validMoney(data[key])) ||
     !Array.isArray(data.creditors) || data.creditors.length > 100) return false;
+
+  if (data.distributionPools !== undefined) {
+    const config = data.distributionPools as DistributionPools;
+    if (!unified || !config || !has(['manual', 'ratio'], config.mode) ||
+        (config.jointConfirmed !== undefined && typeof config.jointConfirmed !== 'boolean') ||
+        !Array.isArray(config.pools) || config.pools.length > 20 ||
+        new Set(config.pools.map(pool => pool?.id)).size !== config.pools.length ||
+        config.pools.some(pool => !pool || !validId(pool.id) || !validText(pool.label, 80) ||
+          !validText(pool.recipient, 200) || !validText(pool.recipientRole, 80) ||
+          ![pool.ratio, pool.salePrice, pool.otherProceeds, pool.enforcementCost].every(validMoney))) return false;
+  }
 
   if (data.rules !== undefined) {
     const rules = data.rules as Rules;
@@ -473,6 +505,20 @@ function validateShape(value: unknown, live: boolean): boolean {
         (claim.debtKey !== undefined && (!live && !unified || !validText(claim.debtKey,100))) ||
         !claim.facts || typeof claim.facts !== 'object' || Array.isArray(claim.facts) ||
         !Array.isArray(claim.events) || claim.events.length > 100) return false;
+      if (claim.poolLinks !== undefined) {
+        const links = claim.poolLinks as DistributionPoolLink[];
+        const tax = claim.kind === 'localTax' || claim.kind === 'nationalTax';
+        if (!data.distributionPools || !Array.isArray(links) || links.length > 20 ||
+            new Set(links.map(link => link?.poolId)).size !== links.length ||
+            links.some(link => !link || !validId(link.poolId) ||
+              (link.registrationDate !== undefined && !validDate(link.registrationDate)) ||
+              (link.registrationReceipt !== undefined && !validText(link.registrationReceipt, 100)) ||
+              (link.taxShare !== undefined && (!tax || !validMoney(link.taxShare))))) return false;
+      }
+      if (claim.poolTaxMode !== undefined && (!data.distributionPools ||
+          (claim.kind !== 'localTax' && claim.kind !== 'nationalTax') ||
+          !has(['ratio', 'manual'], claim.poolTaxMode) ||
+          !Array.isArray(claim.poolLinks) || claim.poolLinks.length < 2)) return false;
       claimIds.add(claim.id);
       const allowed = new Map((unified ? intakeFields : live ? claimFields : guidedFields)[claim.kind as ClaimKindV2].map(def => [def.key, def]));
       for (const [key, raw] of Object.entries(claim.facts)) {

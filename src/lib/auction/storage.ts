@@ -6,8 +6,16 @@ import { reviewDistribution } from './review';
 import { ruleVersion, timeline } from './rules';
 
 export function snapshot(input: AuctionCaseV2, catalog:Catalog=baseline) {
-  const { draft, issues, reviews, available, cost, proceeds } = reviewDistribution(prepareCaseForReview(input),catalog);
-  const payload = { ruleVersion:ruleVersion+' · '+catalogLabel(catalog), catalogRevision:catalog.revision, timeline:timeline(input), available, cost, proceeds, issues, reviews, draft:draft || null };
+  const { draft, issues, reviews, available, cost, proceeds, pools, sharedTax } = reviewDistribution(prepareCaseForReview(input),catalog);
+  const payload = { ruleVersion:ruleVersion+' · '+catalogLabel(catalog), catalogRevision:catalog.revision, timeline:timeline(input), available, cost, proceeds, issues, reviews, draft:draft || null,
+    ...(sharedTax && { sharedTax }),
+    ...(pools && { pools: pools.map(({ id, label, recipient, joint, result }) => ({
+      id, label, recipient, joint,
+      result: { available: result.available, proceeds: result.proceeds, cost: result.cost, issues: result.issues,
+        taxAllocation: result.taxAllocation,
+        draft: draft ? result.draft : null },
+    })) }),
+  };
   return JSON.parse(JSON.stringify(payload, (_, value) => typeof value === 'bigint' ? value.toString() : value));
 }
 

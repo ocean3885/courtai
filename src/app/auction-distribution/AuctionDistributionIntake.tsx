@@ -1,6 +1,7 @@
 'use client';
 
 import './workspace.css';
+import { PoolFields, PoolLinks } from './PoolFields';
 import { DistributionPreview } from './DistributionPreview';
 import { sumFunds, shareGuide } from './caseForm';
 import { fundDifference, fundLabels } from './distributionSheet';
@@ -193,13 +194,16 @@ export default function AuctionDistributionIntake() {
     ...shares.issues,
   ];
   const caseMoneyError = [data.salePrice,data.otherProceeds,data.enforcementCost,extraFund,...details,
-    data.rules?.previousLimit,...(data.rules?.arrears||[]).map(r=>r.amount)].some(invalidAmount);
+    data.rules?.previousLimit,...(data.rules?.arrears||[]).map(r=>r.amount),
+    ...(data.distributionPools?.pools.flatMap(pool => [pool.ratio, pool.salePrice, pool.otherProceeds, pool.enforcementCost]) ?? []),
+  ].some(invalidAmount);
   const reviewIssuesCount = result.issues.length + result.reviews.filter(r => r.issues.length).length +
     Number(excessDetails || caseMoneyError);
   const checks = data.creditors.map((creditor,i)=>creditor.claims.map((claim,j)=>{
     const row=reviewsByKey.get(JSON.stringify([creditor.id,claim.id]));
     const errors=badClaimAmounts(claim,unified);
     const missing=row?.excluded ? [] : claimGuide(prepared.creditors[i].claims[j],prepared,catalog);
+    if (data.distributionPools && !claim.poolLinks?.length) missing.unshift('참가 배당재원');
     if (row?.issues.some(t=>t.includes('채권 식별번호')) && !claim.debtKey?.trim()) missing.unshift('채권 식별번호 (중복 구분용)');
     const status=errors.length?'금액 오류':row?.excluded && !row.issues.length?'제외':
       missing.length?'미입력 '+missing.length+'건':!row||row.issues.length?'검토 필요':'✓ 완료';
@@ -473,7 +477,9 @@ export default function AuctionDistributionIntake() {
       !window.confirm('권리 종류를 바꾸면 권리 입력값과 금액 내역이 초기화됩니다. 메모는 유지됩니다. 계속할까요?')
     )
       return;
-    updateClaim(creditorId, claim.id, { ...newClaim(data, nextKind), id: claim.id, debtKey: undefined, attachmentCaseNumber: undefined, titleCaseNumber: undefined, notes: claim.notes });
+    updateClaim(creditorId, claim.id, { ...newClaim(data, nextKind), id: claim.id, debtKey: undefined, attachmentCaseNumber: undefined, titleCaseNumber: undefined, notes: claim.notes,
+      poolLinks: (claim.poolLinks?.length ?? 0) <= 1 ? claim.poolLinks?.map(({ poolId }) => ({ poolId })) : undefined,
+      poolTaxMode: undefined });
   }
 
   function addIndependentClaim(requestedKind: ClaimKindV2, source?: AuctionClaimV2, employerSource?: AuctionClaimV2) {
@@ -933,7 +939,7 @@ export default function AuctionDistributionIntake() {
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
                 <Field label="사건번호" value={data.caseNumber} onChange={(value) => updateCase('caseNumber', value)} />
                 <SelectField label="경매 종류" value={data.auctionType} options={[
-                  {value:'',label:'선택'}, {value:'security',label:'부동산임의경매'}, {value:'compulsory',label:'부동산강제경매'},
+                  {value:'',label:'선택'}, {value:'security',label:'부동산임의경매'}, {value:'compulsory',label:'부동산강제경매'}, {value:'formal',label:'청산을 위한 형식적 경매'},
                 ]} onChange={v => updateCase('auctionType', v as AuctionCaseV2['auctionType'])} />
                 <Field label="법원" value={data.court} onChange={v => updateCase('court', v)} />
                 <Field label="담당계" placeholder="경매5계" maxLength={20} value={data.auctionDivision ?? ''} onChange={v => updateCase('auctionDivision', v)} />
@@ -1058,6 +1064,13 @@ export default function AuctionDistributionIntake() {
                 {excessDetails && !caseMoneyError && <p role="alert" className="text-sm text-red-700">
                   세부 금액이 총액을 {won(-difference)} 초과했습니다. 총액 또는 세부 금액을 수정하세요.</p>}
               </details>
+              {unified && <PoolFields data={data} change={distributionPools =>
+                change(current => ({
+                  ...current, distributionPools,
+                  creditors: distributionPools ? current.creditors : current.creditors.map(creditor => ({
+                    ...creditor, claims: creditor.claims.map(claim => ({ ...claim, poolLinks: undefined, poolTaxMode: undefined })),
+                  })),
+                }))} />}
             </section>
             <section className="scroll-mt-40 space-y-2.5 rounded-[4px] border border-[#dce2e8] bg-white p-3.5">
               <h2 className="flex items-center gap-1.5 border-b border-[#4b6086] pb-1 text-sm font-bold text-[#17365d]">
@@ -1680,8 +1693,16 @@ export default function AuctionDistributionIntake() {
                               aria-label={`채권 ${current?.number} 상세 입력`}
                             >
                               <MissingLabels.Provider value={missingLabels}>
+                              {data.distributionPools && <PoolLinks config={data.distributionPools} claim={activeClaim}
+                                change={patch => {
+                                  updateClaim(active.id, activeClaim.id, patch);
+                                  if (activeClaim.kind === 'mortgage' && data.distributionPools?.jointConfirmed)
+                                    updateCase('distributionPools', { ...data.distributionPools, jointConfirmed: false });
+                                }}
+                                confirm={jointConfirmed => updateCase('distributionPools', { ...data.distributionPools!, jointConfirmed })} />}
+
                               {activeReview?.excluded && <p className="text-xs text-amber-900">배당 제외 · {activeReview.reasons[0]}</p>}
-                              {entry && !wageForm && <div className="rounded border border-[#b9d9d7] bg-[#f1f9f8] px-3 py-2 text-xs leading-5 text-[#17365d]">
+                              {entry && !wageForm && (activeClaim.poolLinks?.length ?? 0) < 2 && <div className="rounded border border-[#b9d9d7] bg-[#f1f9f8] px-3 py-2 text-xs leading-5 text-[#17365d]">
                                 <strong>{entry.registered && !entry.application && activeReview && !activeReview.issues.length && !activeReview.excluded ? '당연배당 · ' : '참가 근거 · '}{entry.basis}</strong>
                                 {entry.explanation && <span> · {entry.explanation}</span>}
                                 {entry.record && (!entry.optional || !entry.record.endsWith('미입력')) && <p>{entry.record}</p>}
@@ -1712,7 +1733,7 @@ export default function AuctionDistributionIntake() {
                                 <MortgageReview
                                   data={prepared}
                                   claim={activeClaim}
-                                  assessment={activeRow?.mortgage}
+                                  assessment={(activeClaim.poolLinks?.length ?? 0) > 1 ? undefined : activeRow?.mortgage}
                                   preparedClaim={preparedClaim}
                                   update={(key, patch) => updateFact(active.id, activeClaim, key, patch)}
                                   updateClaim={(patch) => updateClaim(active.id, activeClaim.id, patch)}

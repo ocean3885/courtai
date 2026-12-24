@@ -8,6 +8,7 @@ export type Part = {
   settlement?: "deposit"|"pay"; agency?:bigint; agencyName?:string;
   beneficiary?: string; beneficiaryKey?: string; substitute?: bigint; recipient?: string; claimKey?: string;
   derivativeKind?: 'pledge' | 'fullSubrogation' | 'partialSubrogation'; derivativeCap?: bigint; derivativeName?: string; derivativeClaimKey?: string;
+  jointAllocated?: true;
   priority: number; paid: bigint; unpaid: bigint;
 };
 export type Comparison = { left: string; right: string; order: number; reason: string };

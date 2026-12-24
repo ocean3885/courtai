@@ -101,7 +101,10 @@ export default function MortgageReview({
   const ordinary = mortgageValue(reviewClaim, 'mortgageType') === 'ordinary';
   const maximum = mortgageValue(reviewClaim, 'mortgageType') === 'maximum';
   const isOwnAuction = mortgageValue(reviewClaim, 'ownAuction') === 'yes';
-  const regDate = mortgageValue(reviewClaim, 'registrationDate');
+  const sharedPool = (claim.poolLinks?.length ?? 0) > 1;
+  const regDate = sharedPool
+    ? (claim.poolLinks ?? []).map(link => link.registrationDate ?? '').sort().at(-1) ?? ''
+    : mortgageValue(reviewClaim, 'registrationDate');
   const owner = data.creditors.find((c) =>
     c.claims.some((q) => q === reviewClaim || q === claim || q.id === claim.id),
   );
@@ -121,7 +124,8 @@ export default function MortgageReview({
   const hasSameDayConflict = Boolean(
     regDate && ((data.firstRegistrationDate === regDate && !isOwnAuction) || hasSameDayOtherClaim),
   );
-  const fields = visibleMortgageFields(reviewClaim, data.firstRegistrationDate, r?.excess, hasSameDayConflict);
+  const fields = visibleMortgageFields(reviewClaim, data.firstRegistrationDate, r?.excess, hasSameDayConflict)
+    .filter(field => !sharedPool || !['registrationDate', 'registrationReceipt'].includes(field.key));
 
   const coreFields = pickFields(fields, coreKeys);
   const coreConditionalFields = pickFields(fields, coreConditionalKeys);

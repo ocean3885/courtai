@@ -151,6 +151,15 @@ export function claimGuide(c: AuctionClaimV2, d: AuctionCaseV2, catalog: Catalog
   };
   const defs = intakeFields[c.kind];
   const v = (key: string) => c.facts[key]?.value || '';
+  if ((c.kind === 'localTax' || c.kind === 'nationalTax') && (c.poolLinks?.length ?? 0) > 1) {
+    need('당해세 배분 방식', c.poolTaxMode);
+    if (c.poolTaxMode === 'manual') {
+      for (const pool of d.distributionPools?.pools ?? []) {
+        const link = c.poolLinks?.find(item => item.poolId === pool.id);
+        if (link) need((pool.label || '이름 미입력') + ' 당해세 부담액', link.taxShare);
+      }
+    }
+  }
   const requireFacts = (...keys: string[]) => {
     for (const key of keys) {
       const def = defs.find((f) => f.key === key);
@@ -224,10 +233,16 @@ export function claimGuide(c: AuctionClaimV2, d: AuctionCaseV2, catalog: Catalog
         if (v('subType') === 'pledge') requireFacts('securedAmount');
         if (v('subType') === 'partialSubrogation') requireFacts('subrogatedAmount', 'priorityAgreement');
         break;
-      case 'mortgage':
-        missingFields(c, d).forEach((label) => labels.add(label));
+      case 'mortgage': {
+        const shared = (c.poolLinks?.length ?? 0) > 1;
+        for (const label of missingFields(c, d)) {
+          if (!shared || !['설정등기일', '등기 접수번호'].includes(label)) labels.add(label);
+        }
+        if (shared && c.poolLinks?.some(link => !link.registrationDate)) labels.add('재원별 설정등기일');
         if (v('ownAuction') === 'yes') need('경매신청일', c.auctionApplicationDate);
-        else if (order === 1 && v('demandFiled') !== 'no') need('후행 등기 배당요구일', c.demandDate);
+        else if ((order === 1 || shared && c.poolLinks?.some(link =>
+          !!link.registrationDate && link.registrationDate > d.firstRegistrationDate)) && v('demandFiled') !== 'no')
+          need('후행 등기 배당요구일', c.demandDate);
         if (v('claimFixedDate')) requireFacts('fixedReason');
         if (v('mortgageType') === 'ordinary' && Number(v('delayInterest')) > 0) requireFacts('annualDelay');
         if (
@@ -236,6 +251,7 @@ export function claimGuide(c: AuctionClaimV2, d: AuctionCaseV2, catalog: Catalog
         )
           requireFacts('interestRegistered');
         break;
+      }
       case 'provisional': {
         const converted = v('convertedToExecution') === 'yes';
         requireFacts(
@@ -299,6 +315,7 @@ export function claimGuide(c: AuctionClaimV2, d: AuctionCaseV2, catalog: Catalog
 export function badClaimAmounts(c: AuctionClaimV2, unified: boolean) {
   const fields = (unified ? intakeFields : guidedFields)[c.kind];
   const labels = fields.filter((f) => f.type === 'money' && invalidAmount(c.facts[f.key]?.value)).map((f) => f.label);
+  if (c.poolLinks?.some(link => invalidAmount(link.taxShare))) labels.push('물건별 당해세 부담액');
   if (
     [
       c.claimedPrincipal,

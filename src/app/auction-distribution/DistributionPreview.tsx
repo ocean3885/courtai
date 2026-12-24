@@ -80,7 +80,7 @@ export function DistributionPreview({data,result,onClose}: {
           배당액이 없는 후순위 채권자 {excludedZeroCount}건은 배당표에서 제외했습니다.
         </p>
       )}
-      {result.draft && result.draft.remainder > 0n && <p className="mt-1 text-xs text-amber-900">{surplusNotice}</p>}
+      {result.draft && result.draft.remainder > 0n && <p className="mt-1 text-xs text-amber-900">{result.pools ? '잉여금은 각 재원에 지정한 귀속자별로 표시합니다.' : surplusNotice}</p>}
       {error && <p role="alert" className="text-red-700">{error}</p>}
     </div>
     <DocumentViewer>{pages.map((page,i) => <article className="ad-paper" key={i}>
