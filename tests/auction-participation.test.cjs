@@ -21,10 +21,14 @@ for (const id of lessonOrder) {
     assert.equal(data.editor, 'unified');
     const { entries, mismatch } = applications(data);
     assert.equal(mismatch, false);
-    assert.equal(entries.length, 1);
-    const { claim, owner } = entries[0];
-    assert.equal(owner.name, data.applicantName);
-    assert.ok(claim.auctionApplicationDate && claim.auctionApplicationDate <= data.firstRegistrationDate);
+    if (data.auctionType === 'formal') {
+      assert.equal(entries.length, 0);
+    } else {
+      assert.equal(entries.length, 1);
+      const { claim, owner } = entries[0];
+      assert.equal(owner.name, data.applicantName);
+      assert.ok(claim.auctionApplicationDate && claim.auctionApplicationDate <= data.firstRegistrationDate);
+    }
     const result = review(data);
     assert.deepEqual(caseGuide(data, result.issues), []);
     const missing = data.creditors.flatMap((c) => c.claims.flatMap((q) => claimGuide(q, data, baseline)));

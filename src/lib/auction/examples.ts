@@ -67,6 +67,7 @@ export function exampleCase(number: 1 | 3) {
 
 export function practice(number: Example) {
   if (number === 128) return practicePropertyTaxPools(number);
+  if (number === 129) return practiceAttachmentPool(number);
   const data = exampleCase(number === 1 ? 1 : 3);
   delete data.exampleNumber;
   const source = '연습 사례 ' + lessonNumber(number) + ' · 연습용 가정 포함';
@@ -541,4 +542,53 @@ function practicePropertyTaxPools(number: 128) {
     }),
   ];
   return data;
+}
+
+function practiceAttachmentPool(number: 129) {
+  const data = emptyGuidedCase();
+  const source = '법원표 사례 14 검산용 · 물건별 재원 배정과 절차 일자 가정';
+  const ownerName = '현 소유자';
+  const distributionDate = '2026-12-23';
+  function facts(values: Record<string, string>): AuctionClaimV2['facts'] {
+    return Object.fromEntries(Object.entries(values).map(([key, value]) => [key, { value, status: 'verified', source }]));
+  }
+  return {
+    ...data,
+    editor: 'unified',
+    rules: { ...newRules(), source, date: distributionDate, approval: '2026-04-01', sample: number },
+    caseNumber: '사례 ' + lessonNumber(number) + ' · 2025타경31673',
+    auctionType: 'formal', location: '임실군', buildingType: 'other', coOwned: 'no', ownerName,
+    firstRegistrationDate: '2026-01-10', demandDeadline: '2026-03-31', salePaymentDate: '2026-05-10', distributionDate,
+    salePrice: '13246000', otherProceeds: '11506', enforcementCost: '1919578',
+    fundDetails: ['0', '0', '11506', '0'],
+    distributionNotes: '검산용 예시. 물건별 매각대금은 시험 입력입니다. 이자·집행비용·당해세 전액을 목록 1에 배정한 가정입니다. 신청인은 법원 통합표에서 2순위, 그 밖의 목록 별도 배당표에서 1순위로 표시됩니다.',
+    distributionPools: { mode: 'manual', pools: [
+      { id: 'listed', label: '목록 1', salePrice: '6478168', otherProceeds: '11506', enforcementCost: '1919578',
+        ratio: '', recipient: ownerName, recipientRole: '소유자' },
+      { id: 'remaining', label: '그 밖의 목록', salePrice: '6767832', otherProceeds: '0', enforcementCost: '0',
+        ratio: '', recipient: '신청인 갑', recipientRole: '신청인' },
+    ] },
+    creditors: [
+      { id: 'local-office', name: '임실군', claims: [{
+        ...emptyAuctionClaimV2('tax', 'localTax'),
+        claimedPrincipal: '20210',
+        poolLinks: [{ poolId: 'listed' }],
+        facts: facts({
+          taxItem: '재산세', propertyTax: 'yes', taxpayer: ownerName, taxScope: 'current', securedTax: 'no',
+          seizureKind: 'none', statutoryDate: '2025-08-01', taxPrincipal: '20210', surcharge: '0',
+          collectionRequestDate: '2026-03-01', collectionAmount: '20210',
+        }),
+      }] },
+      { id: 'attachment-holder', name: '한국투자저축은행', claims: [{
+        ...emptyAuctionClaimV2('attachment', 'provisional'),
+        claimedPrincipal: '27669386', claimedInterest: '0', claimedCosts: '0',
+        attachmentCaseNumber: '2025카단10005',
+        poolLinks: [{ poolId: 'listed' }],
+        facts: facts({
+          registrationDate: '2025-12-01', faceAmount: '27669386', ordinaryRight: 'yes',
+          underlyingRight: '대여금', convertedToExecution: 'no', reported: 'yes', paymentProof: 'no',
+        }),
+      }] },
+    ],
+  } satisfies typeof data;
 }

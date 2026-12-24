@@ -11,13 +11,14 @@ export const exampleNames = {
   121: '담보가등기와 근저당권', 122: '임차권등기명령의 당연배당', 123: '근저당권부 질권·일부대위',
   124: '일반 저당권 미등기 이자 제외', 125: '배당표 각주·잉여금 가압류 통지',
   126: '한정상속인 복수 잉여금 분배', 127: '동일 채권자 복수 근저당 개별 열',
-  128: '법원표 사례 10 · 물건별 배당과 당해세 안분',
+  128: '별도 근저당 4건과 물건별 당해세 안분',
+  129: '특정 목록의 가압류 공탁과 신청인 잉여금',
   1: '복합 채권의 배당순위', 2: '압류선착', 3: '소액임차인', 4: '당해세 대신 변제',
   5: '공과금과 순환배당', 6: '선행 가압류', '6b': '복수 가압류', 7: '소유권 이전과 임금 대위',
 };
 export type Example = keyof typeof exampleNames;
 // Display order is independent of the IDs in saved cases.
-export const lessonOrder: Example[] = [101,102,103,104,105,1,3,108,109,110,111,112,2,6,'6b',4,5,7,119,120,121,122,123,124,125,126,127,128];
+export const lessonOrder: Example[] = [101,102,103,104,105,1,3,108,109,110,111,112,2,6,'6b',4,5,7,119,120,121,122,123,124,125,126,127,128,129];
 export function lessonNumber(id: Example) {
   return String(lessonOrder.indexOf(id) + 1).padStart(2, '0');
 }

@@ -2,7 +2,6 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const load = require('./load-ts.cjs')();
 const { right, scenario } = require('./auction-c1-audit.cjs');
-const { planInput } = require('./fixtures/auction-plan-input.cjs');
 const { resolvePoolFunds } = load('src/lib/auction/pool-funds.ts');
 const { reviewDistribution } = load('src/lib/auction/review.ts');
 const { prepareCaseForReview } = load('src/lib/auction/prepare.ts');
@@ -24,25 +23,20 @@ function requireDraft(result) {
   return result.draft;
 }
 
-test('사례 14의 배정 재원이 확인됐다고 가정하고 가압류와 신청인 잉여금을 분리한다', () => {
+test('법원표 사례 14 연습 입력은 가압류 공탁과 신청인 잉여금을 별도 재원으로 출력한다', () => {
   const plan = require('./fixtures/auction-plans.json').find(item => item.id === 14);
-  const data = { ...planInput(plan), auctionType: 'formal' };
-  // The PDF does not show cost or tax attribution by property. Test one stated allocation
-  // with the entire property tax in A, without pretending these are the source inputs.
-  data.distributionPools = { mode: 'manual', pools: [
-    pool('A', { label:'목록 1', salePrice: '6478168', otherProceeds:'11506', enforcementCost: '1919578' }),
-    pool('B', { label:'그 밖의 목록', salePrice: '6767832', enforcementCost: '0', recipient: '신청인 갑', recipientRole: '신청인' }),
-  ] };
-  for (const creditor of data.creditors) creditor.claims[0].poolLinks = [{ poolId: 'A' }];
+  const data = practice(129);
   const result = review(data);
   const draft = requireDraft(result);
-  assert.deepEqual(draft.rows.map(row => row.paid), [20210n, 4549886n]);
+  assert.equal(result.available, BigInt(plan.net));
+  assert.deepEqual(draft.rows.map(row => [row.priority, row.paid]), plan.rows.slice(0, 2).map(row => [row.rank, BigInt(row.paid)]));
   assert.equal(draft.deposit, 4549886n);
   assert.equal(draft.remainder, 6767832n);
   const [a, b] = result.pools;
   assert.equal(distributionEntries(a.input, a.result).creditors[1].percent, '16.44 %');
-  assert.deepEqual(distributionEntries(b.input, b.result, b.recipient).surpluses.map(row => [row.name,row.reason,row.amount]),
-    [['신청인 갑', '신청인', 6767832n]]);
+  assert.equal(plan.rows[2].rank, 2);
+  assert.deepEqual(distributionEntries(b.input, b.result, b.recipient).surpluses.map(row => [row.name, row.reason, row.priority, row.amount]),
+    [['신청인 갑', '신청인', 1, BigInt(plan.rows[2].paid)]]);
   const saved = prepareSave(intakeSave(data, baseline.revision));
   const reopened = readIntakeRecord(JSON.parse(JSON.stringify(saved)));
   assert.deepEqual(review(reopened.data).draft, draft);
@@ -53,6 +47,8 @@ test('사례 14의 배정 재원이 확인됐다고 가정하고 가압류와 �
     .find(file => file.name === 'Contents/section0.xml').data);
   for (const value of ['청산을 위한 형식적 경매', '목록 1 · 배당표', '그 밖의 목록 · 배당표', '4,549,886', '6,767,832', '신청인 갑'])
     assert.ok(xml.includes(value), value);
+  const printedText = [...xml.matchAll(/<hp:t>([^<]*)<\/hp:t>/g)].map(match => match[1]).join('').replace(/\s+/g, '');
+  assert.ok(printedText.includes('이자·집행비용·당해세전액을목록1에배정한가정'));
   data.distributionPools.pools[1].recipient = '';
   assert.match(review(data).issues.join(' '), /귀속자/);
 });

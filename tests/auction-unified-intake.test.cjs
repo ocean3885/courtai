@@ -64,9 +64,10 @@ test('연습 해설은 원본 기준으로 계산 과정을 설명하고 변경 
   const render = (component, props) => require('react-dom/server').renderToStaticMarkup(
     require('react').createElement(component, props));
   const list = render(LessonList, {});
-  assert.equal(new Set(lessonOrder).size, 28);
-  assert.equal((list.match(/<button/g) || []).length, 28);
-  assert.match(list, /28 · 법원표 사례 10/);
+  assert.equal(new Set(lessonOrder).size, 29);
+  assert.equal((list.match(/<button/g) || []).length, 29);
+  assert.match(list, /28 · 별도 근저당 4건과 물건별 당해세 안분/);
+  assert.match(list, /29 · 특정 목록의 가압류 공탁과 신청인 잉여금/);
   for (const id of lessonOrder) {
     const result = reviewDistribution(practice(id));
     const view = render(LessonReview, { id });
@@ -80,6 +81,7 @@ test('연습 해설은 원본 기준으로 계산 과정을 설명하고 변경 
     if (id === 112) assert.equal(result.draft.deposit, 10000000n);
     if (id === 120) assert.match(view, /보류/);
     if (id === 128) assert.match(view, /목록 1·2·4의 집행비용은 역산한 가정값/);
+    if (id === 129) assert.match(view, /법원 통합표에는 신청인이 2순위.*그 밖의 목록 배당표에서 신청인이 1순위/);
   }
   const data = practice(120);
   data.creditors.forEach((c,i) => {

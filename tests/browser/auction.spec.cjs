@@ -259,7 +259,7 @@ test('당해세 한 건의 물건별 안분과 확정 부담액을 미리보기�
 test('법원표 사례 10을 불러와 물건별 배당표와 HWPX를 확인한다', async ({ page }) => {
   await signIn(page);
   await page.getByRole('button', { name: '연습 사례', exact: true }).click();
-  await page.getByRole('button', { name: /28 · 법원표 사례 10/ }).click();
+  await page.getByRole('button', { name: /28 · 별도 근저당 4건과 물건별 당해세 안분/ }).click();
   const analysis = page.locator('#analysis');
   await expect(analysis.getByText(/목록 1·2·4의 집행비용은 역산한 가정값/)).toBeVisible();
   await expect(analysis.getByText('이 물건의 당해세 부담액 1,284,179원')).toBeVisible();
@@ -274,4 +274,28 @@ test('법원표 사례 10을 불러와 물건별 배당표와 HWPX를 확인한�
   const download = page.waitForEvent('download');
   await dialog.getByRole('button', { name: 'HWPX 다운로드', exact: true }).click();
   expect((await download).suggestedFilename()).toContain('2025타경616_배당표.hwpx');
+});
+
+test('법원표 사례 14를 불러와 가압류 공탁과 신청인 잉여금을 확인한다', async ({ page }) => {
+  await signIn(page);
+  await page.getByRole('button', { name: '연습 사례', exact: true }).click();
+  await page.getByRole('button', { name: /29 · 특정 목록의 가압류 공탁과 신청인 잉여금/ }).click();
+  const analysis = page.locator('#analysis');
+  await expect(analysis.getByText(/이자·집행비용·당해세 전액을 목록 1에 배정/)).toBeVisible();
+  await expect(analysis.getByText(/법원 통합표에는 신청인이 2순위/)).toBeVisible();
+  await page.getByRole('button', { name: '배당표 미리보기', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '배당표 미리보기' });
+  const tables = dialog.getByRole('table', { name: '배당표' });
+  await expect(tables).toHaveCount(2);
+  const listed = tables.filter({ hasText: '목록 1 · 배당표' });
+  const rest = tables.filter({ hasText: '그 밖의 목록 · 배당표' });
+  const paid = table => table.getByRole('row').filter({ hasText: /배\s*당\s*액/ });
+  await expect(paid(listed).getByText('20,210', { exact: true })).toBeVisible();
+  await expect(paid(listed).getByText('4,549,886', { exact: true })).toBeVisible();
+  await expect(listed.getByText(/공탁 예정/)).toBeVisible();
+  await expect(rest.getByText('신청인 갑', { exact: true })).toBeVisible();
+  await expect(paid(rest).getByText('6,767,832', { exact: true })).toBeVisible();
+  const download = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'HWPX 다운로드', exact: true }).click();
+  expect((await download).suggestedFilename()).toContain('2025타경31673_배당표.hwpx');
 });
