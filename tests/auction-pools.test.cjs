@@ -42,15 +42,50 @@ test('법원표 사례 14 연습 입력은 가압류 공탁과 신청인 잉여�
   assert.deepEqual(review(reopened.data).draft, draft);
   assert.equal(saved.snapshot.pools[1].result.draft.remainder, '6767832');
   const pages = distributionPages(data, result);
-  assert.equal(pages.filter(page => page.table).length, 2);
+  assert.deepEqual(pages.map(page => ('table' in page ? 'table' : page.title)), ['table', 'table', '배당표 보충 명세']);
+  assert.deepEqual(result.pools[0].input.fundDetails, ['0', '0', '11506', '0']);
+  assert.equal(result.pools[1].input.fundDetails, undefined);
   const xml = new TextDecoder().decode(readZipEntries(distributionHwpx(pages))
     .find(file => file.name === 'Contents/section0.xml').data);
   for (const value of ['청산을 위한 형식적 경매', '목록 1 · 배당표', '그 밖의 목록 · 배당표', '4,549,886', '6,767,832', '신청인 갑'])
     assert.ok(xml.includes(value), value);
+  assert.ok(!xml.includes('기타 (미분류)'));
   const printedText = [...xml.matchAll(/<hp:t>([^<]*)<\/hp:t>/g)].map(match => match[1]).join('').replace(/\s+/g, '');
+  assert.ok(printedText.includes('매각대금이자금11,506'));
   assert.ok(printedText.includes('이자·집행비용·당해세전액을목록1에배정한가정'));
+  const { DistributionReport } = load('src/app/auction-distribution/DistributionReport.tsx');
+  const html = require('react-dom/server').renderToStaticMarkup(
+    require('react').createElement(DistributionReport, { data, result, showDraft: true }),
+  );
+  assert.ok(html.includes('배당표 각주 · 통지 사항'));
+  assert.ok(html.includes('이자·집행비용·당해세 전액을 목록 1에 배정한 가정입니다.'));
+  assert.ok(html.includes('이 재원에 대한 검토용 초안입니다.'));
+  assert.ok(!html.includes('단일 재단에 대한 검토용 초안입니다.'));
   data.distributionPools.pools[1].recipient = '';
   assert.match(review(data).issues.join(' '), /귀속자/);
+});
+
+test('복수 재원의 기타 재원 명세는 단일 항목이거나 한 재원에 집중된 경우에만 분류를 유지한다', () => {
+  const data = scenario([right('general')], {
+    salePrice: '100', otherProceeds: '15', enforcementCost: '0',
+    fundDetails: ['5', '0', '10', '0'],
+  });
+  data.distributionPools = {
+    mode: 'manual',
+    pools: [
+      pool('a', { salePrice: '60', otherProceeds: '10', enforcementCost: '0' }),
+      pool('b', { salePrice: '40', otherProceeds: '5', enforcementCost: '0' }),
+    ],
+  };
+  data.creditors[0].claims[0].poolLinks = [{ poolId: 'a' }];
+  const split = review(data);
+  requireDraft(split);
+  assert.deepEqual(split.pools.map(item => item.input.fundDetails), [undefined, undefined]);
+  data.distributionPools.pools[0].otherProceeds = '15';
+  data.distributionPools.pools[1].otherProceeds = '0';
+  const concentrated = review(data);
+  requireDraft(concentrated);
+  assert.deepEqual(concentrated.pools.map(item => item.input.fundDetails), [['5', '0', '10', '0'], undefined]);
 });
 
 test('법원 확정 비율은 매각대금과 비용을 각각 안분하며 기타재원은 확인한 금액을 사용한다', () => {

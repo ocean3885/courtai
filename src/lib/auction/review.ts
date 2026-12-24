@@ -913,10 +913,28 @@ export function reviewDistribution(data: AuctionCaseV2, catalog: Catalog = basel
   }
 
   const jointPools = new Set(joint?.claim.poolLinks?.map(link => link.poolId) ?? []);
+  const caseOtherProceeds = money(data.otherProceeds);
+  const caseFundDetails = data.fundDetails;
+  const caseFundTotal = (caseFundDetails ?? []).reduce((sum, value) => sum + money(value), 0n);
+  const nonZeroFundIndexes = (caseFundDetails ?? [])
+    .map((value, index) => (money(value) > 0n ? index : -1))
+    .filter(index => index >= 0);
+  const singleFundCategory =
+    caseFundDetails && caseFundTotal === caseOtherProceeds && nonZeroFundIndexes.length === 1
+      ? nonZeroFundIndexes[0]
+      : -1;
   const runs: PoolReview[] = resolved.amounts.map(({ pool, sale, other, cost }) => {
+    const poolFundDetails =
+      other === 0n
+        ? undefined
+        : caseFundDetails && other === caseOtherProceeds && caseFundTotal <= other
+          ? [...caseFundDetails]
+          : singleFundCategory >= 0
+            ? [0, 1, 2, 3].map(index => (index === singleFundCategory ? String(other) : '0'))
+            : undefined;
     const input: AuctionCaseV2 = {
       ...data, distributionPools: undefined, salePrice: String(sale), otherProceeds: String(other),
-      enforcementCost: String(cost), fundDetails: undefined, distributionNotes: undefined,
+      enforcementCost: String(cost), fundDetails: poolFundDetails, distributionNotes: undefined,
       surplusRecipients: undefined,
       creditors: data.creditors.flatMap(creditor => {
         const local = creditor.claims.flatMap(claim => {

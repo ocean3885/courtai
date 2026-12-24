@@ -45,6 +45,12 @@ export function DistributionReport({ data, result, showDraft, edit, navigate, re
         <DistributionReport data={pool.input} result={pool.result} showDraft={showDraft}
           recipient={pool.recipient} edit={(index, key) => edit(originalIndexes.get(key) ?? index, key)} navigate={navigate} />
       </details>)}
+      {data.distributionNotes?.trim() && (
+        <div className="rounded-[4px] border border-amber-200 bg-amber-50/70 p-3 text-xs leading-5 text-amber-950">
+          <p className="font-semibold">배당표 각주 · 통지 사항 (배당표 보충 명세 별지 출력)</p>
+          <p className="mt-1 whitespace-pre-wrap">{data.distributionNotes}</p>
+        </div>
+      )}
     </div>;
   }
   const entries = showDraft && draft ? distributionEntries(data, result, recipient) : undefined;
@@ -215,6 +221,6 @@ export function DistributionReport({ data, result, showDraft, edit, navigate, re
         </div>)}</div>
       {comparisons.length > 300 && <p className="text-xs text-[#4b6086]">처음 300건을 표시합니다.</p>}
     </details>}
-    <p className="text-xs leading-5 text-[#4b6086]">단일 재단에 대한 검토용 초안입니다. 신청 범위와 당해세 해당 여부는 입력 자료에 따릅니다. {data.rules ? '지역·시기별 보호 한도와 경과규정, 조정 근거를 확인한 후 사용하세요.' : '기존 형식에서는 순환배당·압류선착 조정·당해세 대신 변제는 지원하지 않습니다.'}</p>
+    <p className="text-xs leading-5 text-[#4b6086]">{recipient ? '이 재원에 대한 검토용 초안입니다.' : '단일 재단에 대한 검토용 초안입니다.'} 신청 범위와 당해세 해당 여부는 입력 자료에 따릅니다. {data.rules ? '지역·시기별 보호 한도와 경과규정, 조정 근거를 확인한 후 사용하세요.' : '기존 형식에서는 순환배당·압류선착 조정·당해세 대신 변제는 지원하지 않습니다.'}</p>
   </section>;
 }

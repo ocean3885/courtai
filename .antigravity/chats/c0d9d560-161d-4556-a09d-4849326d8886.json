@@ -412,6 +412,90 @@
       "created_at": "2026-12-23T07:55:23.306Z",
       "sender": "ios",
       "is_cancelled": false
+    },
+    {
+      "id": "f1b68e17-1312-4f29-a024-f20075034906",
+      "role": "user",
+      "content": "원격 동기화",
+      "status": "pending",
+      "model": "auto",
+      "client_type": "gemini-bridge",
+      "parent_message_id": null,
+      "created_at": "2026-12-24T10:11:21.398Z",
+      "sender": "ios",
+      "is_cancelled": false
+    },
+    {
+      "id": "efa6247f-7c8d-49b9-bb3a-d15cedb17451",
+      "role": "agent",
+      "content": "원격 저장소(`origin/main`)와 동기화를 확인했습니다.\n\n- **현재 브랜치**: `main` (`origin/main` 추적)\n- **동기화 결과**: `git fetch origin` 및 `git pull --ff-only origin main` 실행 결과 이미 최신 상태입니다 (`Already up to date`).\n- **최신 커밋**: `c7ff06a` (`Set up Antigravity agent`) / 직전 프로젝트 커밋: `b2dcc7c` (`Add auction case 14 and clarify practice explanations`)\n- **로컬 변경 사항**: 프로젝트 코드·문서 변경은 없으며, 에이전트 실행 상태 파일(`.antigravity/` 하위 3개 파일)만 수정되어 있습니다.\n\n다음 진행할 작업을 알려주시면 바로 이어서 작업하겠습니다.",
+      "status": "completed",
+      "model": "auto",
+      "client_type": "gemini-bridge",
+      "parent_message_id": "f1b68e17-1312-4f29-a024-f20075034906",
+      "created_at": "2026-12-24T10:12:06.389Z",
+      "sender": "macOS",
+      "is_cancelled": false
+    },
+    {
+      "id": "234e5fe3-7d6d-4877-bc67-750f54e52577",
+      "role": "user",
+      "content": "최근작업상황확인",
+      "status": "pending",
+      "model": "auto",
+      "client_type": "gemini-bridge",
+      "parent_message_id": null,
+      "created_at": "2026-12-24T10:12:37.190Z",
+      "sender": "ios",
+      "is_cancelled": false
+    },
+    {
+      "id": "12b42f53-8e95-47ff-bd81-05e2897d0976",
+      "role": "agent",
+      "content": "최근 작업은 **경매배당 입력·물건별 재원 기능 확장**과 **법원 배당계획안 18건 회귀 검증** 중심으로 진행되었습니다.\n\n### 1. 최근 커밋 요약 (`main` 기준)\n- **`c7ff06a` (12/24 19:10)** — Antigravity 에이전트 설정\n- **`b2dcc7c` (12/24 17:11)** — **사례 14 검증 및 연습 사례 29 추가** (특정 목록 가압류 공탁·신청인 잉여금), [Practice.tsx](https://github.com/ocean3885/courtai/blob/main/src/app/auction-distribution/Practice.tsx) 해설 보강 및 단위·브라우저 테스트 추가\n- **`9c3c973` (12/24 16:59)** — **사례 9 검증 및 사례 10(연습 사례 28) 추가** (동일 채권자 근저당 5건 합산/개별 검증, 별도 근저당 4건 + 물건별 당해세 안분)\n- **`b12436a` (12/24 16:47)** — **1차 배당계획안 그룹 검증 완료** (사례 1·2·3·4·6·8·11·12·15·17·18, 미리보기 표·HWPX 대조)\n- **`2eb1e32` (12/24 16:39)** — 경매배당 문서 정리 (`docs/archive/` 이관) 및 **사례 13 재개 메모** 기록\n- **`e4e1f32` (12/24 13:21)** — **물건별 배당재원·당해세 안분·공동저당 동시배당** 구현 ([PoolFields.tsx](https://github.com/ocean3885/courtai/blob/main/src/app/auction-distribution/PoolFields.tsx), [pool-funds.ts](https://github.com/ocean3885/courtai/blob/main/src/lib/auction/pool-funds.ts), [review.ts](https://github.com/ocean3885/courtai/blob/main/src/lib/auction/review.ts)) 및 Playwright 브라우저 테스트([auction.spec.cjs](https://github.com/ocean3885/courtai/blob/main/tests/browser/auction.spec.cjs)) 추가\n- **`2480b58`, `5b097a8` (12/23)** — 경매배당 전체 입력폼 개선 및 후순위 전세권 지원\n\n### 2. 회귀 검증 현황 ([auction-plan-regression.md](https://github.com/ocean3885/courtai/blob/main/docs/auction-plan-regression.md))\n- **조건부 완료 (14건)**\n  - **1차 (11건)**: 사례 1, 2, 3, 4, 6, 8, 11, 12, 15, 17, 18\n  - **2차 (3건)**: 사례 9(근저당 5건 합산/개별), 사례 10(연습 사례 28), 사례 14(연습 사례 29)\n- **남아 있는 보류·후속 과제 (4건 + 확장 항목)**\n  - **사례 5·16**: 공유지분 매각으로 보류 (5번은 지분 재원 확정 조건만 비교)\n  - **사례 7**: 임차인 총수령액은 일치하나 소액분·대체분·확정일자 잔액이 3칸으로 표시되어 원본(2칸)과 차이 존재\n  - **사례 13 (2025타경31119)**: 후속 구현 보류 — 물건별 재원 확정(기계기구 1~4번 vs 부동산·기계기구 5번), 공단 대지급금, 근저당 배당합의(상한 제한·우선 지급·90:10 안분) 및 단수 규칙 정리 필요 ([재개 메모](https://github.com/ocean3885/courtai/blob/main/docs/auction-plan-regression.md#L69-L95))\n  - **추가 검토 항목**: 감정가·인수부담 비율 산정, 이시배당, 물상보증인 혼재, 복수 공동저당 경합, 자동차·건설기계 배당표 서식 차이\n\n관련 기준 문서는 [auction-distribution-input-spec.md](https://github.com/ocean3885/courtai/blob/main/docs/auction-distribution-input-spec.md)와 [auction-plan-regression.md](https://github.com/ocean3885/courtai/blob/main/docs/auction-plan-regression.md)에 정리되어 있습니다. 이어서 진행할 항목(예: 사례 7·5·16·13 처리 또는 전체 테스트 실행 확인)을 알려주시면 착수하겠습니다.",
+      "status": "completed",
+      "model": "auto",
+      "client_type": "gemini-bridge",
+      "parent_message_id": "234e5fe3-7d6d-4877-bc67-750f54e52577",
+      "created_at": "2026-12-24T10:13:15.152Z",
+      "sender": "macOS",
+      "is_cancelled": false
+    },
+    {
+      "id": "d51cb465-14f4-48f9-b189-62963451604f",
+      "role": "user",
+      "content": "예시사례 최근추가된것부터 하나씩 점검해나가자",
+      "status": "pending",
+      "model": "auto",
+      "client_type": "gemini-bridge",
+      "parent_message_id": null,
+      "created_at": "2026-12-24T10:15:27.019Z",
+      "sender": "ios",
+      "is_cancelled": false
+    },
+    {
+      "id": "e65e1a09-de43-4d48-bfdc-8aa43616b4b6",
+      "role": "agent",
+      "content": "가장 최근 추가된 **확장 사례(29 → 28 → 27 → 26 → 25 → 24)** 역순으로 점검을 시작합니다.\n기준 테스트(`npm test`)는 888건 모두 통과 상태입니다.\n\n---\n\n### 1번 점검: 연습 사례 29 (`129`) · 특정 목록의 가압류 공탁과 신청인 잉여금\n- **대상 코드**: [examples.ts](https://github.com/ocean3885/courtai/blob/main/src/lib/auction/examples.ts#L541-L594) (`practiceAttachmentPool`), [Practice.tsx](https://github.com/ocean3885/courtai/blob/main/src/app/auction-distribution/Practice.tsx#L179-L185), [auction-pools.test.cjs](https://github.com/ocean3885/courtai/blob/main/tests/auction-pools.test.cjs#L26-L54)\n- **원본 대조**: 법원 배당계획안 사례 14 (`2025타경31673`, 청산을 위한 형식적 경매)\n\n#### ① 계산·검산 확인 (이상 없음)\n- **사건 전체**: 매각대금 `13,246,000원` + 기타(매각대금이자) `11,506원` − 집행비용 `1,919,578원` = 배당 가능액 `11,337,928원` (원본과 일치)\n- **목록 1** (`6,478,168 + 11,506 − 1,919,578 = 4,570,096원`)\n  - 1순위 임실군(당해세·재산세): `20,210원` (100%, 잔여 `4,549,886원`)\n  - 2순위 한국투자저축은행(가압류 `2025카단10005`, `27,669,386원`): `4,549,886원` (16.44%, 잔여 `0원`, 지급 증빙 미제출 → **공탁 예정**)\n- **그 밖의 목록** (`6,767,832 + 0 − 0 = 6,767,832원`)\n  - 참가 채권 없음 → 1순위 신청인 갑(신청인 잉여금): `6,767,832원` (100%, 잔여 `0원`)\n- **사건 합계**: 예상 지급 `20,210원` + 예상 공탁 `4,549,886원` + 잉여금 `6,767,832원` = `11,337,928원`, 저장·복원 왕복 일치.\n\n#### ② 점검 중 발견한 보완 포인트\n1. **배당표 출력에서 매각대금이자 `11,506원`이 `기타 (미분류)`로 표시됨**\n   - [examples.ts](https://github.com/ocean3885/courtai/blob/main/src/lib/auction/examples.ts#L556)에는 사건 전체 `fundDetails`로 매각대금이자 `11,506원`을 넣었지만, [review.ts](https://github.com/ocean3885/courtai/blob/main/src/lib/auction/review.ts#L917)에서 물건별 `pool.input`을 생성할 때 `fundDetails: undefined`로 비웁니다.\n   - 그 결과 `목록 1 · 배당표` 명세에서 `매각대금이자`가 `0`으로 나오고, 별도 행으로 **`기타 (미분류) 11,506`**이 출력됩니다. (사례 28에도 같은 영향이 있을 가능성이 큽니다.)\n2. **배당표 보충 명세 별지가 `목록 1`과 `그 밖의 목록` 배당표 사이에 끼어듦**\n   - [distributionSheet.ts](https://github.com/ocean3885/courtai/blob/main/src/app/auction-distribution/distributionSheet.ts#L34-L37)에서 `index === 0` 호출에 사건 전체 `distributionNotes`를 넘기기 때문에, 페이지 순서가 **`1쪽 목록 1 배당표 → 2쪽 배당표 보충 명세 → 3쪽 그 밖의 목록 배당표`**로 끊깁니다.\n   - 사건 전체 각주·매각목록 별지는 모든 물건 배당표 뒤에 모으는 편이 자연스럽습니다.\n3. **물건별 배당 초안 화면에 `배당표 각주 · 통지 사항`이 표시되지 않음**\n   - [DistributionReport.tsx](https://github.com/ocean3885/courtai/blob/main/src/app/auction-distribution/DistributionReport.tsx#L19-L44)의 `if (result.pools && draft)` 분기에서는 `data.distributionNotes`를 출력하지 않고, 각 `pool.input`에서도 `distributionNotes`가 제거되어 있습니다.\n   - 따라서 사례 29의 가정 안내 각주(`이자·집행비용·당해세 전액을 목록 1에 배정한 가정...`)는 미리보기·HWPX에는 나오지만 배당표 초안 화면에는 노출되지 않습니다.\n4. **사소한 입력·문구 확인 사항**\n   - 사건 기본정보의 `applicantName`(경매신청인)은 비어 있고, `그 밖의 목록` 귀속자만 `'신청인 갑'`으로 지정되어 있습니다.\n   - 물건별 하위 카드마다 하단에 `\"단일 재단에 대한 검토용 초안입니다.\"` 문구가 반복 출력됩니다([DistributionReport.tsx](https://github.com/ocean3885/courtai/blob/main/src/app/auction-distribution/DistributionReport.tsx#L218)).\n\n---\n\n**어떻게 진행할까요?**\n- 사례 29에서 발견된 항목(1~4 중 선택)을 먼저 수정하고 검증할까요?\n- 아니면 일단 기록해 두고 다음 **연습 사례 28 (`128`)** 점검으로 바로 넘어갈까요? (사례 28도 물건별 배당이라 1~3번이 공통 적용됩니다.)",
+      "status": "completed",
+      "model": "auto",
+      "client_type": "gemini-bridge",
+      "parent_message_id": "d51cb465-14f4-48f9-b189-62963451604f",
+      "created_at": "2026-12-24T10:17:32.209Z",
+      "sender": "macOS",
+      "is_cancelled": false
+    },
+    {
+      "id": "797b0559-d6f1-4ab0-8a20-f6b8678ce955",
+      "role": "user",
+      "content": "사례29 수정검증",
+      "status": "pending",
+      "model": "auto",
+      "client_type": "gemini-bridge",
+      "parent_message_id": null,
+      "created_at": "2026-12-24T10:20:13.848Z",
+      "sender": "ios",
+      "is_cancelled": false
     }
   ]
 }

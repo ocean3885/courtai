@@ -31,32 +31,30 @@ function wrap(text: string, width: number) {
 
 export type SheetPage = { table: HwpxTableSpec } | { title: string; reference: string; lines: string[] };
 
-export function distributionPages(data: AuctionCaseV2, result: AuctionReview, pool?: PoolReview, sharedTax?: AuctionReview['sharedTax']): SheetPage[] {
-  if (!result.draft) throw Error('배당표 계산을 먼저 완료하세요.');
-  if (result.pools) {
-    const pages = result.pools.flatMap((item, index) =>
-      distributionPages({ ...item.input, distributionNotes: index === 0 ? data.distributionNotes : undefined, propertyLabel: index === 0 ? data.propertyLabel : '' },
-        item.result, item, index === 0 ? result.sharedTax : undefined));
-    const first = pages[0];
-    if (first && 'table' in first) first.table.pageBreakBefore = false;
-    return pages;
+function appendAnnex(pages: SheetPage[], title: string, reference: string, content: string) {
+  const lines = wrap(content, 72);
+  for (let i = 0; i < lines.length; i += 32) {
+    pages.push({ title: title + (i ? ' (계속)' : ''), reference, lines: lines.slice(i, i + 32) });
   }
+}
 
+function buildSingleSheet(data: AuctionCaseV2, result: AuctionReview, pool?: PoolReview) {
   const { draft, available, proceeds, cost } = result;
   if (!draft) throw Error('배당표 계산을 먼저 완료하세요.');
   const other = fundDifference(data);
   if (other < 0n) throw Error('기타 배당재원 명세가 합계를 초과합니다.');
-  const pages: SheetPage[] = [];
+  const tables: SheetPage[] = [];
+  const headerNotes: string[] = [];
   const notes: string[] = [];
-  function short(label: string, text: string, max: number) {
+  function short(label: string, text: string, max: number, target = notes) {
     const oneLine = text.replace(/\s+/g, ' ').trim();
     if (units(oneLine) <= max) return oneLine;
-    notes.push(label + ' · ' + oneLine);
+    target.push(label + ' · ' + oneLine);
     return wrap(oneLine, max - 9)[0] + '… (별지)';
   }
-  const reference = short('사건번호', data.caseNumber, 32);
-  const division = short('담당계', data.auctionDivision ?? '', 18);
-  const court = short('법원', data.court, 36) || '법원 __________________';
+  const reference = short('사건번호', data.caseNumber, 32, headerNotes);
+  const division = short('담당계', data.auctionDivision ?? '', 18, headerNotes);
+  const court = short('법원', data.court, 36, headerNotes) || '법원 __________________';
   const type = data.auctionType === 'security' ? '부동산임의경매' : data.auctionType === 'compulsory' ? '부동산강제경매' :
     data.auctionType === 'formal' ? '청산을 위한 형식적 경매' : '부동산경매';
   const heading = data.court.trim() && units(court) <= 20 ? Array.from(court.replace(/\s/g, '')).join('　') : court;
@@ -153,7 +151,7 @@ export function distributionPages(data: AuctionCaseV2, result: AuctionReview, po
       const reduction = Math.ceil(excess / regular.length);
       regular.forEach(row => { row.height -= reduction; });
     }
-    pages.push({table:{ columnWidths, rows, treatAsChar:true, pageBreak:'NONE', pageBreakBefore:!!pool || page>0,
+    tables.push({table:{ columnWidths, rows, treatAsChar:true, pageBreak:'NONE', pageBreakBefore:!!pool || page>0,
       cellMargin:{left:280, right:280, top:65, bottom:65} }});
   }
   if (draft.rows.some(p => p.paid && (p.derivativeKind || p.substitute || p.agency || p.recipient))) {
@@ -162,17 +160,45 @@ export function distributionPages(data: AuctionCaseV2, result: AuctionReview, po
   if (pool?.joint) notes.push(
     '공동저당 동시배당 · 선순위 공제 후 경매대가 ' + amount(pool.joint.capacity) + '원 · 할당액 ' + amount(pool.joint.allocation) + '원',
   );
-  if (sharedTax) notes.push('사건 전체 당해세 배분 대상액 · ' + sharedTax.name + ' · ' + amount(sharedTax.total) + '원');
   if (result.taxAllocation) notes.push('이 물건의 당해세 부담액 · ' + amount(result.taxAllocation.amount) + '원');
-  if (data.distributionNotes?.trim()) {
-    notes.push('배당표 각주 · 통지 사항', data.distributionNotes);
+  return { tables, headerNotes, notes, reference };
+}
+
+export function distributionPages(data: AuctionCaseV2, result: AuctionReview, pool?: PoolReview, sharedTax?: AuctionReview['sharedTax']): SheetPage[] {
+  if (!result.draft) throw Error('배당표 계산을 먼저 완료하세요.');
+  if (result.pools) {
+    const pages: SheetPage[] = [];
+    const headerNotes = new Set<string>();
+    const notes: string[] = [];
+    let reference = '';
+    if (result.sharedTax) {
+      notes.push('사건 전체 당해세 배분 대상액 · ' + result.sharedTax.name + ' · ' + amount(result.sharedTax.total) + '원');
+    }
+    for (const item of result.pools) {
+      const built = buildSingleSheet({ ...item.input, distributionNotes: undefined, propertyLabel: '' }, item.result, item);
+      if (!reference) reference = built.reference;
+      pages.push(...built.tables);
+      for (const note of built.headerNotes) headerNotes.add(note);
+      if (built.notes.length) notes.push('[' + item.label + ']', ...built.notes);
+    }
+    const first = pages[0];
+    if (first && 'table' in first) first.table.pageBreakBefore = false;
+    if (data.propertyLabel.trim()) appendAnnex(pages, '사건 전체 매각목록', reference, data.propertyLabel);
+    const allNotes = [...headerNotes, ...notes];
+    if (data.distributionNotes?.trim()) allNotes.push('배당표 각주 · 통지 사항', data.distributionNotes);
+    if (allNotes.length) appendAnnex(pages, '배당표 보충 명세', reference, allNotes.join('\n'));
+    return pages;
   }
-  const annex = (title: string, content: string) => {
-    const lines = wrap(content, 72);
-    for (let i=0; i<lines.length; i+=32) pages.push({ title: title + (i ? ' (계속)' : ''), reference, lines:lines.slice(i,i+32) });
-  };
-  if (!pool || data.propertyLabel.trim()) annex(pool ? '사건 전체 매각목록' : '부동산의 표시', data.propertyLabel.trim() ? data.propertyLabel : '');
-  if (notes.length) annex('배당표 보충 명세', notes.join('\n'));
+
+  const built = buildSingleSheet(data, result, pool);
+  const pages: SheetPage[] = [...built.tables];
+  const notes = [...built.headerNotes, ...built.notes];
+  if (sharedTax) notes.push('사건 전체 당해세 배분 대상액 · ' + sharedTax.name + ' · ' + amount(sharedTax.total) + '원');
+  if (data.distributionNotes?.trim()) notes.push('배당표 각주 · 통지 사항', data.distributionNotes);
+  if (!pool || data.propertyLabel.trim()) {
+    appendAnnex(pages, pool ? '사건 전체 매각목록' : '부동산의 표시', built.reference, data.propertyLabel.trim() ? data.propertyLabel : '');
+  }
+  if (notes.length) appendAnnex(pages, '배당표 보충 명세', built.reference, notes.join('\n'));
   return pages;
 }
 
