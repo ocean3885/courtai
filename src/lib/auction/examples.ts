@@ -68,6 +68,8 @@ export function exampleCase(number: 1 | 3) {
 export function practice(number: Example) {
   if (number === 128) return practicePropertyTaxPools(number);
   if (number === 129) return practiceAttachmentPool(number);
+  if (number === 130) return practiceGuarantorJointPools(number);
+  if (number === 131) return practiceMultiTaxSharedGeneralPools(number);
   const data = exampleCase(number === 1 ? 1 : 3);
   delete data.exampleNumber;
   const source = '연습 사례 ' + lessonNumber(number) + ' · 연습용 가정 포함';
@@ -587,6 +589,154 @@ function practiceAttachmentPool(number: 129) {
         facts: facts({
           registrationDate: '2025-12-01', faceAmount: '27669386', ordinaryRight: 'yes',
           underlyingRight: '대여금', convertedToExecution: 'no', reported: 'yes', paymentProof: 'no',
+        }),
+      }] },
+    ],
+  } satisfies typeof data;
+}
+
+function practiceGuarantorJointPools(number: 130) {
+  const data = emptyGuidedCase();
+  const source = '연습 사례 ' + lessonNumber(number) + ' · 연습용 가정 포함';
+  const distributionDate = '2026-06-10';
+  function facts(values: Record<string, string>): AuctionClaimV2['facts'] {
+    return Object.fromEntries(Object.entries(values).map(([key, value]) => [key, { value, status: 'verified', source }]));
+  }
+  return {
+    ...data,
+    editor: 'unified',
+    rules: { ...newRules(), source, date: distributionDate, approval: '2026-04-20', sample: number },
+    caseNumber: '사례 ' + lessonNumber(number) + ' · 물상보증인 공동저당',
+    auctionType: 'security', applicantName: '우리은행', location: '경기도 수원시', buildingType: 'other', coOwned: 'no',
+    ownerName: '김철수', debtorName: '김철수',
+    firstRegistrationDate: '2026-01-10', demandDeadline: '2026-03-31', salePaymentDate: '2026-05-10', distributionDate,
+    salePrice: '200000000', otherProceeds: '0', enforcementCost: '0',
+    distributionNotes: '채무자 김철수 소유 물건 1과 물상보증인 이영희 소유 물건 2의 일괄매각 공동저당 사례입니다. 대법원 93다25417 판례에 따라 채무자 소유 물건에서 먼저 충당하고 부족분만 물상보증인 소유 물건에서 배당합니다.',
+    distributionPools: {
+      mode: 'ratio',
+      jointConfirmed: true,
+      pools: [
+        { id: 'p1', label: '물건 1', ratio: '100000000', salePrice: '', otherProceeds: '', enforcementCost: '',
+          recipient: '김철수', recipientRole: '소유자', ownerType: 'debtor' },
+        { id: 'p2', label: '물건 2', ratio: '100000000', salePrice: '', otherProceeds: '', enforcementCost: '',
+          recipient: '이영희', recipientRole: '물상보증인', ownerType: 'guarantor' },
+      ],
+    },
+    creditors: [
+      { id: 'woori', name: '우리은행', claims: [{
+        ...emptyAuctionClaimV2('m1', 'mortgage'),
+        claimedPrincipal: '60000000', claimedInterest: '0', claimedCosts: '0',
+        participationRoute: 'auction', auctionApplicationDate: '2026-01-05',
+        laterStatementDate: '2026-03-20', laterStatementAmount: '60000000', amountAsOf: distributionDate,
+        poolLinks: [
+          { poolId: 'p1', registrationDate: '2022-03-10', registrationReceipt: '101' },
+          { poolId: 'p2', registrationDate: '2022-03-10', registrationReceipt: '201' },
+        ],
+        facts: facts({
+          registrationDate: '2022-03-10', mortgageType: 'maximum', maximumAmount: '72000000',
+          securedPrincipal: '60000000', contractInterest: '0', delayInterest: '0', penalty: '0',
+          scope: 'principal', requestedPrincipal: '60000000',
+          jointMortgage: 'yes', ownAuction: 'yes', extinguished: 'yes', statementFiled: 'yes', partialTransfer: 'no',
+        }),
+      }] },
+      { id: 'kb', name: '국민은행', claims: [{
+        ...emptyAuctionClaimV2('m2', 'mortgage'),
+        claimedPrincipal: '70000000', claimedInterest: '0', claimedCosts: '0',
+        participationRoute: 'registration',
+        laterStatementDate: '2026-03-20', laterStatementAmount: '70000000', amountAsOf: distributionDate,
+        poolLinks: [
+          { poolId: 'p1', registrationDate: '2023-05-15', registrationReceipt: '102' },
+          { poolId: 'p2', registrationDate: '2023-05-15', registrationReceipt: '202' },
+        ],
+        facts: facts({
+          registrationDate: '2023-05-15', mortgageType: 'maximum', maximumAmount: '84000000',
+          securedPrincipal: '70000000', contractInterest: '0', delayInterest: '0', penalty: '0',
+          jointMortgage: 'yes', ownAuction: 'no', extinguished: 'yes', statementFiled: 'yes', partialTransfer: 'no',
+        }),
+      }] },
+    ],
+  } satisfies typeof data;
+}
+
+function practiceMultiTaxSharedGeneralPools(number: 131) {
+  const data = emptyGuidedCase();
+  const source = '연습 사례 ' + lessonNumber(number) + ' · 연습용 가정 포함';
+  const distributionDate = '2026-06-10';
+  function facts(values: Record<string, string>): AuctionClaimV2['facts'] {
+    return Object.fromEntries(Object.entries(values).map(([key, value]) => [key, { value, status: 'verified', source }]));
+  }
+  return {
+    ...data,
+    editor: 'unified',
+    rules: { ...newRules(), source, date: distributionDate, approval: '2026-04-20', sample: number },
+    caseNumber: '사례 ' + lessonNumber(number) + ' · 다물건 공통채권',
+    auctionType: 'compulsory', applicantName: '대한상사', location: '경기도 용인시', buildingType: 'other', coOwned: 'no',
+    ownerName: '박민수', debtorName: '박민수',
+    firstRegistrationDate: '2026-01-10', demandDeadline: '2026-03-31', salePaymentDate: '2026-05-10', distributionDate,
+    salePrice: '100000000', otherProceeds: '0', enforcementCost: '0',
+    distributionNotes: '일괄매각(감정가 6:4) 사건에서 복수 당해세 2건과 공통 일반채권(대한상사 2,900만 원)을 물건별 잔여 재원 비율로 안분하고, 부족분을 물건 2의 잉여금에서 재배분해 이중배당과 부당 잉여금을 방지합니다.',
+    distributionPools: {
+      mode: 'ratio',
+      pools: [
+        { id: 'p1', label: '물건 1', ratio: '60000000', salePrice: '', otherProceeds: '', enforcementCost: '',
+          recipient: '박민수', recipientRole: '소유자', ownerType: 'debtor' },
+        { id: 'p2', label: '물건 2', ratio: '40000000', salePrice: '', otherProceeds: '', enforcementCost: '',
+          recipient: '박민수', recipientRole: '소유자', ownerType: 'debtor' },
+      ],
+    },
+    creditors: [
+      { id: 'yongin-city', name: '용인시', claims: [{
+        ...emptyAuctionClaimV2('t1', 'localTax'),
+        claimedPrincipal: '2000000',
+        poolLinks: [{ poolId: 'p1' }, { poolId: 'p2' }],
+        poolTaxMode: 'ratio',
+        facts: facts({
+          taxItem: '재산세', propertyTax: 'yes', taxpayer: '박민수', taxScope: 'current', securedTax: 'no',
+          seizureKind: 'none', statutoryDate: '2025-07-01', taxPrincipal: '2000000', surcharge: '0',
+          collectionRequestDate: '2026-03-10', collectionAmount: '2000000',
+        }),
+      }] },
+      { id: 'yongin-tax', name: '용인세무서', claims: [{
+        ...emptyAuctionClaimV2('t2', 'nationalTax'),
+        claimedPrincipal: '3000000',
+        poolLinks: [{ poolId: 'p1' }, { poolId: 'p2' }],
+        poolTaxMode: 'ratio',
+        facts: facts({
+          taxItem: '종합부동산세', propertyTax: 'yes', taxpayer: '박민수', taxScope: 'current', securedTax: 'no',
+          seizureKind: 'none', statutoryDate: '2025-12-01', taxPrincipal: '3000000', surcharge: '0',
+          collectionRequestDate: '2026-03-10', collectionAmount: '3000000',
+        }),
+      }] },
+      { id: 'shinhan', name: '신한은행', claims: [{
+        ...emptyAuctionClaimV2('m1', 'mortgage'),
+        claimedPrincipal: '37000000', claimedInterest: '0', claimedCosts: '0',
+        participationRoute: 'registration',
+        laterStatementDate: '2026-03-20', laterStatementAmount: '37000000', amountAsOf: distributionDate,
+        poolLinks: [{ poolId: 'p1' }],
+        facts: facts({
+          registrationDate: '2023-03-01', mortgageType: 'maximum', maximumAmount: '45000000',
+          securedPrincipal: '37000000', contractInterest: '0', delayInterest: '0', penalty: '0',
+          ownAuction: 'no', extinguished: 'yes', statementFiled: 'yes', partialTransfer: 'no',
+        }),
+      }] },
+      { id: 'seoul-cap', name: '서울캐피탈', claims: [{
+        ...emptyAuctionClaimV2('g1', 'general'),
+        claimedPrincipal: '20000000', claimedInterest: '0', claimedCosts: '0',
+        participationRoute: 'demand', demandDate: '2026-03-20',
+        poolLinks: [{ poolId: 'p1' }],
+        facts: facts({
+          titleType: '집행력 있는 정본', titleObtainedDate: '2025-10-10',
+          executoryCopy: 'yes', ordinaryRight: 'yes', principalOnly: 'yes', limited: 'no',
+        }),
+      }] },
+      { id: 'daehan', name: '대한상사', claims: [{
+        ...emptyAuctionClaimV2('g2', 'general'),
+        claimedPrincipal: '29000000', claimedInterest: '0', claimedCosts: '0',
+        participationRoute: 'auction', auctionApplicationDate: '2026-01-05',
+        poolLinks: [{ poolId: 'p1' }, { poolId: 'p2' }],
+        facts: facts({
+          titleType: '집행력 있는 정본', titleObtainedDate: '2025-09-01',
+          executoryCopy: 'yes', ordinaryRight: 'yes', principalOnly: 'yes', limited: 'no',
         }),
       }] },
     ],

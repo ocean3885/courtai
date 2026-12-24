@@ -64,10 +64,12 @@ test('연습 해설은 원본 기준으로 계산 과정을 설명하고 변경 
   const render = (component, props) => require('react-dom/server').renderToStaticMarkup(
     require('react').createElement(component, props));
   const list = render(LessonList, {});
-  assert.equal(new Set(lessonOrder).size, 29);
-  assert.equal((list.match(/<button/g) || []).length, 29);
+  assert.equal(new Set(lessonOrder).size, 31);
+  assert.equal((list.match(/<button/g) || []).length, 31);
   assert.match(list, /28 · 별도 근저당 4건과 물건별 당해세 안분/);
   assert.match(list, /29 · 형식적 경매 · 가압류 공탁과 신청인 잉여금/);
+  assert.match(list, /30 · 일괄매각 공동저당 · 채무자 소유 우선 충당/);
+  assert.match(list, /31 · 일괄매각 다물건 · 복수 당해세와 공통 일반채권 안분/);
   for (const id of lessonOrder) {
     const result = reviewDistribution(practice(id));
     const view = render(LessonReview, { id });
@@ -82,6 +84,8 @@ test('연습 해설은 원본 기준으로 계산 과정을 설명하고 변경 
     if (id === 120) assert.match(view, /보류/);
     if (id === 128) assert.match(view, /목록 1·2·4의 집행비용은 역산한 가정값/);
     if (id === 129) assert.match(view, /파주시에 20,210원.*저축은행 몫 4,549,886원.*신청인 갑에게 1순위 잉여금/);
+    if (id === 130) assert.match(view, /93다25417.*이영희의 잉여금/);
+    if (id === 131) assert.match(view, /2,900만 원.*15,666,667원/);
   }
   const data = practice(120);
   data.creditors.forEach((c,i) => {

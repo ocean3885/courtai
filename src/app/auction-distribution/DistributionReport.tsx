@@ -51,12 +51,37 @@ export function DistributionReport({ data, result, showDraft, edit, navigate, re
         {!pool.result.taxAllocations?.length && pool.result.taxAllocation && (
           <p className="text-xs">이 물건의 당해세 부담액 {formatWon(pool.result.taxAllocation.amount)}</p>
         )}
-        {pool.joints?.length === 1 && (
-          <p className="text-xs">선순위 공제 후 경매대가 {formatWon(pool.joints[0].capacity)} · 공동저당 할당액 {formatWon(pool.joints[0].allocation)}</p>
-        )}
-        {(pool.joints?.length ?? 0) > 1 && pool.joints!.map(j => (
-          <p key={j.key} className="text-xs">{j.name} · 선순위 공제 후 경매대가 {formatWon(j.capacity)} · 공동저당 할당액 {formatWon(j.allocation)}</p>
-        ))}
+        {pool.joints?.length === 1 && (() => {
+          const j = pool.joints[0];
+          const basisLabel =
+            j.basis === 'debtorFirst'
+              ? ' · 채무자 소유 우선 충당 (93다25417)'
+              : j.basis === 'guarantorRemainder'
+                ? j.allocation === 0n
+                  ? ' · 채무자 소유 물건에서 전액 충당 (93다25417)'
+                  : ' · 물상보증인 부족분 충당 (93다25417)'
+                : '';
+          return (
+            <p className="text-xs">
+              선순위 공제 후 경매대가 {formatWon(j.capacity)} · 공동저당 할당액 {formatWon(j.allocation)}{basisLabel}
+            </p>
+          );
+        })()}
+        {(pool.joints?.length ?? 0) > 1 && pool.joints!.map(j => {
+          const basisLabel =
+            j.basis === 'debtorFirst'
+              ? ' · 채무자 소유 우선 충당 (93다25417)'
+              : j.basis === 'guarantorRemainder'
+                ? j.allocation === 0n
+                  ? ' · 채무자 소유 물건에서 전액 충당 (93다25417)'
+                  : ' · 물상보증인 부족분 충당 (93다25417)'
+                : '';
+          return (
+            <p key={j.key} className="text-xs">
+              {j.name} · 선순위 공제 후 경매대가 {formatWon(j.capacity)} · 공동저당 할당액 {formatWon(j.allocation)}{basisLabel}
+            </p>
+          );
+        })}
         {!pool.joints?.length && pool.joint && (
           <p className="text-xs">선순위 공제 후 경매대가 {formatWon(pool.joint.capacity)} · 공동저당 할당액 {formatWon(pool.joint.allocation)}</p>
         )}

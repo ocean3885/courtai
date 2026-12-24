@@ -312,6 +312,7 @@ export type SurplusRecipient = {
 };
 export type DistributionPoolLink = { poolId: string; registrationDate?: string; registrationReceipt?: string; taxShare?: string };
 export type PoolTaxMode = 'ratio' | 'manual';
+export type PoolOwnerType = 'debtor' | 'guarantor';
 export type DistributionPool = {
   id: string;
   label: string;
@@ -321,6 +322,7 @@ export type DistributionPool = {
   enforcementCost: string;
   recipient: string;
   recipientRole: string;
+  ownerType?: '' | PoolOwnerType;
 };
 export type DistributionPools = {
   mode: 'manual' | 'ratio';
@@ -449,6 +451,7 @@ function validateShape(value: unknown, live: boolean): boolean {
         new Set(config.pools.map(pool => pool?.id)).size !== config.pools.length ||
         config.pools.some(pool => !pool || !validId(pool.id) || !validText(pool.label, 80) ||
           !validText(pool.recipient, 200) || !validText(pool.recipientRole, 80) ||
+          (pool.ownerType !== undefined && !has(['', 'debtor', 'guarantor'], pool.ownerType)) ||
           ![pool.ratio, pool.salePrice, pool.otherProceeds, pool.enforcementCost].every(validMoney))) return false;
   }
 

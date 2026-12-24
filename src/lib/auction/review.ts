@@ -1,5 +1,13 @@
 import { apportionWon } from '../apportion-won';
-import { apportionByWeights, apportionCapped, orderJointMortgages, scalePartsToAmount } from './multi-pool';
+import {
+  allocateJointByOwner,
+  apportionByWeights,
+  apportionCapped,
+  orderJointMortgages,
+  resolvePoolOwnerType,
+  scalePartsToAmount,
+  type JointAllocationBasis,
+} from './multi-pool';
 import { resolvePoolFunds, sumPoolAmounts } from './pool-funds';
 import { participation } from './participation';
 import { evaluateSurplusShares } from './surplus';
@@ -13,7 +21,7 @@ import { settle } from './settle';
 import { allocateRanks, formatWon } from '../auction-distribution';
 import { reviewClaimRows, distributionFund, type ClaimRow } from './claims';
 import { minimum as min } from '../unsecured-review';
-import { intakeFields, usesClaimReview, guidedFields as claimFields, claimKinds, validateGuidedCase as validateAuctionCaseV2, type AuctionCaseV2, type AuctionClaimV2 } from '../auction-distribution-v2';
+import { intakeFields, usesClaimReview, guidedFields as claimFields, claimKinds, validateGuidedCase as validateAuctionCaseV2, type AuctionCaseV2, type AuctionClaimV2, type PoolOwnerType } from '../auction-distribution-v2';
 import { rankAndAllocate, type Comparison, type Part, type PartKind } from './priority';
 
 type Review = {
@@ -633,7 +641,14 @@ function splitTenants(tenants: Tenant[], parts: Part[], available: bigint, data:
 }
 
 export type TaxAllocation = { key: string; name?: string; total: bigint; amount: bigint; principal: bigint };
-export type JointPoolAllocation = { key: string; name: string; capacity: bigint; allocation: bigint };
+export type JointPoolAllocation = {
+  key: string;
+  name: string;
+  capacity: bigint;
+  allocation: bigint;
+  ownerType?: PoolOwnerType;
+  basis?: JointAllocationBasis;
+};
 export type SharedPoolAllocation = {
   key: string;
   name: string;
@@ -654,8 +669,8 @@ type SharedAllocationInput = {
 
 function reviewSingle(data: AuctionCaseV2, catalog: Catalog, options?: {
   pool?: boolean;
-  jointAllocation?: { key: string; amount: bigint };
-  jointAllocations?: Array<{ key: string; amount: bigint }>;
+  jointAllocation?: { key: string; amount: bigint; basis?: JointAllocationBasis };
+  jointAllocations?: Array<{ key: string; amount: bigint; basis?: JointAllocationBasis }>;
   taxAllocation?: TaxAllocation;
   taxAllocations?: TaxAllocation[];
   sharedAllocations?: SharedAllocationInput[];
@@ -796,7 +811,7 @@ function reviewSingle(data: AuctionCaseV2, catalog: Catalog, options?: {
   }
   splitTenants(tenants, parts, available, data, catalog);
   if (reviews.some(r => r.issues.length) || issues.length) return result;
-  for (const { key, amount } of allJoints) {
+  for (const { key, amount, basis } of allJoints) {
     const index = parts.findIndex(row => row.claimKey === key && row.kind === 'mortgage');
     const review = reviews.find(row => row.key === key);
     if (!review || index < 0) continue;
@@ -806,12 +821,22 @@ function reviewSingle(data: AuctionCaseV2, catalog: Catalog, options?: {
       part.jointAllocated = true;
       part.unpaid = amount;
       review.admitted = amount;
-      review.reasons.push('공동저당 동시배당 · 물건별 할당액 ' + formatWon(amount));
+      review.reasons.push(
+        basis === 'debtorFirst'
+          ? '공동저당 동시배당(채무자 소유 우선 충당 · 93다25417) · 할당액 ' + formatWon(amount)
+          : basis === 'guarantorRemainder'
+            ? '공동저당 동시배당(물상보증인 부족분 충당 · 93다25417) · 할당액 ' + formatWon(amount)
+            : '공동저당 동시배당 · 물건별 할당액 ' + formatWon(amount),
+      );
     } else {
       parts.splice(index, 1);
       review.admitted = 0n;
       review.excluded = true;
-      review.reasons.push('공동저당 동시배당 · 이 물건 할당액 0원');
+      review.reasons.push(
+        basis === 'guarantorRemainder'
+          ? '공동저당 동시배당(채무자 소유 물건에서 전액 충당 · 93다25417) · 이 물건 할당액 0원'
+          : '공동저당 동시배당 · 이 물건 할당액 0원',
+      );
     }
   }
   if (allShared.length) {
@@ -976,14 +1001,30 @@ export function reviewDistribution(data: AuctionCaseV2, catalog: Catalog = basel
   }
   const sharedMulti = multiOthers;
 
+  const ownerTypeByPool = new Map<string, PoolOwnerType | undefined>(
+    config.pools.map(pool => [pool.id, resolvePoolOwnerType(pool, data)]),
+  );
+
   for (const joint of joints) {
     if (joint.claim.facts.jointMortgage?.value !== 'yes' || joint.claim.poolLinks!.length < 2)
       return fail('공동저당은 두 개 이상의 물건에 연결하고 공동저당 여부를 ‘예’로 확인하세요.');
-    if (!config.jointConfirmed || !data.ownerName.trim() ||
-        data.ownerName.trim() !== data.debtorName.trim() ||
+    if (joint.claim.facts.thirdOwner?.value === 'yes')
+      return fail('제3취득자가 포함된 공동저당은 별도 검토가 필요합니다.');
+    if (!config.jointConfirmed ||
         joint.claim.facts.partialTransfer?.value !== 'no' ||
         joint.claim.poolLinks!.some(link => !link.registrationDate))
-      return fail('공동저당의 각 물건별 등기일과 동일 채무자 소유·전체 담보의 동시배당 여부를 확인하세요.');
+      return fail('공동저당의 각 물건별 등기일과 전체 담보의 동시배당 여부를 확인하세요.');
+    if (joint.claim.poolLinks!.some(link => ownerTypeByPool.get(link.poolId) === undefined))
+      return fail('공동저당에 연결된 각 물건의 소유 구분(채무자 소유 · 물상보증인 소유)을 확인하세요.');
+  }
+
+  for (const item of sharedMulti) {
+    const linkedOwnerTypes = new Set(
+      item.claim.poolLinks!.map(link => ownerTypeByPool.get(link.poolId)).filter(Boolean),
+    );
+    if (linkedOwnerTypes.has('debtor') && linkedOwnerTypes.has('guarantor')) {
+      return fail('채무자 소유 물건과 물상보증인 소유 물건에 공통 일반채권·임금·가압류·일반 조세가 함께 연결되어 있습니다. 별도 검토하세요.');
+    }
   }
 
   result.detailed = reviewClaimRows(data);
@@ -1046,8 +1087,14 @@ export function reviewDistribution(data: AuctionCaseV2, catalog: Catalog = basel
           : singleFundCategory >= 0
             ? [0, 1, 2, 3].map(index => (index === singleFundCategory ? String(other) : '0'))
             : undefined;
+    const poolOwnerName =
+      pool.ownerType === 'guarantor' || pool.recipientRole.trim() === '물상보증인'
+        ? pool.recipient.trim() || data.ownerName
+        : pool.ownerType === 'debtor'
+          ? data.debtorName.trim() || pool.recipient.trim() || data.ownerName
+          : data.ownerName;
     const input: AuctionCaseV2 = {
-      ...data, distributionPools: undefined, salePrice: String(sale), otherProceeds: String(other),
+      ...data, ownerName: poolOwnerName, distributionPools: undefined, salePrice: String(sale), otherProceeds: String(other),
       enforcementCost: String(cost), fundDetails: poolFundDetails, distributionNotes: undefined,
       surplusRecipients: undefined,
       creditors: data.creditors.flatMap(creditor => {
@@ -1090,7 +1137,7 @@ export function reviewDistribution(data: AuctionCaseV2, catalog: Catalog = basel
   });
   result.pools = runs;
 
-  const jointByPool = new Map<string, Array<{ key: string; amount: bigint }>>();
+  const jointByPool = new Map<string, Array<{ key: string; amount: bigint; basis?: JointAllocationBasis }>>();
   const sharedByPool = new Map<string, SharedAllocationInput[]>();
   const runAllPools = () => {
     for (const run of runs) {
@@ -1342,16 +1389,26 @@ export function reviewDistribution(data: AuctionCaseV2, catalog: Catalog = basel
           draft.rows.filter(other => other.priority < row.priority).map(other => other.paid),
         )));
       }
-      const allocations = apportionCapped(claimAmount!, capacities, capacities);
+      const allocated = allocateJointByOwner(
+        claimAmount!,
+        linked.map((run, index) => ({
+          id: run.id,
+          ownerType: ownerTypeByPool.get(run.id)!,
+          capacity: capacities[index],
+        })),
+      );
       for (const [index, run] of linked.entries()) {
+        const entry = allocated[index];
         const jList = jointByPool.get(run.id) ?? [];
-        jList.push({ key: jointKey, amount: allocations[index] });
+        jList.push({ key: jointKey, amount: entry.allocation, basis: entry.basis });
         jointByPool.set(run.id, jList);
         run.joints = [...(run.joints ?? []), {
           key: jointKey,
           name: namesByKey.get(jointKey) ?? jointItem.name,
-          capacity: capacities[index],
-          allocation: allocations[index],
+          capacity: entry.capacity,
+          allocation: entry.allocation,
+          ownerType: entry.ownerType,
+          basis: entry.basis,
         }];
         run.result = reviewSingle(run.input, catalog, {
           pool: true,
@@ -1363,10 +1420,10 @@ export function reviewDistribution(data: AuctionCaseV2, catalog: Catalog = basel
         const sharedRow = allocatedDraft?.rows.find(row => row.claimKey === jointKey);
         if (!allocatedDraft || allocatedDraft.movements?.length)
           return fail(run.label + ' · 공동저당의 배정액과 선순위 공제액을 검산할 수 없습니다.');
-        if (allocations[index] > 0n) {
-          if (!sharedRow || sharedRow.paid !== allocations[index] ||
+        if (entry.allocation > 0n) {
+          if (!sharedRow || sharedRow.paid !== entry.allocation ||
               maxBig(0n, run.result.available - sumPoolAmounts(allocatedDraft.rows
-                .filter(row => row.priority < sharedRow.priority).map(row => row.paid))) !== capacities[index])
+                .filter(row => row.priority < sharedRow.priority).map(row => row.paid))) !== entry.capacity)
             return fail(run.label + ' · 공동저당의 배정액과 선순위 공제액을 검산할 수 없습니다.');
         } else if (sharedRow) {
           return fail(run.label + ' · 공동저당 0원 배정 검산에 실패했습니다.');

@@ -13,12 +13,14 @@ export const exampleNames = {
   126: '한정상속인 복수 잉여금 분배', 127: '동일 채권자 복수 근저당 개별 열',
   128: '별도 근저당 4건과 물건별 당해세 안분',
   129: '형식적 경매 · 가압류 공탁과 신청인 잉여금',
+  130: '일괄매각 공동저당 · 채무자 소유 우선 충당',
+  131: '일괄매각 다물건 · 복수 당해세와 공통 일반채권 안분',
   1: '복합 채권의 배당순위', 2: '압류선착', 3: '소액임차인', 4: '당해세 대신 변제',
   5: '공과금과 순환배당', 6: '선행 가압류', '6b': '복수 가압류', 7: '소유권 이전과 임금 대위',
 };
 export type Example = keyof typeof exampleNames;
 // Display order is independent of the IDs in saved cases.
-export const lessonOrder: Example[] = [101,102,103,104,105,1,3,108,109,110,111,112,2,6,'6b',4,5,7,119,120,121,122,123,124,125,126,127,128,129];
+export const lessonOrder: Example[] = [101,102,103,104,105,1,3,108,109,110,111,112,2,6,'6b',4,5,7,119,120,121,122,123,124,125,126,127,128,129,130,131];
 export function lessonNumber(id: Example) {
   return String(lessonOrder.indexOf(id) + 1).padStart(2, '0');
 }

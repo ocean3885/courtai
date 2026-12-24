@@ -205,9 +205,39 @@ export function PoolFields({ data, change, onSyncTotals }: {
             </div>
           </div>
           {showRecipientInputs && (
-            <div className="mt-1.5 grid min-w-0 grid-cols-1 gap-2 rounded-[3px] border border-[#dce2e8] bg-[#f8fafb] px-2.5 py-2 sm:grid-cols-2">
+            <div className="mt-1.5 grid min-w-0 grid-cols-1 gap-2 rounded-[3px] border border-[#dce2e8] bg-[#f8fafb] px-2.5 py-2 sm:grid-cols-3">
+              <SelectField
+                label="소유 구분"
+                value={pool.ownerType ?? ''}
+                options={[
+                  { value: '', label: '자동 (채무자와 비교)' },
+                  { value: 'debtor', label: '채무자 소유' },
+                  { value: 'guarantor', label: '물상보증인 소유' },
+                ]}
+                onChange={(val) => {
+                  const nextType = val as DistributionPool['ownerType'];
+                  const role = pool.recipientRole.trim();
+                  const rec = pool.recipient.trim();
+                  const debtor = data.debtorName.trim();
+                  if (nextType === 'guarantor') {
+                    update(pool.id, {
+                      ownerType: 'guarantor',
+                      recipientRole: !role || role === '소유자' ? '물상보증인' : pool.recipientRole,
+                      recipient: debtor && rec === debtor ? '' : pool.recipient,
+                    });
+                  } else if (nextType === 'debtor') {
+                    update(pool.id, {
+                      ownerType: 'debtor',
+                      recipientRole: !role || role === '물상보증인' ? '소유자' : pool.recipientRole,
+                      recipient: !rec && debtor ? debtor : pool.recipient,
+                    });
+                  } else {
+                    update(pool.id, { ownerType: '' });
+                  }
+                }}
+              />
               <Field label="잉여금 귀속자" maxLength={200} value={pool.recipient} onChange={recipient => update(pool.id, { recipient })} />
-              <Field label="귀속자 표시 (선택)" placeholder="예) 소유자, 신청인" maxLength={80} value={pool.recipientRole}
+              <Field label="귀속자 표시 (선택)" placeholder="예) 소유자, 물상보증인" maxLength={80} value={pool.recipientRole}
                 onChange={recipientRole => update(pool.id, { recipientRole })} />
             </div>
           )}
@@ -392,7 +422,7 @@ export function PoolLinks({ config, claim, change, confirm }: {
       </div>)}
       <label className="flex items-start gap-2 text-xs leading-5">
         <input type="checkbox" className="mt-1" checked={!!config.jointConfirmed} onChange={event => confirm(event.target.checked)} />
-        동일 채무자 소유의 공동담보 전부가 이번에 동시에 배당되며, 물상보증인 소유·선행 배당·물건별 담보 한도 차이가 없음을 확인했습니다.
+        공동담보 전부가 이번에 동시에 배당되며, 선행 배당·제3취득자·물건별 담보 한도 차이가 없음을 확인했습니다.
       </label>
     </>}
   </fieldset>;

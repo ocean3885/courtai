@@ -1,5 +1,84 @@
 import { apportionWon } from '../apportion-won';
+import type { AuctionCaseV2, DistributionPool, PoolOwnerType } from '../auction-distribution-v2';
 import type { Part } from './priority';
+
+export type JointAllocationBasis = 'proportional' | 'debtorFirst' | 'guarantorRemainder';
+export type JointOwnerInput = { id: string; ownerType: PoolOwnerType; capacity: bigint };
+export type JointOwnerResult = {
+  id: string;
+  ownerType: PoolOwnerType;
+  capacity: bigint;
+  allocation: bigint;
+  basis: JointAllocationBasis;
+};
+
+export function resolvePoolOwnerType(
+  pool: DistributionPool,
+  data: Pick<AuctionCaseV2, 'debtorName' | 'ownerName'>,
+): PoolOwnerType | undefined {
+  if (pool.ownerType === 'debtor' || pool.ownerType === 'guarantor') return pool.ownerType;
+  if (pool.recipientRole.trim() === '물상보증인') return 'guarantor';
+  const debtor = data.debtorName.trim();
+  if (debtor && pool.recipient.trim() === debtor) return 'debtor';
+  if (
+    debtor &&
+    data.ownerName.trim() === debtor &&
+    (!pool.recipientRole.trim() || pool.recipientRole.trim() === '소유자')
+  ) {
+    return 'debtor';
+  }
+  return undefined;
+}
+
+// Civil Code §368(1) simultaneous distribution with Supreme Court 93다25417 / 2008다57746:
+// - All debtor-owned or all guarantor-owned: proportional across capacities.
+// - Mixed debtor + guarantor: satisfy from debtor-owned pools first, then shortfall from guarantor pools.
+export function allocateJointByOwner(
+  claimAmount: bigint,
+  items: readonly JointOwnerInput[],
+): JointOwnerResult[] {
+  const debtorIndices: number[] = [];
+  const guarantorIndices: number[] = [];
+  items.forEach((item, index) => {
+    if (item.ownerType === 'debtor') debtorIndices.push(index);
+    else guarantorIndices.push(index);
+  });
+
+  if (debtorIndices.length === 0 || guarantorIndices.length === 0) {
+    const caps = items.map((item) => item.capacity);
+    const allocs = apportionCapped(claimAmount, caps, caps);
+    return items.map((item, i) => ({
+      ...item,
+      allocation: allocs[i],
+      basis: 'proportional' as const,
+    }));
+  }
+
+  const debtorCaps = debtorIndices.map((i) => items[i].capacity);
+  const debtorAllocs = apportionCapped(claimAmount, debtorCaps, debtorCaps);
+  const debtorPaid = debtorAllocs.reduce((sum, v) => sum + v, 0n);
+  const shortfall = claimAmount > debtorPaid ? claimAmount - debtorPaid : 0n;
+
+  const guarantorCaps = guarantorIndices.map((i) => items[i].capacity);
+  const guarantorAllocs = apportionCapped(shortfall, guarantorCaps, guarantorCaps);
+
+  const results: JointOwnerResult[] = new Array(items.length);
+  debtorIndices.forEach((origIndex, k) => {
+    results[origIndex] = {
+      ...items[origIndex],
+      allocation: debtorAllocs[k],
+      basis: 'debtorFirst',
+    };
+  });
+  guarantorIndices.forEach((origIndex, k) => {
+    results[origIndex] = {
+      ...items[origIndex],
+      allocation: guarantorAllocs[k],
+      basis: 'guarantorRemainder',
+    };
+  });
+  return results;
+}
 
 // Largest-remainder apportionment strictly proportional to weights (never caps at weights).
 export function apportionByWeights(amount: bigint, weights: readonly bigint[]): bigint[] {

@@ -267,6 +267,7 @@ export default function AuctionDistributionIntake() {
       pools: current.distributionPools.pools.map((pool) => {
         const rec = pool.recipient.trim();
         const role = pool.recipientRole.trim();
+        if (pool.ownerType === 'guarantor' || role === '물상보증인') return pool;
         if (!rec || (rec === prevOwner && (!role || role === '소유자'))) {
           return { ...pool, recipient: nextOwner, recipientRole: nextOwner ? '소유자' : '' };
         }

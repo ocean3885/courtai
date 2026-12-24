@@ -158,13 +158,30 @@ function buildSingleSheet(data: AuctionCaseV2, result: AuctionReview, pool?: Poo
     notes.push('실제 수령인별 예상 지급액 (공탁액 제외)', ...(draft.payouts ?? []).map(p => p.name + '   ' + amount(p.amount) + '원'));
   }
   if (pool?.joints?.length === 1) {
+    const j = pool.joints[0];
+    const basisNote =
+      j.basis === 'debtorFirst'
+        ? ' (채무자 소유 우선 충당 · 93다25417)'
+        : j.basis === 'guarantorRemainder'
+          ? j.allocation === 0n
+            ? ' (채무자 소유 물건에서 전액 충당 · 93다25417)'
+            : ' (물상보증인 부족분 충당 · 93다25417)'
+          : '';
     notes.push(
-      '공동저당 동시배당 · 선순위 공제 후 경매대가 ' + amount(pool.joints[0].capacity) + '원 · 할당액 ' + amount(pool.joints[0].allocation) + '원',
+      '공동저당 동시배당' + basisNote + ' · 선순위 공제 후 경매대가 ' + amount(j.capacity) + '원 · 할당액 ' + amount(j.allocation) + '원',
     );
   } else if ((pool?.joints?.length ?? 0) > 1) {
     for (const j of pool!.joints!) {
+      const basisNote =
+        j.basis === 'debtorFirst'
+          ? ' (채무자 소유 우선 충당 · 93다25417)'
+          : j.basis === 'guarantorRemainder'
+            ? j.allocation === 0n
+              ? ' (채무자 소유 물건에서 전액 충당 · 93다25417)'
+              : ' (물상보증인 부족분 충당 · 93다25417)'
+            : '';
       notes.push(
-        j.name + ' · 공동저당 동시배당 · 선순위 공제 후 경매대가 ' + amount(j.capacity) + '원 · 할당액 ' + amount(j.allocation) + '원',
+        j.name + ' · 공동저당 동시배당' + basisNote + ' · 선순위 공제 후 경매대가 ' + amount(j.capacity) + '원 · 할당액 ' + amount(j.allocation) + '원',
       );
     }
   } else if (pool?.joint) {

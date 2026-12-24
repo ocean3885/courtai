@@ -588,3 +588,227 @@ test('다물건 일반 조세(비당해세)가 공동저당보다 선순위이�
   assert.equal(result.draft, undefined);
   assert.match(result.issues.join(' '), /선순위|별도 검토/);
 });
+
+test('물상보증인 혼재 공동저당: 채무자 소유 물건에서 전액 충당 시 물상보증인 할당액 0원 및 잉여금 보존', () => {
+  const data = scenario([
+    right('mortgage', { registrationDate: '2021-01-01', jointMortgage: 'yes', securedPrincipal: '30000000', maximumAmount: '40000000' }),
+  ], { salePrice: '100000000', otherProceeds: '0', enforcementCost: '0', ownerName: '갑', debtorName: '갑' });
+  data.distributionPools = {
+    mode: 'ratio',
+    jointConfirmed: true,
+    pools: [
+      pool('d', { ratio: '50', otherProceeds: '', recipient: '갑', recipientRole: '소유자', ownerType: 'debtor' }),
+      pool('g', { ratio: '50', otherProceeds: '', recipient: '을', recipientRole: '물상보증인', ownerType: 'guarantor' }),
+    ],
+  };
+  const joint = data.creditors[0].claims[0];
+  joint.poolLinks = [
+    { poolId: 'd', registrationDate: '2021-01-01' },
+    { poolId: 'g', registrationDate: '2021-01-01' },
+  ];
+  const result = review(data);
+  const draft = requireDraft(result);
+  assert.equal(result.pools[0].joints[0].basis, 'debtorFirst');
+  assert.equal(result.pools[0].joints[0].allocation, 30000000n);
+  assert.equal(result.pools[1].joints[0].basis, 'guarantorRemainder');
+  assert.equal(result.pools[1].joints[0].allocation, 0n);
+  assert.equal(result.pools[0].result.draft.remainder, 20000000n);
+  assert.equal(result.pools[1].result.draft.remainder, 50000000n);
+  assert.equal(draft.distributed, 30000000n);
+
+  const pages = distributionPages(data, result);
+  const xml = new TextDecoder().decode(readZipEntries(distributionHwpx(pages))
+    .find(file => file.name === 'Contents/section0.xml').data);
+  assert.ok(xml.includes('93다25417'));
+});
+
+test('물상보증인 혼재 복수 공동저당: 선순위·후순위 모두 채무자 우선 충당 후 부족분만 물상보증인 부담', () => {
+  const data = scenario([
+    right('mortgage', { registrationDate: '2021-01-01', jointMortgage: 'yes', securedPrincipal: '30000000', maximumAmount: '40000000' }),
+    right('mortgage', { registrationDate: '2022-01-01', jointMortgage: 'yes', securedPrincipal: '40000000', maximumAmount: '50000000' }),
+  ], { salePrice: '100000000', otherProceeds: '0', enforcementCost: '0', ownerName: '갑', debtorName: '갑' });
+  data.distributionPools = {
+    mode: 'ratio',
+    jointConfirmed: true,
+    pools: [
+      pool('d', { ratio: '50', otherProceeds: '', recipient: '갑', recipientRole: '소유자', ownerType: 'debtor' }),
+      pool('g', { ratio: '50', otherProceeds: '', recipient: '을', recipientRole: '물상보증인', ownerType: 'guarantor' }),
+    ],
+  };
+  const [j1, j2] = data.creditors.map(c => c.claims[0]);
+  j1.poolLinks = [
+    { poolId: 'd', registrationDate: '2021-01-01' },
+    { poolId: 'g', registrationDate: '2021-01-01' },
+  ];
+  j2.poolLinks = [
+    { poolId: 'd', registrationDate: '2022-01-01' },
+    { poolId: 'g', registrationDate: '2022-01-01' },
+  ];
+  const result = review(data);
+  const draft = requireDraft(result);
+  assert.deepEqual(
+    result.pools[0].joints.map(j => [j.capacity, j.allocation, j.basis]),
+    [[50000000n, 30000000n, 'debtorFirst'], [20000000n, 20000000n, 'debtorFirst']],
+  );
+  assert.deepEqual(
+    result.pools[1].joints.map(j => [j.capacity, j.allocation, j.basis]),
+    [[50000000n, 0n, 'guarantorRemainder'], [50000000n, 20000000n, 'guarantorRemainder']],
+  );
+  assert.equal(result.pools[0].result.draft.remainder, 0n);
+  assert.equal(result.pools[1].result.draft.remainder, 30000000n);
+  assert.equal(draft.distributed, 70000000n);
+});
+
+test('채무자 2물건 + 물상보증인 2물건 혼재 시 그룹 내 비율 안분, 그룹 간 채무자 우선 충당 및 순서 독립성', () => {
+  const data = scenario([
+    right('mortgage', { registrationDate: '2021-01-01', jointMortgage: 'yes', securedPrincipal: '70000000', maximumAmount: '80000000' }),
+  ], { salePrice: '100000000', otherProceeds: '0', enforcementCost: '0', ownerName: '갑', debtorName: '갑' });
+  const pools = [
+    pool('d1', { ratio: '30', otherProceeds: '', recipient: '갑', recipientRole: '소유자', ownerType: 'debtor' }),
+    pool('d2', { ratio: '10', otherProceeds: '', recipient: '갑', recipientRole: '소유자', ownerType: 'debtor' }),
+    pool('g1', { ratio: '40', otherProceeds: '', recipient: '을', recipientRole: '물상보증인', ownerType: 'guarantor' }),
+    pool('g2', { ratio: '20', otherProceeds: '', recipient: '병', recipientRole: '물상보증인', ownerType: 'guarantor' }),
+  ];
+  data.distributionPools = { mode: 'ratio', jointConfirmed: true, pools };
+  data.creditors[0].claims[0].poolLinks = pools.map(p => ({ poolId: p.id, registrationDate: '2021-01-01' }));
+
+  const forward = review(data);
+  requireDraft(forward);
+  const byId = r => Object.fromEntries(r.pools.map(p => [p.id, [p.joints[0].allocation, p.joints[0].basis]]));
+  // 채무자 30M+10M=40M 전액 우선 충당 → 부족분 30M를 물상보증인 40M:20M(=2:1) 비율로 20M/10M 부담
+  assert.deepEqual(byId(forward), {
+    d1: [30000000n, 'debtorFirst'],
+    d2: [10000000n, 'debtorFirst'],
+    g1: [20000000n, 'guarantorRemainder'],
+    g2: [10000000n, 'guarantorRemainder'],
+  });
+
+  data.distributionPools.pools = [...pools].reverse();
+  const reversed = review(data);
+  requireDraft(reversed);
+  assert.deepEqual(byId(reversed), byId(forward));
+});
+
+test('전원 물상보증인 소유 공동저당은 민법 §368① 유추로 경매대가 비율 안분한다', () => {
+  const data = scenario([
+    right('mortgage', { registrationDate: '2021-01-01', jointMortgage: 'yes', securedPrincipal: '30000000', maximumAmount: '40000000' }),
+  ], { salePrice: '100000000', otherProceeds: '0', enforcementCost: '0', ownerName: '을', debtorName: '갑' });
+  data.distributionPools = {
+    mode: 'ratio',
+    jointConfirmed: true,
+    pools: [
+      pool('g1', { ratio: '60', otherProceeds: '', recipient: '을', recipientRole: '물상보증인', ownerType: 'guarantor' }),
+      pool('g2', { ratio: '40', otherProceeds: '', recipient: '병', recipientRole: '물상보증인', ownerType: 'guarantor' }),
+    ],
+  };
+  data.creditors[0].claims[0].poolLinks = [
+    { poolId: 'g1', registrationDate: '2021-01-01' },
+    { poolId: 'g2', registrationDate: '2021-01-01' },
+  ];
+  const result = review(data);
+  requireDraft(result);
+  assert.deepEqual(
+    result.pools.map(p => [p.id, p.joints[0].allocation, p.joints[0].basis, p.result.draft.remainder]),
+    [['g1', 18000000n, 'proportional', 42000000n], ['g2', 12000000n, 'proportional', 28000000n]],
+  );
+});
+
+test('물상보증인 안전 가드: 교차 공통 일반채권 · 제3취득자 · 소유 구분 불명확 보류', () => {
+  // 1. 채무자·물상보증인 물건에 공통 일반채권 연결
+  const mixedGeneral = scenario([
+    right('general', {}, { claimedPrincipal: '10000000' }),
+  ], { salePrice: '100000000', otherProceeds: '0', enforcementCost: '0', ownerName: '갑', debtorName: '갑' });
+  mixedGeneral.distributionPools = {
+    mode: 'ratio',
+    pools: [
+      pool('d', { ratio: '50', otherProceeds: '', recipient: '갑', recipientRole: '소유자', ownerType: 'debtor' }),
+      pool('g', { ratio: '50', otherProceeds: '', recipient: '을', recipientRole: '물상보증인', ownerType: 'guarantor' }),
+    ],
+  };
+  mixedGeneral.creditors[0].claims[0].poolLinks = [{ poolId: 'd' }, { poolId: 'g' }];
+  assert.match(review(mixedGeneral).issues.join(' '), /채무자 소유 물건과 물상보증인 소유 물건/);
+
+  // 2. 제3취득자 포함 공동저당
+  const withThird = scenario([
+    right('mortgage', {
+      registrationDate: '2021-01-01', jointMortgage: 'yes', thirdOwner: 'yes',
+      securedPrincipal: '30000000', maximumAmount: '40000000',
+    }),
+  ], { salePrice: '100000000', otherProceeds: '0', enforcementCost: '0', ownerName: '갑', debtorName: '갑' });
+  withThird.distributionPools = {
+    mode: 'ratio',
+    jointConfirmed: true,
+    pools: [
+      pool('d', { ratio: '50', otherProceeds: '', recipient: '갑', recipientRole: '소유자', ownerType: 'debtor' }),
+      pool('g', { ratio: '50', otherProceeds: '', recipient: '을', recipientRole: '물상보증인', ownerType: 'guarantor' }),
+    ],
+  };
+  withThird.creditors[0].claims[0].poolLinks = [
+    { poolId: 'd', registrationDate: '2021-01-01' },
+    { poolId: 'g', registrationDate: '2021-01-01' },
+  ];
+  assert.match(review(withThird).issues.join(' '), /제3취득자/);
+
+  // 3. 소유 구분 불명확(ownerType 미지정, recipient != debtorName, ownerName != debtorName)
+  const ambiguous = scenario([
+    right('mortgage', { registrationDate: '2021-01-01', jointMortgage: 'yes', securedPrincipal: '30000000', maximumAmount: '40000000' }),
+  ], { salePrice: '100000000', otherProceeds: '0', enforcementCost: '0', ownerName: '을', debtorName: '갑' });
+  ambiguous.distributionPools = {
+    mode: 'ratio',
+    jointConfirmed: true,
+    pools: [
+      pool('a', { ratio: '50', otherProceeds: '', recipient: '을', recipientRole: '소유자' }),
+      pool('b', { ratio: '50', otherProceeds: '', recipient: '병', recipientRole: '소유자' }),
+    ],
+  };
+  ambiguous.creditors[0].claims[0].poolLinks = [
+    { poolId: 'a', registrationDate: '2021-01-01' },
+    { poolId: 'b', registrationDate: '2021-01-01' },
+  ];
+  assert.match(review(ambiguous).issues.join(' '), /소유 구분/);
+});
+
+test('연습 사례 30·31은 저장/복원 왕복과 배당표·HWPX 출력을 정확히 통과한다', () => {
+  // 사례 30: 물상보증인 혼재 복수 공동저당
+  const data30 = practice(130);
+  const res30 = review(data30);
+  const draft30 = requireDraft(res30);
+  assert.deepEqual(
+    res30.pools[0].joints.map(j => [j.allocation, j.basis]),
+    [[60000000n, 'debtorFirst'], [40000000n, 'debtorFirst']],
+  );
+  assert.deepEqual(
+    res30.pools[1].joints.map(j => [j.allocation, j.basis]),
+    [[0n, 'guarantorRemainder'], [30000000n, 'guarantorRemainder']],
+  );
+  assert.equal(res30.pools[0].result.draft.remainder, 0n);
+  assert.equal(res30.pools[1].result.draft.remainder, 70000000n);
+  const saved30 = prepareSave(intakeSave(data30, baseline.revision));
+  const reopened30 = readIntakeRecord(JSON.parse(JSON.stringify(saved30)));
+  assert.deepEqual(requireDraft(review(reopened30.data)), draft30);
+  const xml30 = new TextDecoder().decode(readZipEntries(distributionHwpx(distributionPages(data30, res30)))
+    .find(file => file.name === 'Contents/section0.xml').data);
+  for (const text of ['물건 1 · 배당표', '물건 2 · 배당표', '93다25417', '이영희']) {
+    assert.ok(xml30.includes(text), text);
+  }
+
+  // 사례 31: 복수 당해세 2건 + 공통 일반채권 안A 재배분
+  const data31 = practice(131);
+  const res31 = review(data31);
+  const draft31 = requireDraft(res31);
+  assert.equal(res31.sharedTaxes.length, 2);
+  assert.deepEqual(res31.pools[0].result.taxAllocations.map(t => t.amount), [1200000n, 1800000n]);
+  assert.deepEqual(res31.pools[1].result.taxAllocations.map(t => t.amount), [800000n, 1200000n]);
+  assert.equal(res31.pools[0].result.draft.remainder, 0n);
+  assert.equal(res31.pools[1].result.draft.remainder, 15666667n);
+  assert.equal(draft31.payouts.find(p => p.name === '대한상사').amount, 29000000n);
+  assert.equal(draft31.payouts.find(p => p.name === '서울캐피탈').amount, 13333333n);
+  const saved31 = prepareSave(intakeSave(data31, baseline.revision));
+  const reopened31 = readIntakeRecord(JSON.parse(JSON.stringify(saved31)));
+  assert.deepEqual(requireDraft(review(reopened31.data)), draft31);
+  const xml31 = new TextDecoder().decode(readZipEntries(distributionHwpx(distributionPages(data31, res31)))
+    .find(file => file.name === 'Contents/section0.xml').data);
+  for (const text of ['물건 1 · 배당표', '물건 2 · 배당표', '용인시', '용인세무서', '대한상사']) {
+    assert.ok(xml31.includes(text), text);
+  }
+});
