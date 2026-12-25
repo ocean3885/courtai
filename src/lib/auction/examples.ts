@@ -162,7 +162,15 @@ export function practice(number: Example) {
       });
     }
   }
-  if (number === 1 || number === 3) return data;
+  if (number === 1 || number === 3) {
+    data.court = '의정부지방법원 고양지원';
+    data.auctionDivision = '경매1계';
+    const bankClaim = data.creditors[0]?.claims[0];
+    if (bankClaim?.kind === 'mortgage') {
+      bankClaim.facts.maximumAmount = verified(number === 1 ? '84000000' : '24000000');
+    }
+    return data;
+  }
   const tenant = data.creditors[3];
   data.creditors = [];
   data.salePrice = String(({101:10000,102:6000,103:15000,104:10000,105:20000,108:8000,109:8000,110:9000,111:5000,112:2000,119:23000,120:10000,121:10000,122:10000,123:8000,124:1500,125:9000,126:7000,127:25000,2:2000,4:40000,5:1500,6:1500,'6b':1500,7:1200})[number]*10000);
@@ -176,17 +184,23 @@ export function practice(number: Example) {
     data.creditors.push({id,name,claims:[claim]});
     return claim;
   }
-  function bank(date:string, maximum:number, debt=maximum) {
+  function bank(date:string, maximum:number, debt=maximum, delay=0) {
     const amount = String(debt*10000);
+    const delayAmt = String(delay*10000);
+    const total = String((debt + delay)*10000);
     const c = insert('신한은행','mortgage',debt,{
       registrationDate:date, mortgageType:'maximum', maximumAmount:String(maximum*10000),
-      securedPrincipal:amount, contractInterest:'0', delayInterest:'0', penalty:'0',
+      securedPrincipal:amount, contractInterest:'0', delayInterest:delayAmt, penalty:'0',
       ownAuction:'yes', extinguished:'yes', statementFiled:'yes', partialTransfer:'no',
-      scope:'principal', requestedPrincipal:amount,
-      ...(debt > maximum ? { sameDebtor:'yes', thirdOwner:'no', excessClaimed:'no' } : {}),
+      scope: delay > 0 ? 'both' : 'principal', requestedPrincipal:amount,
+      ...(debt + delay > maximum ? { sameDebtor:'yes', thirdOwner:'no', excessClaimed:'no' } : {}),
     });
+    if (delay > 0) {
+      c.claimedInterest = delayAmt;
+      c.claimedCosts = '0';
+    }
     c.laterStatementDate = '2024-12-20';
-    c.laterStatementAmount = amount;
+    c.laterStatementAmount = total;
     c.amountAsOf = '2025-06-10';
     c.auctionApplicationDate = '2024-10-04';
     c.participationRoute = 'auction';
@@ -222,17 +236,23 @@ export function practice(number: Example) {
     });
     return Object.assign(c,demand);
   }
-  if (number === 101 || number === 102 || number === 103 || number === 104 || number === 105) {
+  if (number === 101 || number === 102 || number === 103 || number === 104 || number === 105 ||
+      number === 110 || number === 111 || number === 112 || number === 119 || number === 120 ||
+      number === 121 || number === 123 || number === 124 || number === 125 || number === 127) {
     data.court = '전주지방법원';
     data.auctionDivision = '경매1계';
     data.location = '전북특별자치도 전주시';
     data.rules.zone = 'other';
+  } else if (number === 108 || number === 109 || number === 122 || number === 126 ||
+      number === 2 || number === 4 || number === 5 || number === 6 || number === '6b' || number === 7) {
+    data.court = '의정부지방법원 고양지원';
+    data.auctionDivision = '경매1계';
   }
   if (number === 101 || number === 120) {
-    bank('2021-01-05', number === 101 ? 8400 : 7000, 7000);
+    bank('2021-01-05', 8400, 7000);
     const other = insert('우리은행','mortgage',5000,{
       registrationDate:number===101?'2022-01-05':'2021-01-05', mortgageType:'maximum',
-      maximumAmount:number===101?'60000000':'50000000',
+      maximumAmount:'60000000',
       securedPrincipal:'50000000', contractInterest:'0', delayInterest:'0', penalty:'0',
       ownAuction:'no', extinguished:'yes', statementFiled:'yes', partialTransfer:'no',
     });
@@ -273,28 +293,28 @@ export function practice(number: Example) {
     data.enforcementCost='2000000';
     bank('2022-01-05',8400,7000);
   } else if (number === 105 || number === 119) {
-    bank('2023-01-05', number === 105 ? 9600 : 8000, 8000);
+    bank('2023-01-05', 9600, 8000);
     const c=renter('임차인 갑',16000);
     if(number===119){
       c.claimedPrincipal='190000000';
       c.events.push({id:'increase',kind:'depositIncrease',amount:'30000000',date:'2024-01-05',note:'증액분 확정일자',source});
     }
   } else if (number === 108) {
-    bank('2023-05-01',6000);
+    bank('2023-05-01',7200,6000);
     for(const name of ['임차인 갑','임차인 을']){
       const c=renter(name,3000);
       c.facts.fixedDate={value:'',status:'notApplicable',source};
     }
   } else if (number === 109) {
     data.buildingType='commercial';
-    bank('2023-01-05',6000);
+    bank('2023-01-05',7200,6000);
     renter('상가 임차인',5000,true);
   } else if (number === 110) {
-    bank('2022-01-05',6000);
+    bank('2022-01-05',7200,6000);
     Object.assign(insert('전세권자','jeonse',5000,{registrationDate:'2021-01-05',depositAmount:'50000000',
       survivesSale:'no',alsoTenant:'no',residential:'yes',propertyScope:'건물 전체'}),demand);
   } else if (number === 111) {
-    bank('2022-01-05',4000);
+    bank('2022-01-05',4800,4000);
     const wage = insert('근로자 갑','wage',1500,{employerName:data.ownerName,employerProperty:'yes',workerProof:'yes',
       lastThreeMonths:'6000000',lastThreeYearsRetirement:'3000000',injuryCompensation:'0',
       otherWages:'6000000',delayDamages:'0',subrogatedAmount:'0'});
@@ -308,7 +328,7 @@ export function practice(number: Example) {
     data.applicantName='채권자 갑';
     data.auctionType='compulsory';
     Object.assign(insert('채권자 갑','general',1000,{titleType:'집행력 있는 정본',titleObtainedDate:'2023-12-01',
-      executoryCopy:'yes',ordinaryRight:'yes',principalOnly:'yes',limited:'no'}),
+      executoryCopy:'yes',ordinaryRight:'yes',principalOnly:'no',limited:'no'}),
       {participationRoute:'auction',auctionApplicationDate:'2024-10-04'});
     insert('가압류권자','provisional',1000,{registrationDate:'2022-01-05',ordinaryRight:'yes',underlyingRight:'대여금',
       convertedToExecution:'no',faceAmount:'10000000',reported:'yes',paymentProof:'no'});
@@ -318,7 +338,7 @@ export function practice(number: Example) {
     }
   } else if (number === 2) {
     attachment(600,'2020-11-05'); tax(500,'2020-10-05','2020-12-05');
-    tax(300,'2020-08-05','2021-02-05',true); bank('2020-09-05',1300);
+    tax(300,'2020-08-05','2021-02-05',true); bank('2020-09-05',1560,1300);
   } else if (number === 4) {
     tax(1200,'2024-11-05','2020-09-05',false,true); bank('2020-10-05',60000,54000);
     const c = tenant.claims[0];
@@ -327,7 +347,7 @@ export function practice(number: Example) {
   } else if (number === 5) {
     insert('국민건강보험공단','publicCharge',200,{agency:'국민건강보험공단',dueDate:'2020-10-05',chargePrincipal:'2000000',
       surcharge:'0',collectionRequestDate:'2024-12-20',hasPreference:'yes',legalBasis:'건강보험료'});
-    bank('2020-12-05',1200,1300); tax(600,'2024-11-05','2020-11-05');
+    bank('2020-12-05',1200,1000,300); tax(600,'2024-11-05','2020-11-05');
   } else if (number === 6 || number === '6b') {
     attachment(500,'2020-11-05');
     if (number === 6) {
@@ -335,14 +355,14 @@ export function practice(number: Example) {
       data.creditors[0].claims[0].facts.titleObtainedDate = verified('2025-02-01');
       data.creditors[0].claims[0].facts.titleSubmittedDate = verified('2025-02-05');
       delete data.creditors[0].claims[0].facts.titleAttached;
-      bank('2020-12-05',1200,1300); tax(300,'2024-11-05','2021-01-05');
+      bank('2020-12-05',1200,1000,300); tax(300,'2024-11-05','2021-01-05');
     } else {
-      bank('2020-12-05',600); tax(600,'2024-11-05','2021-01-05'); attachment(300,'2024-12-05',true);
+      bank('2020-12-05',720,600); tax(600,'2024-11-05','2021-01-05'); attachment(300,'2024-12-05',true);
     }
   } else if (number === 121) {
     insert('가등기권자','securityRegistration',6000,{
       registrationDate:'2021-06-01',isSecurity:'yes',reportDate:'2024-12-20',securedAmount:'60000000',
-    }).claimedPrincipal='';
+    });
     Object.assign(insert('신한은행','mortgage',7000,{
       registrationDate:'2022-03-01',mortgageType:'maximum',maximumAmount:'80000000',
       securedPrincipal:'70000000',contractInterest:'0',delayInterest:'0',penalty:'0',
@@ -408,7 +428,7 @@ export function practice(number: Example) {
     m.participationRoute = 'registration';
     const g = insert('신청채권자', 'general', 1000, {
       titleType: '확정판결', titleObtainedDate: '2024-09-01', executoryCopy: 'yes',
-      ordinaryRight: 'yes', principalOnly: 'yes', limited: 'no',
+      ordinaryRight: 'yes', principalOnly: 'no', limited: 'no',
     });
     g.claimedInterest = '0';
     g.claimedCosts = '0';
@@ -468,7 +488,7 @@ export function practice(number: Example) {
   } else {
     data.previousOwnerName = '전 소유자'; data.ownershipTransferDate = '2020-11-05';
     data.rules.previousAcquired = '2018-01-02';
-    bank('2020-09-05',1000,1200); tax(200,'2024-11-05','2020-12-05',false,true);
+    bank('2020-09-05',1000,900,300); tax(200,'2024-11-05','2020-12-05',false,true);
     const wage = insert('근로복지공단','wage',300,{ employerName:data.ownerName,employerProperty:'yes',workerProof:'yes',
       lastThreeMonths:'3000000',lastThreeYearsRetirement:'0',injuryCompensation:'0',otherWages:'0',delayDamages:'0',
       subrogatedAmount:'3000000',subrogatedBy:'근로복지공단',agencyProof:'yes',paymentDate:'2024-11-20' });
@@ -532,7 +552,8 @@ function practicePropertyTaxPools(number: 128) {
   Object.assign(data, {
     editor: 'unified', rules: { ...newRules(), source, date: distributionDate, approval: '2026-04-01', sample: number },
     caseNumber: '사례 ' + lessonNumber(number) + ' · 2025타경616',
-    location: '전주시', buildingType: 'other', coOwned: 'no', ownerName,
+    court: '전주지방법원', auctionDivision: '경매1계',
+    location: '전북특별자치도 전주시', buildingType: 'other', coOwned: 'no', ownerName,
     auctionType: 'security', applicantName: bank,
     firstRegistrationDate: '2026-01-10', demandDeadline: '2026-03-31', salePaymentDate: '2026-05-10', distributionDate,
     salePrice: total('sale'), otherProceeds: total('interest'), enforcementCost: total('cost'),
@@ -579,6 +600,7 @@ function practiceAttachmentPool(number: 129) {
     editor: 'unified',
     rules: { ...newRules(), source, date: distributionDate, approval: '2026-04-01', sample: number },
     caseNumber: '사례 ' + lessonNumber(number) + ' · 형식적 경매',
+    court: '의정부지방법원 고양지원', auctionDivision: '경매1계',
     auctionType: 'formal', applicantName: '신청인 갑', location: '경기도 파주시', buildingType: 'other', coOwned: 'no', ownerName,
     firstRegistrationDate: '2026-01-10', demandDeadline: '2026-03-31', salePaymentDate: '2026-05-10', distributionDate,
     salePrice: '13246000', otherProceeds: '11506', enforcementCost: '1919578',
@@ -627,6 +649,7 @@ function practiceGuarantorJointPools(number: 130) {
     editor: 'unified',
     rules: { ...newRules(), source, date: distributionDate, approval: '2026-04-20', sample: number },
     caseNumber: '사례 ' + lessonNumber(number) + ' · 물상보증인 공동저당',
+    court: '수원지방법원', auctionDivision: '경매1계',
     auctionType: 'security', applicantName: '우리은행', location: '경기도 수원시', buildingType: 'other', coOwned: 'no',
     ownerName: '김철수', debtorName: '김철수',
     firstRegistrationDate: '2026-01-10', demandDeadline: '2026-03-31', salePaymentDate: '2026-05-10', distributionDate,
@@ -690,6 +713,7 @@ function practiceMultiTaxSharedGeneralPools(number: 131) {
     editor: 'unified',
     rules: { ...newRules(), source, date: distributionDate, approval: '2026-04-20', sample: number },
     caseNumber: '사례 ' + lessonNumber(number) + ' · 다물건 공통채권',
+    court: '수원지방법원', auctionDivision: '경매1계',
     auctionType: 'compulsory', applicantName: '대한상사', location: '경기도 용인시', buildingType: 'other', coOwned: 'no',
     ownerName: '박민수', debtorName: '박민수',
     firstRegistrationDate: '2026-01-10', demandDeadline: '2026-03-31', salePaymentDate: '2026-05-10', distributionDate,
@@ -746,7 +770,7 @@ function practiceMultiTaxSharedGeneralPools(number: 131) {
         poolLinks: [{ poolId: 'p1' }],
         facts: facts({
           titleType: '집행력 있는 정본', titleObtainedDate: '2025-10-10',
-          executoryCopy: 'yes', ordinaryRight: 'yes', principalOnly: 'yes', limited: 'no',
+          executoryCopy: 'yes', ordinaryRight: 'yes', principalOnly: 'no', limited: 'no',
         }),
       }] },
       { id: 'daehan', name: '대한상사', claims: [{
@@ -756,7 +780,7 @@ function practiceMultiTaxSharedGeneralPools(number: 131) {
         poolLinks: [{ poolId: 'p1' }, { poolId: 'p2' }],
         facts: facts({
           titleType: '집행력 있는 정본', titleObtainedDate: '2025-09-01',
-          executoryCopy: 'yes', ordinaryRight: 'yes', principalOnly: 'yes', limited: 'no',
+          executoryCopy: 'yes', ordinaryRight: 'yes', principalOnly: 'no', limited: 'no',
         }),
       }] },
     ],

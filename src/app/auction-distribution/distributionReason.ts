@@ -51,7 +51,7 @@ export function distributionReason(row: Part, claim?: AuctionClaimV2) {
     const title = compact(claim.titleCaseNumber);
     const converted = claim.kind === 'provisional' && verified('convertedToExecution') === 'yes';
     if (row.kind === 'provisional' && !converted) {
-      if (role) return describe('가압류권자', attachment || registration, title);
+      if (role) return describe('가압류채권', attachment || registration, title);
       const body = [attachment || registration, title].filter(Boolean).join('\n');
       return body ? '가압류권자\n(' + body + ')' : '가압류권자';
     }
@@ -64,6 +64,10 @@ export function distributionReason(row: Part, claim?: AuctionClaimV2) {
     return describe(right, attachment || (row.kind === 'provisional' ? registration : ''), title);
   }
   if (row.kind === 'fixed' && (claim.kind === 'housingTenant' || claim.kind === 'commercialTenant')) {
+    if (row.label === '증액 보증금') {
+      const incDate = date(row.eligibleDate || row.date);
+      return incDate ? '확정일자부임차인\n(증액분 확정 ' + incDate + ')' : '확정일자부임차인\n(증액 보증금)';
+    }
     const fixedDate = verified('fixedDate');
     const moveDate = verified(claim.kind === 'commercialTenant' ? 'businessApplicationDate' : 'moveInDate');
     if (fixedDate && moveDate) {

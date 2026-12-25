@@ -102,3 +102,108 @@ test('기초 사례 01~05는 전주지방법원·경매1계로 채워지고 사�
   assert.equal(entry.row.paid, 120000000n);
   assert.equal(c103.result.draft.remainder, 30000000n);
 });
+
+test('권리별 사례 06~15는 법원 구분·호칭 중복 제거·불필요 경고/보충명세 제거·채권신고액 반영이 적용된다', () => {
+  const { distributionEntries } = load('src/app/auction-distribution/distributionEntries.ts');
+  const { distributionPages } = load('src/app/auction-distribution/distributionSheet.ts');
+  for (const id of [1, 3, 108, 109, 122]) {
+    const raw = practice(id);
+    assert.equal(raw.court, '의정부지방법원 고양지원');
+    assert.equal(raw.auctionDivision, '경매1계');
+  }
+  for (const id of [110, 111, 112, 121, 124]) {
+    const raw = practice(id);
+    assert.equal(raw.court, '전주지방법원');
+    assert.equal(raw.auctionDivision, '경매1계');
+  }
+
+  const c1 = renderCase(1);
+  const card = distributionEntries(c1.data, c1.result).creditors.find(e => e.row.name === '국민카드');
+  assert.equal(card.reason, '배당요구권자\n(가압류채권\n2024.11.05.)');
+
+  const c112 = renderCase(112);
+  assert.ok(!c112.html.includes('원금만 청구하여 이자와 비용 제외'));
+  assert.ok(c112.html.includes('공탁'));
+
+  const c121 = renderCase(121);
+  const holder = c121.data.creditors.find(c => c.name === '가등기권자').claims[0];
+  assert.equal(holder.claimedPrincipal, '60000000');
+  const holderReview = c121.result.reviews.find(r => r.name === '가등기권자');
+  assert.ok(!holderReview.reasons.some(s => s.includes('신고액 미입력')));
+
+  for (const id of [111, 122, 124]) {
+    const c = renderCase(id);
+    const pages = distributionPages(c.data, c.result);
+    assert.equal(pages.some(p => !('table' in p) && p.title.startsWith('배당표 보충 명세')), false);
+    const header = pages[0].table.rows[0].cells[0].paragraphs.map(p => p.text).join(' ');
+    assert.ok(!header.includes('… (별지)'), header);
+  }
+});
+
+test('심화 사례 16~23은 법원 구분·증액 보증금 기준일 수정·근저당 원리금 분리가 반영된다', () => {
+  const { distributionEntries } = load('src/app/auction-distribution/distributionEntries.ts');
+  for (const id of [2, 4, 5, 6, '6b', 7]) {
+    const raw = practice(id);
+    assert.equal(raw.court, '의정부지방법원 고양지원');
+    assert.equal(raw.auctionDivision, '경매1계');
+  }
+  for (const id of [119, 123]) {
+    const raw = practice(id);
+    assert.equal(raw.court, '전주지방법원');
+    assert.equal(raw.auctionDivision, '경매1계');
+  }
+
+  const c119 = renderCase(119);
+  const inc = distributionEntries(c119.data, c119.result).creditors[2];
+  assert.equal(inc.reason, '확정일자부임차인\n(증액분 확정 2024.01.05.)');
+
+  for (const [id, expectedParts, expectedPaid] of [
+    [6, [10000000n, 3000000n, 0n], 11250000n],
+    [5, [10000000n, 3000000n, 0n], 11500000n],
+    [7, [9000000n, 3000000n, 0n], 9600000n],
+  ]) {
+    const c = renderCase(id);
+    const bank = distributionEntries(c.data, c.result).creditors.find(e => e.row.name === '신한은행');
+    assert.deepEqual(bank.parts, expectedParts);
+    assert.equal(bank.row.paid, expectedPaid);
+  }
+});
+
+test('배당표 실무 사례 24~27은 법원 구분·125 경고 제거·120 채권최고액 통일이 반영된다', () => {
+  for (const id of [120, 125, 127]) {
+    const raw = practice(id);
+    assert.equal(raw.court, '전주지방법원');
+    assert.equal(raw.auctionDivision, '경매1계');
+  }
+  assert.equal(practice(126).court, '의정부지방법원 고양지원');
+  assert.equal(practice(126).auctionDivision, '경매1계');
+
+  const c125 = renderCase(125);
+  assert.ok(!c125.html.includes('border-amber-500'));
+
+  const c120 = renderCase(120);
+  assert.equal(c120.result.draft, undefined);
+  assert.equal(c120.data.creditors[0].claims[0].facts.maximumAmount.value, '84000000');
+  assert.equal(c120.data.creditors[1].claims[0].facts.maximumAmount.value, '60000000');
+});
+
+test('다물건 사례 28~31은 법원 구분·131 불필요 경고 제거가 반영된다', () => {
+  const c128Raw = practice(128);
+  assert.equal(c128Raw.court, '전주지방법원');
+  assert.equal(c128Raw.auctionDivision, '경매1계');
+  assert.equal(c128Raw.location, '전북특별자치도 전주시');
+
+  const c129Raw = practice(129);
+  assert.equal(c129Raw.court, '의정부지방법원 고양지원');
+  assert.equal(c129Raw.auctionDivision, '경매1계');
+
+  for (const id of [130, 131]) {
+    const raw = practice(id);
+    assert.equal(raw.court, '수원지방법원');
+    assert.equal(raw.auctionDivision, '경매1계');
+  }
+
+  const c131 = renderCase(131);
+  assert.ok(!c131.html.includes('원금만 청구하여 이자와 비용 제외'));
+  assert.ok(!c131.html.includes('border-amber-500'));
+});

@@ -200,7 +200,7 @@ function renderTablePages(params: {
   if (other < 0n) throw Error('기타 배당재원 명세가 합계를 초과합니다.');
   const tables: SheetTablePage[] = [];
 
-  const reference = short('사건번호', data.caseNumber, 32, headerNotes);
+  const reference = short('사건번호', data.caseNumber, 46, headerNotes);
   const division = short('담당계', data.auctionDivision ?? '', 18, headerNotes);
   const court = short('법원', data.court, 36, headerNotes) || '법원 __________________';
   const type = data.auctionType === 'security' ? '부동산임의경매' : data.auctionType === 'compulsory' ? '부동산강제경매' :
