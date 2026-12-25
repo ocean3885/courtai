@@ -233,19 +233,36 @@ test('소가 표는 단독 당사자의 청구 소가와 신규 반소 참여자
     assert(table);
     const rows = [...table.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)].map(row => text(row[1]));
     assert.match(markup, /\(단위: 원\)/);
-    assert.match(table, /rowSpan="2"[^>]*>구분<\/th>/i);
-    assert.match(table, /colSpan="2"[^>]*>항소심<\/th>/i);
-    assert.match(table, />본소<\/th>/);
-    assert.match(table, />신규 반소<\/th>/);
-    assert.match(table, /colSpan="2"[^>]*text-center[^>]*>[\s\S]*?896,561,226/i);
-    assert.doesNotMatch(table, /개별 입력이 없는 단독 당사자에게는 해당 청구의 전체 소가를 표시합니다/);
-    assert(rows.includes('신청인 측단독단독단독'));
-    assert(rows.includes('박경임414,141,226414,141,226482,420,000'));
-    assert(rows.includes('박관수207,070,613균분 적용180,000,000'));
-    assert(rows.includes('이보순207,070,613균분 적용302,420,000'));
-    assert(rows.includes('1심 확정 피신청인186,800,000항소 미참여항소 미참여'));
-    assert(rows.includes('본소 항소 피신청인1심 미참여균분 적용반소 미참여'));
-    assert(rows.includes('청구별 사건 소가414,141,226414,141,226482,420,000'));
+    if (type === View) {
+      assert.equal(rows[0], '신청인 측소가피신청인 측소가');
+      assert(rows.some(r => r.includes('1심') && r.includes('청구별 사건 소가') && r.includes('414,141,226')));
+      assert(rows.some(r => r.includes('항소심 · 본소') && r.includes('청구별 사건 소가') && r.includes('414,141,226')));
+      assert(rows.some(r => r.includes('항소심 · 신규 반소') && r.includes('청구별 사건 소가') && r.includes('482,420,000')));
+      assert(rows.includes('박경임414,141,226박관수207,070,613'));
+      assert(rows.includes('이보순207,070,613'));
+      assert(rows.includes('박경임414,141,226박관수균분 적용'));
+      assert(rows.includes('박경임482,420,000박관수180,000,000'));
+      assert(rows.includes('이보순302,420,000'));
+      assert(rows.some(r => r.includes('1심 미참여: 본소 항소 피신청인')));
+      assert(rows.some(r => r.includes('항소 미참여: 1심 확정 피신청인')));
+      assert(rows.some(r => r.includes('반소 미참여: 본소 항소 피신청인')));
+      assert(rows.some(r => r.includes('항소심 전체 소가') && r.includes('합산') && r.includes('896,561,226')));
+      assert.doesNotMatch(table, /개별 입력이 없는 단독 당사자에게는 해당 청구의 전체 소가를 표시합니다/);
+    } else {
+      assert.match(table, /rowSpan="2"[^>]*>구분<\/th>/i);
+      assert.match(table, /colSpan="2"[^>]*>항소심<\/th>/i);
+      assert.match(table, />본소<\/th>/);
+      assert.match(table, />신규 반소<\/th>/);
+      assert.match(table, /colSpan="2"[^>]*text-center[^>]*>[\s\S]*?896,561,226/i);
+      assert.doesNotMatch(table, /개별 입력이 없는 단독 당사자에게는 해당 청구의 전체 소가를 표시합니다/);
+      assert(rows.includes('신청인 측단독단독단독'));
+      assert(rows.includes('박경임414,141,226414,141,226482,420,000'));
+      assert(rows.includes('박관수207,070,613균분 적용180,000,000'));
+      assert(rows.includes('이보순207,070,613균분 적용302,420,000'));
+      assert(rows.includes('1심 확정 피신청인186,800,000항소 미참여항소 미참여'));
+      assert(rows.includes('본소 항소 피신청인1심 미참여균분 적용반소 미참여'));
+      assert(rows.includes('청구별 사건 소가414,141,226414,141,226482,420,000'));
+    }
   }
   assert.deepEqual(appeal.members.a1, {});
 
@@ -281,15 +298,25 @@ test('화면과 인쇄의 소가 표에 양측의 합산·흡수 결과와 당�
     const table = markup.match(/<table[^>]*aria-label="소송목적의 값"[^>]*>([\s\S]*?)<\/table>/)?.[1];
     assert(table);
     const rows = [...table.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)].map(row => text(row[1]));
-    assert.deepEqual(rows.slice(1), [
-      '신청인 측합산 · 105,361,798',
-      '박경임52,680,899',
-      '박경순52,680,899',
-      '피신청인 측흡수 · 최댓값 105,361,798',
-      '박관수105,361,798',
-      '이보순57,144,171',
-      '심급 전체 소가(직접 입력)105,361,798',
-    ]);
+    if (type === View) {
+      assert.deepEqual(rows, [
+        '신청인 측소가피신청인 측소가',
+        '박경임52,680,899박관수105,361,798',
+        '박경순52,680,899이보순57,144,171',
+        '소계합산 · 105,361,798소계흡수 · 최댓값 105,361,798',
+        '심급 전체 소가(직접 입력)105,361,798',
+      ]);
+    } else {
+      assert.deepEqual(rows.slice(1), [
+        '신청인 측합산 · 105,361,798',
+        '박경임52,680,899',
+        '박경순52,680,899',
+        '피신청인 측흡수 · 최댓값 105,361,798',
+        '박관수105,361,798',
+        '이보순57,144,171',
+        '심급 전체 소가(직접 입력)105,361,798',
+      ]);
+    }
   }
 
   const { buildValueSummaryTable } = load('src/app/litigation-costs/statementPresentation.ts');

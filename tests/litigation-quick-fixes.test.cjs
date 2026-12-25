@@ -326,3 +326,54 @@ test('신규 심화 사례 multi-defendant-split: 피고측 신청외(C)·3:2:1 
     assert.ok(xml.includes(expected), `hwpx missing ${expected}`);
   }
 });
+
+test('계산결과 탭 당사자별 소가 4열 구간 표: 일부반소(공통청구·미참여·다심급)와 비대칭 1심 렌더링 확인', () => {
+  const React = require('react');
+  const { renderToStaticMarkup } = require('react-dom/server');
+  const { examples } = load('src/app/litigation-costs/examples.ts');
+  const { calculateLitigationCosts } = load('src/app/litigation-costs/litigationCalculation.ts');
+  const { CostReview } = load('src/app/litigation-costs/CostReview.tsx');
+  const strip = html => html.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+
+  const renderPartyValueTable = id => {
+    const data = examples.find(e => e.id === id).create();
+    const calculation = calculateLitigationCosts(data.parties, data.stages, data.applicationCosts);
+    const html = renderToStaticMarkup(React.createElement(CostReview, {
+      ...data,
+      calculation,
+      label: p => p.name,
+      onGoToExpense() {},
+      onGoToOrders() {},
+      onGoToApplication() {},
+      onGoToApplicationBasis() {},
+    }));
+    const table = html.match(/<table[^>]*aria-label="소송목적의 값"[^>]*>[\s\S]*?<\/table>/)?.[0];
+    assert.ok(table, `${id} value table missing`);
+    return { table, rows: [...table.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)].map(r => strip(r[1])) };
+  };
+
+  // 14 partial-counter: 4열 구간 소제목(colSpan=4) + 공통청구/미참여 보조 줄(colSpan=4) + 심급 전체 소가
+  const ex14 = renderPartyValueTable('partial-counter');
+  assert.equal(ex14.rows[0], '신청인 측소가피신청인 측소가');
+  assert.ok(ex14.table.includes('colSpan="4"'));
+  assert.ok(ex14.rows.some(r => r.includes('1심 · 본소') && r.includes('311,706,817')));
+  assert.ok(ex14.rows.some(r => r.includes('1심 · 반소') && r.includes('24,257,250')));
+  assert.ok(ex14.rows.some(r => r.includes('항소심 · 본소') && r.includes('311,706,817')));
+  assert.ok(ex14.rows.some(r => r.includes('항소심 · 반소') && r.includes('24,257,250')));
+  assert.ok(ex14.rows.some(r => r.includes('공통 청구') && r.includes('반소 미참여: 다, 라, B')));
+  assert.ok(!ex14.table.includes('(공통 청구)'));
+  assert.ok(ex14.rows.some(r => r.includes('1심 전체 소가') && r.includes('합산') && r.includes('335,964,067')));
+  assert.ok(ex14.rows.some(r => r.includes('항소심 전체 소가') && r.includes('합산') && r.includes('335,964,067')));
+
+  // 25 multi-defendant-split: 1심 단일 구간(소제목 행 생략) + 1/3 비대칭 인원 4열 배치 + 소계 하단 이동
+  const ex25 = renderPartyValueTable('multi-defendant-split');
+  assert.equal(ex25.rows[0], '신청인 측소가피신청인 측소가');
+  assert.ok(!ex25.rows.some(r => r.includes('1심 · 본소')));
+  assert.ok(ex25.rows.some(r => r.includes('가60,000,000A30,000,000')));
+  assert.ok(ex25.rows.some(r => r.includes('B20,000,000')));
+  assert.ok(ex25.rows.some(r => r.includes('C10,000,000')));
+  const cRowIdx = ex25.rows.findIndex(r => r.includes('C10,000,000'));
+  const subRowIdx = ex25.rows.findIndex(r => r.includes('소계') && r.includes('단독') && r.includes('합산') && r.includes('60,000,000'));
+  assert.ok(subRowIdx > cRowIdx, '소계 행은 당사자 행 아래에 위치해야 함');
+  assert.ok(ex25.rows.some(r => r.includes('심급 전체 소가(직접 입력)60,000,000')));
+});

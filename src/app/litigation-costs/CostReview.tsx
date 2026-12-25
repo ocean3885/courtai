@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { customFootnoteLimit, expenseInputId, statementTextLimit, type Cost, type Party, type Stage, type StatementNotes } from './caseInput';
+import { customFootnoteLimit, expenseInputId, isApplicantSideParty, statementTextLimit, type Cost, type Party, type Stage, type StatementNotes } from './caseInput';
 import { money, type Amount } from './costReview';
 import { hasPartialCounter } from './calculationSupport';
 import { calculateLitigationCosts, type LitigationCalculation } from './litigationCalculation';
@@ -299,96 +299,222 @@ function partyCellClass(val: string) {
   return 'text-xs text-slate-500';
 }
 
-function ValueSummaryBlock({ table }: { table: ValueSummaryTable }) {
+function ValueSummaryBlock({ table, parties }: { table: ValueSummaryTable; parties: Party[] }) {
   if (table.mode === 'parties') {
-    const stageGroups = groupValueSummaryColumns(table);
-    const hasGroupedHeader = stageGroups.some(group => group.total.span > 1);
+    const partyById = new Map(parties.map(p => [p.id, p]));
+    const applicantSummaryRow = table.rows.find(r => r.sideSummary && r.partyId === 'applicant');
+    const respondentSummaryRow = table.rows.find(r => r.sideSummary && r.partyId === 'respondent');
+    const applicantRows = table.rows.filter(
+      r => !r.sideSummary && partyById.has(r.partyId) && isApplicantSideParty(partyById.get(r.partyId)!),
+    );
+    const respondentRows = table.rows.filter(
+      r => !r.sideSummary && partyById.has(r.partyId) && !isApplicantSideParty(partyById.get(r.partyId)!),
+    );
+    const commonClaimRows = table.rows.filter(r => !r.sideSummary && !partyById.has(r.partyId));
+    const isAbsentCell = (val: string) => val.endsWith(' 미참여');
+    const showSectionHeader = table.columns.length > 1;
+    const rawGroups = groupValueSummaryColumns(table);
+    const stageGroups = rawGroups.reduce<{
+      nextIndex: number;
+      items: (typeof rawGroups[number] & { startIndex: number })[];
+    }>(
+      (acc, group) => ({
+        nextIndex: acc.nextIndex + group.cols.length,
+        items: [...acc.items, { ...group, startIndex: acc.nextIndex }],
+      }),
+      { nextIndex: 0, items: [] },
+    ).items;
+
     return <div className="mt-3">
       <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-2">
         <span className="text-xs font-semibold text-slate-700">당사자별 소가</span>
         <span className="text-xs text-slate-500">(단위: 원)</span>
       </div>
       <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
-        <table className="w-full min-w-[500px] border-collapse text-sm" aria-label="소송목적의 값">
+        <table className="lc-party-values-table w-full min-w-[520px] border-collapse text-sm" aria-label="소송목적의 값">
+          <colgroup>
+            <col className="w-[30%]" />
+            <col className="w-[20%]" />
+            <col className="w-[30%]" />
+            <col className="w-[20%]" />
+          </colgroup>
           <thead className="bg-slate-100/80 text-slate-700">
-            {hasGroupedHeader ? <>
-              <tr>
-                <th scope="col" rowSpan={2} className="min-w-[160px] border-b border-slate-200 px-3 py-2 text-left align-middle font-semibold">구분</th>
-                {stageGroups.map(group => group.total.span === 1 ? (
-                  <th key={group.cols[0].key} scope="col" rowSpan={2} className="min-w-[130px] border-b border-l border-slate-200 px-3 py-2 text-right align-middle font-semibold">
-                    {group.cols[0].stageLabel} {group.cols[0].claimLabel}
-                  </th>
-                ) : (
-                  <th key={group.total.key} scope="colgroup" colSpan={group.total.span} className="border-b border-l border-slate-200 px-3 py-1.5 text-center font-semibold">
-                    {group.stageLabel}
-                  </th>
-                ))}
-              </tr>
-              <tr className="bg-slate-50 text-slate-600">
-                {stageGroups.flatMap(group => group.total.span > 1 ? group.cols.map(col => (
-                  <th key={col.key} scope="col" className="min-w-[130px] border-b border-l border-slate-200 px-3 py-1.5 text-right text-xs font-semibold">
-                    {col.claimLabel}
-                  </th>
-                )) : [])}
-              </tr>
-            </> : (
-              <tr>
-                <th scope="col" className="min-w-[160px] border-b border-slate-200 px-3 py-2 text-left font-semibold">구분</th>
-                {table.columns.map(col => (
-                  <th key={col.key} scope="col" className="min-w-[130px] border-b border-l border-slate-200 px-3 py-2 text-right font-semibold">
-                    {col.stageLabel} {col.claimLabel}
-                  </th>
-                ))}
-              </tr>
-            )}
+            <tr>
+              <th scope="col" className="border-b border-slate-200 px-3 py-2 text-left font-semibold">신청인 측</th>
+              <th scope="col" className="border-b border-l border-slate-200 px-3 py-2 text-right font-semibold">소가</th>
+              <th scope="col" className="lc-party-values-split border-b border-slate-200 px-3 py-2 text-left font-semibold">피신청인 측</th>
+              <th scope="col" className="border-b border-l border-slate-200 px-3 py-2 text-right font-semibold">소가</th>
+            </tr>
           </thead>
           <tbody>
-            {table.rows.map(row => (
-              <tr key={row.sideSummary ? `side:${row.partyId}` : `party:${row.partyId}`} className={row.sideSummary
-                ? 'border-y border-slate-200 bg-slate-100/60'
-                : 'border-b border-slate-100 hover:bg-slate-50/50'}>
-                <th scope="row" className={row.sideSummary
-                  ? 'px-3 py-1.5 text-left text-xs font-bold text-slate-800'
-                  : `${row.indented ? 'pl-6 pr-3' : 'px-3'} py-1.5 text-left font-medium text-slate-800`}>{row.partyName}</th>
-                {row.cells.map((val, i) => (
-                  <td key={table.columns[i].key} className={`border-l ${row.sideSummary ? 'border-slate-200/80' : 'border-slate-100'} px-3 py-1.5 text-right ${row.sideSummary ? '' : partyCellClass(val)}`}>
-                    {row.sideSummary ? renderSideSummaryCell(val) : val}
-                  </td>
-                ))}
-              </tr>
-            ))}
-            {table.claimTotals && <tr className="border-t-2 border-slate-300 bg-slate-50/80 text-slate-800">
-              <th scope="row" className="px-3 py-2 text-left font-semibold">청구별 사건 소가</th>
-              {table.claimTotals.map((value, i) => (
-                <td key={table.columns[i].key} className="border-l border-slate-200 px-3 py-2 text-right font-medium tabular-nums">
-                  {value === null ? <span className="text-xs text-amber-700">미입력</span> : value.toLocaleString('ko-KR')}
-                </td>
-              ))}
-            </tr>}
-            <tr className={`${table.claimTotals ? 'border-t border-slate-200' : 'border-t-2 border-slate-300'} bg-slate-100/90 font-bold text-slate-900`}>
-              <th scope="row" className="px-3 py-2 text-left">{table.totalLabel}</th>
-              {table.totals.map(total => (
-                <td
-                  key={total.key}
-                  colSpan={total.span}
-                  className={`border-l border-slate-200 px-3 py-2 tabular-nums ${total.span > 1 ? 'text-center' : 'text-right'}`}
-                >
-                  {total.direct && table.totalLabel === '심급 전체 소가' && (
-                    <span className="mr-1.5 inline-block rounded border border-slate-300/80 bg-white px-1.5 py-0.5 align-middle text-[11px] font-medium text-slate-600">
-                      직접 입력
-                    </span>
-                  )}
-                  {total.span > 1 && total.combineMode && (
-                    <span className="mr-1.5 inline-block rounded border border-slate-300/80 bg-white px-1.5 py-0.5 align-middle text-[11px] font-medium text-slate-600">
-                      {total.combineMode}
-                    </span>
-                  )}
-                  <span className={total.amount === null ? 'text-xs font-semibold text-amber-700' : undefined}>
-                    {total.amount === null ? '확인 필요' : total.amount.toLocaleString('ko-KR')}
-                  </span>
-                </td>
-              ))}
-            </tr>
+            {stageGroups.flatMap(group => {
+              const sectionNodes = group.cols.flatMap((col, localIdx) => {
+                const colIndex = group.startIndex + localIdx;
+                const appSummary = applicantSummaryRow?.cells[colIndex] ?? '—';
+                const respSummary = respondentSummaryRow?.cells[colIndex] ?? '—';
+                const hasSideSummaryRow = appSummary !== '—' || respSummary !== '—';
+                const activeLeft = applicantRows.filter(r => !isAbsentCell(r.cells[colIndex]));
+                const activeRight = respondentRows.filter(r => !isAbsentCell(r.cells[colIndex]));
+                const absentGroups = new Map<string, string[]>();
+                for (const row of [...applicantRows, ...respondentRows]) {
+                  const val = row.cells[colIndex];
+                  if (!isAbsentCell(val)) continue;
+                  const names = absentGroups.get(val) ?? [];
+                  names.push(row.partyName);
+                  absentGroups.set(val, names);
+                }
+                const sectionCommon = commonClaimRows.filter(r => r.partyId.startsWith(`${col.key}:`));
+                const rowCount = Math.max(activeLeft.length, activeRight.length);
+                const bandTitle = col.claimLabel === '소가' ? col.stageLabel : `${col.stageLabel} · ${col.claimLabel}`;
+                const claimTotal = table.claimTotals ? table.claimTotals[colIndex] : undefined;
+                const hasNoteRow = sectionCommon.length > 0 || absentGroups.size > 0;
+
+                return [
+                  showSectionHeader && (
+                    <tr key={`${col.key}:head`} className="lc-party-values-band border-t-2 border-slate-300 bg-slate-100/90 text-slate-800">
+                      <th scope="colgroup" colSpan={4} className="px-3 py-1.5 text-left">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-semibold text-slate-900">{bandTitle}</span>
+                          {table.claimTotals ? (
+                            <span className="text-xs font-medium text-slate-600 tabular-nums">
+                              청구별 사건 소가{' '}
+                              {claimTotal === null || claimTotal === undefined ? (
+                                <span className="font-semibold text-amber-700">미입력</span>
+                              ) : (
+                                <strong className="font-semibold text-slate-900">{claimTotal.toLocaleString('ko-KR')}</strong>
+                              )}
+                            </span>
+                          ) : group.total.span === 1 ? (
+                            <span className="text-xs font-medium text-slate-600 tabular-nums">
+                              {table.totalLabel}
+                              {group.total.direct && table.totalLabel === '심급 전체 소가' && (
+                                <span className="ml-1.5 inline-block rounded border border-slate-300/80 bg-white px-1.5 py-0.5 align-middle text-[11px] font-medium text-slate-600">
+                                  직접 입력
+                                </span>
+                              )}{' '}
+                              {group.total.amount === null ? (
+                                <span className="font-semibold text-amber-700">확인 필요</span>
+                              ) : (
+                                <strong className="font-semibold text-slate-900">{group.total.amount.toLocaleString('ko-KR')}</strong>
+                              )}
+                            </span>
+                          ) : null}
+                        </div>
+                      </th>
+                    </tr>
+                  ),
+                  ...Array.from({ length: rowCount }, (_, idx) => {
+                    const left = activeLeft[idx];
+                    const right = activeRight[idx];
+                    const leftVal = left ? left.cells[colIndex] : '';
+                    const rightVal = right ? right.cells[colIndex] : '';
+                    return (
+                      <tr key={`${col.key}:row:${idx}`} className="border-b border-slate-100 hover:bg-slate-50/50">
+                        <th scope="row" className="px-3 py-1.5 text-left font-medium text-slate-800">{left?.partyName ?? ''}</th>
+                        <td className={`border-l border-slate-100 px-3 py-1.5 text-right ${left ? partyCellClass(leftVal) : ''}`}>{leftVal}</td>
+                        <th scope="row" className="lc-party-values-split px-3 py-1.5 text-left font-medium text-slate-800">{right?.partyName ?? ''}</th>
+                        <td className={`border-l border-slate-100 px-3 py-1.5 text-right ${right ? partyCellClass(rightVal) : ''}`}>{rightVal}</td>
+                      </tr>
+                    );
+                  }),
+                  hasSideSummaryRow && (
+                    <tr key={`${col.key}:side`} className="border-t border-slate-200 bg-slate-50/90">
+                      <th scope="row" className="px-3 py-1.5 text-left text-xs font-bold text-slate-700">소계</th>
+                      <td className="border-l border-slate-200/80 px-3 py-1.5 text-right">{renderSideSummaryCell(appSummary)}</td>
+                      <th scope="row" className="lc-party-values-split px-3 py-1.5 text-left text-xs font-bold text-slate-700">소계</th>
+                      <td className="border-l border-slate-200/80 px-3 py-1.5 text-right">{renderSideSummaryCell(respSummary)}</td>
+                    </tr>
+                  ),
+                  hasNoteRow && (
+                    <tr key={`${col.key}:note`} className="border-b border-slate-200 bg-slate-50/70 text-xs text-slate-600">
+                      <td colSpan={4} className="px-3 py-1.5 text-left">
+                        <div className="space-y-1">
+                          {sectionCommon.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-semibold text-slate-700">공통 청구</span>
+                              {sectionCommon.map(row => {
+                                const cleanName = row.partyName.replace(/\s*\(공통 청구\)$/, '');
+                                return (
+                                  <span
+                                    key={row.partyId}
+                                    className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-0.5 text-xs text-slate-700"
+                                  >
+                                    <span>{cleanName}</span>
+                                    <strong className="font-semibold tabular-nums text-slate-900">{row.cells[colIndex]}</strong>
+                                  </span>
+                                );
+                              })}
+                            </div>
+                          )}
+                          {absentGroups.size > 0 && (
+                            <div className="text-xs text-slate-500">
+                              {[...absentGroups.entries()].map(([status, names]) => `${status}: ${names.join(', ')}`).join(' · ')}
+                            </div>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ),
+                ];
+              });
+
+              const showSingleTotal = table.columns.length === 1;
+              const showGroupTotal =
+                table.columns.length > 1 &&
+                (group.total.span > 1 ||
+                  (group.total.span === 1 &&
+                    Boolean(table.claimTotals) &&
+                    group.total.amount !== table.claimTotals![group.startIndex]));
+
+              if (showSingleTotal) {
+                sectionNodes.push(
+                  <tr key={`${group.total.key}:total`} className="border-t-2 border-slate-300 bg-slate-100/90 font-bold text-slate-900">
+                    <td colSpan={4} className="px-3 py-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span>
+                          {table.totalLabel}
+                          {group.total.direct && table.totalLabel === '심급 전체 소가' && (
+                            <span className="ml-1.5 inline-block rounded border border-slate-300/80 bg-white px-1.5 py-0.5 align-middle text-[11px] font-medium text-slate-600">
+                              직접 입력
+                            </span>
+                          )}
+                        </span>
+                        <span className={group.total.amount === null ? 'text-xs font-semibold text-amber-700' : 'tabular-nums'}>
+                          {group.total.amount === null ? '확인 필요' : group.total.amount.toLocaleString('ko-KR')}
+                        </span>
+                      </div>
+                    </td>
+                  </tr>,
+                );
+              } else if (showGroupTotal) {
+                sectionNodes.push(
+                  <tr key={`${group.total.key}:total`} className="border-t border-slate-300 bg-slate-100/90 font-bold text-slate-900">
+                    <td colSpan={4} className="px-3 py-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span>
+                          {group.stageLabel} 전체 소가
+                          {group.total.combineMode && (
+                            <span className="ml-1.5 inline-block rounded border border-slate-300/80 bg-white px-1.5 py-0.5 align-middle text-[11px] font-medium text-slate-600">
+                              {group.total.combineMode}
+                            </span>
+                          )}
+                          {group.total.direct && (
+                            <span className="ml-1.5 inline-block rounded border border-slate-300/80 bg-white px-1.5 py-0.5 align-middle text-[11px] font-medium text-slate-600">
+                              직접 입력
+                            </span>
+                          )}
+                        </span>
+                        <span className={group.total.amount === null ? 'text-xs font-semibold text-amber-700' : 'tabular-nums'}>
+                          {group.total.amount === null ? '확인 필요' : group.total.amount.toLocaleString('ko-KR')}
+                        </span>
+                      </div>
+                    </td>
+                  </tr>,
+                );
+              }
+
+              return sectionNodes;
+            })}
           </tbody>
         </table>
       </div>
@@ -701,7 +827,7 @@ export function CostReview({ preview, onPreviewChange, parties, stages, applicat
           {stages.some(s => s.rules.length > 0) && (
             <AppliedOrdersBlock rows={buildAppliedOrderSummary(stages, parties, label)} />
           )}
-          {valueTable && <ValueSummaryBlock table={valueTable} />}
+          {valueTable && <ValueSummaryBlock table={valueTable} parties={parties} />}
         </div>
       )}
 

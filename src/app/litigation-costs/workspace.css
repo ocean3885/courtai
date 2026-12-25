@@ -64,6 +64,10 @@
     & thead :is(td, th) { background: #62738b; color: white; font-weight: 600; border-color: #8493a5; }
     & tbody tr:hover { background: #f0f8f8; }
     & :is(tfoot, tr.font-bold) > * { background: var(--tint); color: var(--ink); }
+    & .lc-party-values-table :is(th, td).lc-party-values-split { border-left: 2px solid #94a3b8; }
+    & .lc-party-values-table thead th.lc-party-values-split { border-left: 2px solid #cbd5e1; }
+    & .lc-party-values-table tbody tr.lc-party-values-band > th { background: #eef2f6; border-top: 2px solid #cbd5e1; border-left: 3px solid var(--accent); }
+    & .lc-party-values-table tbody tr.lc-party-values-band:hover > th { background: #e8eef4; }
   }
 
   .lc-title, .lc-heading, .lc-stages, .lc-roles {
