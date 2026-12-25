@@ -27,16 +27,21 @@ export function distributionReason(row: Part, claim?: AuctionClaimV2) {
   };
 
   if (row.kind === 'propertyTax') return describe('당해세');
-  if (row.kind === 'tax') return describe(row.date ? '조세 법기 ' + date(row.date) : '일반조세', row.previousLimit ? '한도분' : '');
+  if (row.kind === 'tax') return describe('조세', row.date ? date(row.date) : '', row.previousLimit ? '한도분' : '');
   if (row.kind === 'charge') return describe('공과금', row.date && '납부기한 ' + date(row.date));
 
   const receipt = verified('registrationReceipt');
-  const registration = date(row.date) + (/^\d+$/.test(receipt) ? '제' + receipt + '호' : '');
+  const receiptPart = /^\d+$/.test(receipt) ? '제' + receipt + '호' : '';
+  const registration = [date(row.date), receiptPart].filter(Boolean).join('\n');
   if (claim.kind === 'pledgeSubrogation' && row.kind === 'mortgage') {
     return row.label + '\n(' + registration + ')';
   }
   if (row.kind === 'mortgage' || (claim.kind === 'jeonse' && row.kind === 'fixed')) {
     const type = verified('mortgageType');
+    if (claim.kind === 'mortgage' && !role) {
+      const holder = type === 'ordinary' ? '저당권자' : '근저당권자';
+      return holder + (registration ? '\n(' + registration + ')' : '');
+    }
     const right = claim.kind !== 'mortgage' ? row.label
       : type === 'maximum' ? '근저당권' : type === 'ordinary' ? '저당권' : row.label;
     return describe(right, registration);
@@ -45,15 +50,26 @@ export function distributionReason(row: Part, claim?: AuctionClaimV2) {
     const attachment = compact(claim.attachmentCaseNumber);
     const title = compact(claim.titleCaseNumber);
     const converted = claim.kind === 'provisional' && verified('convertedToExecution') === 'yes';
+    if (row.kind === 'provisional' && !converted) {
+      if (role) return describe('가압류권자', attachment || registration, title);
+      const body = [attachment || registration, title].filter(Boolean).join('\n');
+      return body ? '가압류권자\n(' + body + ')' : '가압류권자';
+    }
     const right =
       row.kind === 'provisional'
-        ? converted
-          ? '가압류채권(본압류 이전)'
-          : '가압류채권'
+        ? '가압류채권(본압류 이전)'
         : converted
           ? '본압류 이전 초과분'
           : verified('titleType') || row.label;
     return describe(right, attachment || (row.kind === 'provisional' ? registration : ''), title);
+  }
+  if (row.kind === 'fixed' && (claim.kind === 'housingTenant' || claim.kind === 'commercialTenant')) {
+    const fixedDate = verified('fixedDate');
+    const moveDate = verified(claim.kind === 'commercialTenant' ? 'businessApplicationDate' : 'moveInDate');
+    if (fixedDate && moveDate) {
+      const moveLabel = claim.kind === 'commercialTenant' ? '사업자등록 ' : '전입 ';
+      return '확정일자부임차인\n(' + moveLabel + date(moveDate) + '\n확정 ' + date(fixedDate) + ')';
+    }
   }
   return describe(compact(row.label), date(row.date));
 }

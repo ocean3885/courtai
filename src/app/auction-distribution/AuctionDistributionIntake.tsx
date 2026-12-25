@@ -103,7 +103,6 @@ export default function AuctionDistributionIntake() {
   const { prepared, result, catalog } = review;
   const [frozen, setFrozen] = useState<StoredReport | null>(null);
   const [savedRevision, setSavedRevision] = useState<number | null>(null);
-  const [showReasons, setShowReasons] = useState(false);
 
   const [step, setStep] = useState<StepTab>('case');
   const [activeClaimIdx, setActiveClaimIdx] = useState(0);
@@ -280,7 +279,6 @@ export default function AuctionDistributionIntake() {
     setDraftKey((k) => k + 1);
     setFrozen(null);
     setSavedRevision(null);
-    setShowReasons(false);
     setExtraFund(initialExtraFund(next.otherProceeds, next.fundDetails));
     setSameOwner(false);
     setData(next);
@@ -2365,19 +2363,24 @@ export default function AuctionDistributionIntake() {
         )}
         {step === 'report' && result && !caseMoneyError && !excessDetails && (
           <div id="analysis" className="scroll-mt-40 space-y-3">
+            <div className="auction-no-print flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[#dce2e8] bg-[#f4f6f8] px-3 py-2">
+              <p className={`text-xs ${result.draft ? 'text-[#4b6086]' : 'text-amber-900'}`}>
+                {result.draft
+                  ? '검산이 완료되었습니다. 배당표 미리보기에서 인쇄·HWPX 출력을 확인할 수 있습니다.'
+                  : '배당표 계산을 완료하면 미리볼 수 있습니다.'}
+              </p>
+              <button type="button" className={primaryButton} disabled={!result.draft} onClick={() => setShowPreview(true)}>
+                배당표 미리보기
+              </button>
+            </div>
             <div id="distribution-statement" className="scroll-mt-40 space-y-2.5">
-              {showReasons && (
-                <button type="button" className={`${secondaryButton} auction-no-print`} onClick={() => setShowReasons(false)}>
-                  ← 배당표로 돌아가기
-                </button>
-              )}
-              {example && !showReasons && (
+              {example && (
                 <LessonReview id={example} />
               )}
               <DistributionReport
                 data={prepared}
                 result={result}
-                showDraft={!showReasons}
+                showDraft={true}
                 edit={(i,key) => {
                   const c=data.creditors[i];
                   const j=claimPosition(c,key);
@@ -2387,7 +2390,6 @@ export default function AuctionDistributionIntake() {
                 navigate={(targetStep) => {
                   if (targetStep === 0) setStep('case');
                   else if (targetStep === 1) setStep('creditors');
-                  else setShowReasons(true);
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
               />
@@ -2403,12 +2405,6 @@ export default function AuctionDistributionIntake() {
                 }}
               >
                 ← ② 채권 입력
-              </button>
-              {!result.draft && <span className="text-xs text-amber-900">
-                배당표 계산을 완료하면 미리볼 수 있습니다.
-              </span>}
-              <button type="button" className={primaryButton} disabled={!result.draft} onClick={() => setShowPreview(true)}>
-                배당표 미리보기
               </button>
             </nav>
           </div>

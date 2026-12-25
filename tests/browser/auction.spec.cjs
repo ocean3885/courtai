@@ -269,6 +269,9 @@ test('법원표 사례 10을 불러와 물건별 배당표와 HWPX를 확인한�
   await expect(analysis.getByText('이 물건의 당해세 부담액 1,284,179원')).toBeVisible();
   await page.getByRole('button', { name: '배당표 미리보기', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '배당표 미리보기' });
+  await expect(dialog.getByRole('button', { name: '통합 배당표', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(dialog.getByRole('table', { name: '배당표' })).toHaveCount(2);
+  await dialog.getByRole('button', { name: '물건별 배당표', exact: true }).click();
   const tables = dialog.getByRole('table', { name: '배당표' });
   await expect(tables).toHaveCount(4);
   for (const [index, amount] of ['121,476,658', '139,547,071', '79,490,066', '66,543,546'].entries()) {
@@ -290,11 +293,15 @@ test('법원표 사례 14를 불러와 가압류 공탁과 신청인 잉여금�
   await expect(analysis.getByText(/신청인 갑에게 1순위 잉여금/)).toBeVisible();
   await page.getByRole('button', { name: '배당표 미리보기', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '배당표 미리보기' });
+  await expect(dialog.getByRole('button', { name: '통합 배당표', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(dialog.getByRole('table', { name: '배당표' })).toHaveCount(1);
+  await expect(dialog.locator('.ad-paper').nth(0).locator('.ad-footnotes')).toContainText('매각대금이자·집행비용·당해세 전액을 목록 1에 배정했습니다.');
+  await dialog.getByRole('button', { name: '물건별 배당표', exact: true }).click();
   const tables = dialog.getByRole('table', { name: '배당표' });
   await expect(tables).toHaveCount(2);
   await expect(dialog.locator('.ad-paper').nth(0).getByRole('table', { name: '배당표' })).toContainText('목록 1 · 배당표');
   await expect(dialog.locator('.ad-paper').nth(1).getByRole('table', { name: '배당표' })).toContainText('그 밖의 목록 · 배당표');
-  await expect(dialog.locator('.ad-paper').nth(2)).toContainText('배당표 보충 명세');
+  await expect(dialog.locator('.ad-paper').nth(1).locator('.ad-footnotes')).toContainText('매각대금이자·집행비용·당해세 전액을 목록 1에 배정했습니다.');
   const listed = tables.filter({ hasText: '목록 1 · 배당표' });
   const rest = tables.filter({ hasText: '그 밖의 목록 · 배당표' });
   const paid = table => table.getByRole('row').filter({ hasText: /배\s*당\s*액/ });
@@ -302,7 +309,7 @@ test('법원표 사례 14를 불러와 가압류 공탁과 신청인 잉여금�
   await expect(listed).not.toContainText('기타 (미분류)');
   await expect(paid(listed).getByText('20,210', { exact: true })).toBeVisible();
   await expect(paid(listed).getByText('4,549,886', { exact: true })).toBeVisible();
-  await expect(listed.getByText(/공탁 예정/)).toBeVisible();
+  await expect(listed.getByText(/년 금제/)).toBeVisible();
   await expect(rest.getByText('신청인 갑', { exact: true })).toBeVisible();
   await expect(paid(rest).getByText('6,767,832', { exact: true })).toBeVisible();
   const download = page.waitForEvent('download');

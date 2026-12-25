@@ -88,7 +88,14 @@ export function timeline(data: AuctionCaseV2) {
     for (const [key,label] of Object.entries({registrationDate:'등기',seizureDate:'압류·참가압류',statutoryDate:'법정기일',
       dueDate:'납부기한',collectionRequestDate:'교부청구',reportDate:'채권신고',subrogatedDate:'대위변제',moveInDate:'전입신고',fixedDate:'확정일자',deliveryDate:'인도',businessApplicationDate:'사업자등록 신청',leaseRegistrationDate:'임차권등기'})) {
       const f = claim.facts[key];
-      if (f?.value) entries.push([f.value,c.name + ' · ' + label + (f.status === 'verified' ? '' : ' (미확인)')]);
+      if (!f?.value) continue;
+      let receiptSuffix = '';
+      if (key === 'registrationDate') {
+        const receipt = claim.facts.registrationReceipt;
+        const val = receipt?.status === 'verified' ? receipt.value.trim() : '';
+        if (val) receiptSuffix = /^\d+$/.test(val) ? ' (제' + val + '호)' : ' (' + val + ')';
+      }
+      entries.push([f.value, c.name + ' · ' + label + receiptSuffix + (f.status === 'verified' ? '' : ' (미확인)')]);
     }
     entries.push([claim.demandDate,c.name+' · 배당요구']);
     if (isApplication(claim)) entries.push([claim.auctionApplicationDate,c.name+' · 경매신청']);

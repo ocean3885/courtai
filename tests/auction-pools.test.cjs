@@ -41,8 +41,20 @@ test('법원표 사례 14 연습 입력은 가압류 공탁과 신청인 잉여�
   const reopened = readIntakeRecord(JSON.parse(JSON.stringify(saved)));
   assert.deepEqual(review(reopened.data).draft, draft);
   assert.equal(saved.snapshot.pools[1].result.draft.remainder, '6767832');
-  const pages = distributionPages(data, result);
-  assert.deepEqual(pages.map(page => ('table' in page ? 'table' : page.title)), ['table', 'table', '배당표 보충 명세']);
+  // 통합 모드 (기본): 1쪽 3열 + 표 하단 각주
+  const unifiedPages = distributionPages(data, result);
+  assert.deepEqual(unifiedPages.map(page => ('table' in page ? 'table' : page.title)), ['table']);
+  assert.ok(unifiedPages[0].footnotes?.some(f => f.includes('매각대금이자·집행비용·당해세 전액을 목록 1에 배정했습니다.')));
+  const unifiedXml = new TextDecoder().decode(readZipEntries(distributionHwpx(unifiedPages))
+    .find(file => file.name === 'Contents/section0.xml').data);
+  for (const value of ['청산을 위한 형식적 경매', '파주시', '20,210', '저축은행', '4,549,886', '목록 1', '신청인 갑', '6,767,832', '고양지원 2025카단00001'])
+    assert.ok(unifiedXml.includes(value), value);
+  assert.ok(!unifiedXml.includes('기타 (미분류)'));
+
+  // 물건별 모드: 2쪽 + 표 하단 각주
+  const pages = distributionPages(data, result, undefined, undefined, { multiPoolMode: 'perPool' });
+  assert.deepEqual(pages.map(page => ('table' in page ? 'table' : page.title)), ['table', 'table']);
+  assert.ok(pages[1].footnotes?.some(f => f.includes('매각대금이자·집행비용·당해세 전액을 목록 1에 배정했습니다.')));
   assert.deepEqual(result.pools[0].input.fundDetails, ['0', '0', '11506', '0']);
   assert.equal(result.pools[1].input.fundDetails, undefined);
   const xml = new TextDecoder().decode(readZipEntries(distributionHwpx(pages))
@@ -167,14 +179,39 @@ test('법원표 사례 10 연습 입력은 당해세 한 건을 안분하고 별
   }), mortgages.map(row => [row.label, BigInt(row.paid), row.percent + ' %']));
   assert.equal(draft.payouts.find(row => row.name === '전주농업협동조합').amount, 407057341n);
 
+  // 통합 모드 (기본): 2쪽 (1쪽 3열 + 2쪽 2열) + 보충 명세
   const pages = distributionPages(data, result);
-  assert.equal(pages.filter(page => page.table).length, 4);
+  assert.equal(pages.filter(page => page.table).length, 2);
+  const extractCols = (tblPages) => tblPages.filter(p => p.table).flatMap(p => {
+    const out = [];
+    for (let r = 0; r < p.table.rows.length; r++) {
+      if (p.table.rows[r].cells[0].text !== '채 권 자') continue;
+      const b = p.table.rows.slice(r, r + 12);
+      for (let i = 0; i < 3; i++) {
+        if (!b[0].cells[i + 1].text) continue;
+        out.push({ name: b[0].cells[i + 1].text, rank: b[5].cells[i + 1].text, paid: b[8].cells[i + 1].text, rem: b[9].cells[i + 1].text });
+      }
+    }
+    return out;
+  });
+  assert.deepEqual(extractCols(pages), [
+    { name: '전주시 덕진구', rank: '1', paid: '6,576,100', rem: '407,057,341' },
+    { name: '전주농업협동조합', rank: '2', paid: '121,476,658', rem: '285,580,683' },
+    { name: '전주농업협동조합', rank: '2', paid: '139,547,071', rem: '146,033,612' },
+    { name: '전주농업협동조합', rank: '2', paid: '79,490,066', rem: '66,543,546' },
+    { name: '전주농업협동조합', rank: '2', paid: '66,543,546', rem: '0' },
+  ]);
   const xml = new TextDecoder().decode(readZipEntries(distributionHwpx(pages))
     .find(file => file.name === 'Contents/section0.xml').data);
   assert.equal(xml.split('6,576,100원').length - 1, 1);
   assert.ok(xml.includes('이 물건의 당해세 부담액 · 1,284,179원'));
+  assert.ok(xml.includes('목록 1, '));
   const printedText = [...xml.matchAll(/<hp:t>([^<]*)<\/hp:t>/g)].map(match => match[1]).join('').replace(/\s+/g, '');
   assert.ok(printedText.includes('목록1·2·4의집행비용은법원표에서역산한가정값'));
+
+  // 물건별 모드: 4쪽 유지
+  const perPoolPages = distributionPages(data, result, undefined, undefined, { multiPoolMode: 'perPool' });
+  assert.equal(perPoolPages.filter(page => page.table).length, 4);
 
   tax.poolTaxMode = 'manual';
   assert.match(review(data).issues.join(' '), /부담액을 모두 입력/);
@@ -786,7 +823,14 @@ test('연습 사례 30·31은 저장/복원 왕복과 배당표·HWPX 출력을 
   const saved30 = prepareSave(intakeSave(data30, baseline.revision));
   const reopened30 = readIntakeRecord(JSON.parse(JSON.stringify(saved30)));
   assert.deepEqual(requireDraft(review(reopened30.data)), draft30);
-  const xml30 = new TextDecoder().decode(readZipEntries(distributionHwpx(distributionPages(data30, res30)))
+  const unified30 = distributionPages(data30, res30);
+  assert.equal(unified30.filter(p => p.table).length, 2);
+  const xml30u = new TextDecoder().decode(readZipEntries(distributionHwpx(unified30))
+    .find(file => file.name === 'Contents/section0.xml').data);
+  for (const text of ['우리은행', '60,000,000', '국민은행', '40,000,000', '30,000,000', '이영희', '70,000,000', '93다25417']) {
+    assert.ok(xml30u.includes(text), text);
+  }
+  const xml30 = new TextDecoder().decode(readZipEntries(distributionHwpx(distributionPages(data30, res30, undefined, undefined, { multiPoolMode: 'perPool' })))
     .find(file => file.name === 'Contents/section0.xml').data);
   for (const text of ['물건 1 · 배당표', '물건 2 · 배당표', '93다25417', '이영희']) {
     assert.ok(xml30.includes(text), text);
@@ -806,7 +850,14 @@ test('연습 사례 30·31은 저장/복원 왕복과 배당표·HWPX 출력을 
   const saved31 = prepareSave(intakeSave(data31, baseline.revision));
   const reopened31 = readIntakeRecord(JSON.parse(JSON.stringify(saved31)));
   assert.deepEqual(requireDraft(review(reopened31.data)), draft31);
-  const xml31 = new TextDecoder().decode(readZipEntries(distributionHwpx(distributionPages(data31, res31)))
+  const unified31 = distributionPages(data31, res31);
+  assert.equal(unified31.filter(p => p.table).length, 2);
+  const xml31u = new TextDecoder().decode(readZipEntries(distributionHwpx(unified31))
+    .find(file => file.name === 'Contents/section0.xml').data);
+  for (const text of ['용인시', '2,000,000', '용인세무서', '3,000,000', '신한은행', '37,000,000', '대한상사', '29,000,000', '서울캐피탈', '13,333,333', '박민수', '15,666,667']) {
+    assert.ok(xml31u.includes(text), text);
+  }
+  const xml31 = new TextDecoder().decode(readZipEntries(distributionHwpx(distributionPages(data31, res31, undefined, undefined, { multiPoolMode: 'perPool' })))
     .find(file => file.name === 'Contents/section0.xml').data);
   for (const text of ['물건 1 · 배당표', '물건 2 · 배당표', '용인시', '용인세무서', '대한상사']) {
     assert.ok(xml31.includes(text), text);

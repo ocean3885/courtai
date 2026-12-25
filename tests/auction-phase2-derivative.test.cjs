@@ -309,7 +309,7 @@ test('질권 분리 후 신고 원금이 비어 있으면 원 근저당권의 �
   const { creditors: [holder, parent] } = distributionEntries(data, reviewDistribution(data));
   assert.equal(holder.maximum, 120000000n);
   assert.equal(holder.reported, 40000000n);
-  assert.match(holder.reason, /2022\.03\.01\.제12345호/);
+  assert.match(holder.reason, /2022\.03\.01\.\n제12345호/);
   assert.equal(parent.reported, 100000000n);
   assert.deepEqual(parent.parts, [100000000n, 0n, 0n]);
   assert.equal(parent.maximum, 80000000n);

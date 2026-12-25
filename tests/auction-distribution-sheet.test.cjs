@@ -5,7 +5,7 @@ const { practice } = load('src/lib/auction/examples.ts');
 const { lessonOrder } = load('src/lib/auction/rules.ts');
 const { prepareCaseForReview } = load('src/lib/auction/prepare.ts');
 const { reviewDistribution } = load('src/lib/auction/review.ts');
-const { distributionPages, distributionHwpx } = load('src/app/auction-distribution/distributionSheet.ts');
+const { distributionPages, distributionHwpx, sheetPageNumbers } = load('src/app/auction-distribution/distributionSheet.ts');
 const { readZipEntries } = load('src/lib/zip-writer.ts');
 
 function section(pages) {
@@ -28,6 +28,30 @@ test('모든 사례의 배당표와 HWPX는 같은 채권 순서와 연속 잔�
     const xml = section(pages);
     assert.equal((xml.match(/<hp:tbl /g)||[]).length,tables.length);
     assert.equal((xml.match(/pageBreak="1"/g)||[]).length,pages.length-1);
+    if (result.pools) {
+      // 통합 모드: 전체 배당 가능액부터 0원까지 연속 잔액 검증
+      let unifiedRest = result.available;
+      for (const tbl of tables) {
+        const rows = tbl.table.rows;
+        for (let r = 0; r < rows.length; r++) {
+          if (rows[r].cells[0].text !== '채 권 자') continue;
+          const bandRows = rows.slice(r, r + 12);
+          const names = bandRows[0].cells.slice(-3);
+          const paids = bandRows[8].cells.slice(-3);
+          const rems = bandRows[9].cells.slice(-3);
+          for (let c = 0; c < 3; c++) {
+            if (!names[c].text) continue;
+            unifiedRest -= BigInt(paids[c].text.replaceAll(',', ''));
+            assert.equal(rems[c].text, unifiedRest.toLocaleString('ko-KR'));
+          }
+        }
+      }
+      assert.equal(unifiedRest, 0n);
+    }
+    const perPoolPages = result.pools
+      ? distributionPages(data, result, undefined, undefined, { multiPoolMode: 'perPool' })
+      : pages;
+    const perPoolTables = perPoolPages.filter(p => p.table);
     const groups = result.pools ?? [{ input: data, result }];
     let tableIndex = 0;
     for (const group of groups) {
@@ -40,21 +64,33 @@ test('모든 사례의 배당표와 HWPX는 같은 채권 순서와 연속 잔�
         ];
       });
       const surplusCount = draft.remainder > 0n ? (group.input.surplusRecipients?.length || 1) : 0;
+      const totalCols = paidRows.length + surplusCount;
+      const groupTableCount = 1 + (totalCols > 3 ? Math.ceil((totalCols - 3) / 6) : 0);
+      const groupBands = [];
+      for (const tbl of perPoolTables.slice(tableIndex, tableIndex + groupTableCount)) {
+        const rows = tbl.table.rows;
+        for (let r = 0; r < rows.length; r++) {
+          if (rows[r].cells[0].text === '채 권 자') groupBands.push(rows.slice(r, r + 12));
+        }
+      }
       let rest = available;
-      paidRows.forEach((row,i) => {
-        const rows = tables[tableIndex + Math.floor(i / 3)].table.rows;
-        const value = label => rows.find(r => r.cells[0].text === label).cells[i%3+1].text;
-        assert.equal(value('채 권 자'),row.name);
-        assert.equal(value('배 당 액'),row.paid.toLocaleString('ko-KR'));
+      paidRows.forEach((row, i) => {
+        const bandRows = groupBands[Math.floor(i / 3)];
+        const value = label => bandRows.find(r => r.cells.some(c => c.text === label)).cells.slice(-3)[i % 3];
+        assert.equal(value('채 권 자').text, row.name);
+        assert.equal(value('배 당 액').text, row.paid.toLocaleString('ko-KR'));
         rest -= row.paid;
-        assert.equal(value('잔 여 액'),rest.toLocaleString('ko-KR'));
-        if (row.settlement === 'deposit' && row.paid) assert.match(value('공 탁 번 호\n(공 탁 일)'), /공탁 예정/);
+        assert.equal(value('잔 여 액').text, rest.toLocaleString('ko-KR'));
+        if (row.settlement === 'deposit' && row.paid) {
+          assert.match(value('공 탁 번 호\n(공 탁 일)').text, /년 금제/);
+          assert.equal(value('배 당 액').charPr, 3);
+        }
       });
-      assert.equal(rest,draft.remainder);
-      tableIndex += Math.max(1, Math.ceil((paidRows.length + surplusCount) / 3));
+      assert.equal(rest, draft.remainder);
+      tableIndex += groupTableCount;
     }
-    assert.equal(tables.length, tableIndex);
-    if (!result.pools) assert.match(xml,/부동산의 표시/);
+    assert.equal(perPoolTables.length, tableIndex);
+    if (!result.pools && data.propertyLabel.trim()) assert.match(xml,/부동산의 표시|목록/);
     if (id === 123) assert.match(xml,/보증기관\s+20,000,000원/);
     if (id === 124) {
       assert.match(xml,/10,000,000/);
@@ -73,8 +109,8 @@ test('모든 사례의 배당표와 HWPX는 같은 채권 순서와 연속 잔�
     }
     if (id === 127) {
       assert.equal(tables.length, 1);
-      assert.match(xml,/2020\.05\.04\.제101호/);
-      assert.match(xml,/2020\.05\.04\.제102호/);
+      assert.match(xml,/제101호/);
+      assert.match(xml,/제102호/);
       assert.doesNotMatch(xml,/2022\.06\.15/);
     }
   }
@@ -112,7 +148,14 @@ function sample(available, entries, ownerName = '') {
   const reviews = entries.map(([,principal,interest],i) => ({key:rows[i].claimKey,reported:BigInt(principal+interest)}));
   const pages = distributionPages(data,{ reviews, available, proceeds:available, cost:0n, draft });
   assert.deepEqual(draft,original);
-  const cell = (i,label) => pages[Math.floor(i/3)].table.rows.find(r => r.cells.some(c => c.text === label)).cells.slice(-3)[i%3].text;
+  const bands = pages.filter(p => 'table' in p).flatMap(p => {
+    const out = [];
+    for (let r = 0; r < p.table.rows.length; r++) {
+      if (p.table.rows[r].cells[0].text === '채 권 자') out.push(p.table.rows.slice(r, r + 12));
+    }
+    return out;
+  });
+  const cell = (i,label) => bands[Math.floor(i/3)].find(r => r.cells.some(c => c.text === label)).cells.slice(-3)[i%3].text;
   return { pages,cell,xml:section(pages) };
 }
 
@@ -121,7 +164,7 @@ test('샘플 1 · 잉여금은 마지막 소유자 열에만 표시하고 별도
     ['mortgage',21900000,4447429,195000000,26347429n,26347429n],
     ['tax',1311990,0,0,1311990n,1311990n],
   ],'소유자 갑');
-  assert.equal(pages.length,2);
+  assert.equal(pages.length,1);
   assert.deepEqual([0,1,2].map(i => cell(i,'잔 여 액')),['100,884,608','99,572,618','0']);
   assert.equal(cell(2,'채 권 자'),'소유자 갑');
   assert.equal(cell(2,'배 당 순 위'),'3');
@@ -191,16 +234,16 @@ test('배당이유는 해당 권리의 신청 여부와 등기 접수번호, 교
     ownAuction:fact('yes'), mortgageType:fact('maximum'), registrationReceipt:fact('27944'),
   }};
   const row = {kind:'mortgage',date:'2013-12-16',label:'담보권',receipt:'27944'};
-  assert.equal(distributionReason(row,c),'신청채권자\n(근저당권\n2013.12.16.제27944호)');
+  assert.equal(distributionReason(row,c),'신청채권자\n(근저당권\n2013.12.16.\n제27944호)');
   c.facts.ownAuction = fact('no');
   c.facts.registrationReceipt.status = 'unknown';
   assert.equal(distributionReason(row,c),'배당요구권자\n(근저당권\n2013.12.16.)');
   const tax = {kind:'localTax',facts:{collectionRequestDate:fact('2024-07-01')}};
   const ordinary = {kind:'tax',date:'2024-06-10'};
-  assert.equal(distributionReason(ordinary,tax),'교부권자\n(조세 법기 2024.06.10.)');
+  assert.equal(distributionReason(ordinary,tax),'교부권자\n(조세\n2024.06.10.)');
   assert.equal(distributionReason({...ordinary,kind:'propertyTax'},tax),'교부권자\n(당해세)');
   tax.facts.collectionRequestDate.status = 'notApplicable';
-  assert.equal(distributionReason({...ordinary,seizure:'2024-06-11'},tax),'압류권자\n(조세 법기 2024.06.10.)');
+  assert.equal(distributionReason({...ordinary,seizure:'2024-06-11'},tax),'압류권자\n(조세\n2024.06.10.)');
 });
 
 test('사건번호는 저장 후 배당이유에만 표시하고 본압류 이행이나 배당액 변경을 유발하지 않는다', () => {
@@ -217,10 +260,10 @@ test('사건번호는 저장 후 배당이유에만 표시하고 본압류 이�
   assert.deepEqual(after.draft.rows,before.draft.rows);
   const pages = distributionPages(opened,after);
   const reasons = pages[0].table.rows.find(r=>r.cells[0].text==='이 유').cells.map(c=>c.text);
-  assert.ok(reasons.includes('가압류채권\n전주 24카단12622\n서울중앙24가소1920382'));
+  assert.ok(reasons.includes('가압류권자\n(전주 24카단12622\n서울중앙24가소1920382)'));
   assert.match(section(pages),/전주 24카단12622.*서울중앙24가소1920382/s);
   assert.doesNotMatch(section(pages),/본압류 이행/);
-  c.titleCaseNumber = '긴법원명'.repeat(10)+'2024가소123';
+  c.titleCaseNumber = '긴법원명'.repeat(16)+'2024가소123';
   const prepared = prepareCaseForReview(data);
   const long = distributionPages(prepared,reviewDistribution(prepared));
   assert.match(long[long.length-1].lines.join(''),/2024가소123/);
@@ -318,14 +361,19 @@ test('배당표 각주·통지 메모는 계산액을 바꾸지 않고 저장 �
   assert.equal(after.draft.remainder, before.draft.remainder);
 
   const pages = distributionPages(opened, after);
-  const annex = pages.find(p => !('table' in p) && p.title === '배당표 보충 명세');
-  assert.ok(annex);
-  assert.match(annex.lines.join('\n'), /배당표 각주 · 통지 사항/);
-  assert.match(annex.lines.join('\n'), /13,163,822원 통지 접수/);
+  assert.equal(pages.some(p => !('table' in p) && p.title.startsWith('배당표 보충 명세')), false);
+  const lastTable = pages.filter(p => 'table' in p).at(-1);
+  assert.ok(lastTable?.footnotes?.length);
+  assert.match(lastTable.footnotes.join('\n'), /13,163,822원 통지 접수/);
   const xml = section(pages);
-  assert.match(xml, /배당표 보충 명세/);
   assert.match(xml, /13,163,822원 통지 접수/);
   assert.match(xml, /&lt;채권자 &amp; 공탁&gt;/);
+
+  data.distributionNotes = '긴각주'.repeat(120);
+  const longPages = distributionPages(prepareCaseForReview(data), reviewDistribution(prepareCaseForReview(data)));
+  const annex = longPages.find(p => !('table' in p) && p.title === '배당표 보충 명세');
+  assert.ok(annex);
+  assert.match(annex.lines.join('\n'), /배당표 각주 · 통지 사항/);
 
   data.distributionNotes = '가'.repeat(3001);
   assert.equal(intakeSave(data, 1), undefined);
@@ -441,4 +489,68 @@ test('부동산 5천 자와 각주 3천 자를 저장하고 별지와 HWPX에 �
   }
   assert.equal(intakeSave({...data, propertyLabel: data.propertyLabel + '가'}, 1), undefined);
   assert.equal(intakeSave({...data, distributionNotes: data.distributionNotes + '나'}, 1), undefined);
+});
+
+test('1단계 양식 · 9명 채권자는 2쪽(1쪽 3열+2쪽 2단 6열)으로 출력하고 서명란은 마지막 쪽에만 둔다', () => {
+  const entries = Array.from({ length: 9 }, () => ['general', 1000000, 0, 0, 1000000n, 1000000n]);
+  const { pages, cell } = sample(9000000n, entries);
+  const tables = pages.filter(p => 'table' in p);
+  assert.equal(tables.length, 2);
+  assert.equal(tables[0].isContinuation, false);
+  assert.equal(tables[0].hasSignature, false);
+  assert.equal(tables[1].isContinuation, true);
+  assert.equal(tables[1].hasSignature, true);
+  assert.ok(tables[0].table.rows.reduce((s, r) => s + r.height, 0) <= 66000);
+  assert.ok(tables[1].table.rows.reduce((s, r) => s + r.height, 0) <= 66000);
+  assert.equal(tables[1].table.rows.filter(r => r.cells[0].text === '채 권 자').length, 2);
+  assert.equal(tables[1].table.rows.some(r => r.cells.some(c => c.text?.includes('사법보좌관'))), true);
+  assert.equal(tables[0].table.rows.some(r => r.cells.some(c => c.text?.includes('사법보좌관'))), false);
+  assert.equal(cell(0, '채 권 자'), '채권자0');
+  assert.equal(cell(8, '채 권 자'), '채권자8');
+  assert.equal(cell(8, '잔 여 액'), '0');
+});
+
+test('1단계 양식 · 부동산 표시는 공란 시 별지 생략, 1줄 시 직접 기재, 다중 줄 시 별지 출력한다', () => {
+  const base = prepareCaseForReview(practice(101));
+  const emptyPages = distributionPages(base, reviewDistribution(base));
+  assert.equal(emptyPages.some(p => !('table' in p) && (p.title === '부동산의 표시' || p.title === '목록')), false);
+
+  const inline = { ...base, propertyLabel: '1. 전주시 덕진구 금암동 565-3 대 209㎡' };
+  const inlinePages = distributionPages(inline, reviewDistribution(inline));
+  assert.equal(inlinePages.some(p => !('table' in p) && p.title === '부동산의 표시'), false);
+  const inlinePropRow = inlinePages[0].table.rows.find(r => r.cells[0].text === '매각부동산');
+  assert.equal(inlinePropRow.cells[1].text, inline.propertyLabel);
+
+  const multi = { ...base, propertyLabel: '1. 토지\n2. 건물' };
+  const multiPages = distributionPages(multi, reviewDistribution(multi));
+  const multiPropRow = multiPages[0].table.rows.find(r => r.cells[0].text === '매각부동산');
+  assert.equal(multiPropRow.cells[1].text, '별지 기재와 같음');
+  assert.ok(multiPages.some(p => !('table' in p) && p.title === '부동산의 표시'));
+});
+
+test('1단계 양식 · 당해세 대신 변제 사례 19는 표 하단에 자동 각주를 표시한다', () => {
+  const data = prepareCaseForReview(practice(4));
+  const pages = distributionPages(data, reviewDistribution(data));
+  const lastTable = pages.filter(p => 'table' in p).at(-1);
+  assert.ok(lastTable?.footnotes?.some(f => f.includes('국세기본법 제35조 제7항')));
+  assert.match(section(pages), /국세기본법 제35조 제7항/);
+});
+
+test('페이지 번호는 총쪽수-현재쪽 형식으로 표시하고 배당표 보충 명세는 제외한다', () => {
+  const single = prepareCaseForReview(practice(101));
+  const singlePages = distributionPages(single, reviewDistribution(single));
+  assert.deepEqual(sheetPageNumbers(singlePages), { total: 1, labels: ['1-1'] });
+
+  const multi = prepareCaseForReview(practice(128));
+  multi.propertyLabel = '1. 목록 1\n2. 목록 2\n3. 목록 3\n4. 목록 4';
+  const multiPages = distributionPages(multi, reviewDistribution(multi));
+  assert.deepEqual(
+    sheetPageNumbers(multiPages),
+    { total: 3, labels: ['3-1', '3-2', '3-3', undefined] },
+  );
+  const perPoolPages = distributionPages(multi, reviewDistribution(multi), undefined, undefined, { multiPoolMode: 'perPool' });
+  assert.deepEqual(
+    sheetPageNumbers(perPoolPages),
+    { total: 5, labels: ['5-1', '5-2', '5-3', '5-4', '5-5', undefined] },
+  );
 });

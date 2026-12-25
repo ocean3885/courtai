@@ -6,7 +6,7 @@ import { DocumentViewer } from '@/components/ui/DocumentViewer';
 import type { AuctionCaseV2 } from '@/lib/auction-distribution-v2';
 import type { AuctionReview } from '@/lib/auction/review';
 import { CHAR_PR, HWPX_BODY_WIDTH, PARA_PR } from '@/lib/hwpx-builder';
-import { distributionHwpx, distributionPages, type SheetPage } from './distributionSheet';
+import { distributionHwpx, distributionPages, sheetPageNumbers, type DistributionSheetMode, type SheetPage } from './distributionSheet';
 import { surplusNotice } from './distributionEntries';
 import './distributionPreview.css';
 
@@ -16,24 +16,47 @@ export function DistributionPaper({page}: {page: SheetPage}) {
     <div className="text-right">{page.reference}</div>
     <div className="ad-annex-content">{page.lines.join('\n')}</div>
   </div>;
-  return <table aria-label="배당표">
-    <colgroup>{page.table.columnWidths.map((w,i) => <col key={i} style={{width:w/HWPX_BODY_WIDTH*100+'%'}} />)}</colgroup>
-    <tbody>{page.table.rows.map((r,i) => <tr key={i} style={{height:(r.height ?? 0)/100+'pt'}}>
-      {r.cells.map((cell,j) => <td key={j} colSpan={cell.colSpan} rowSpan={cell.rowSpan}
-        className={cell.paraPr === PARA_PR.TABLE_RIGHT ? 'ad-number' : cell.paraPr === PARA_PR.TABLE_CENTER ? '' : 'text-left'}
-        style={{fontSize:cell.charPr === CHAR_PR.TABLE_REMARK ? '8.5pt' : cell.charPr === CHAR_PR.TABLE_TEXT ? '9.5pt' : undefined}}>
-        {cell.paragraphs ? cell.paragraphs.map((p,k) => <div key={k}>{p.text}</div>) : cell.colSpan === 3 && cell.text?.trimStart().startsWith('금')
-          ? <div className="ad-fund"><span>금</span><span>{cell.text.trim().slice(1).trim()}</span></div>
-          : cell.text}
-      </td>)}
-    </tr>)}</tbody>
-  </table>;
+  return <>
+    <table aria-label="배당표">
+      <colgroup>{page.table.columnWidths.map((w,i) => <col key={i} style={{width:w/HWPX_BODY_WIDTH*100+'%'}} />)}</colgroup>
+      <tbody>{page.table.rows.map((r,i) => {
+        const isHeaderRow = !page.isContinuation && i === 0;
+        const isSignRow = Boolean(page.hasSignature) && i === page.table.rows.length - 1;
+        const isBandSep = r.cells.length === 1 && r.cells[0].colSpan === 5 && !r.cells[0].text && !r.cells[0].paragraphs;
+        const rowClass = isHeaderRow ? 'ad-header-row' : isSignRow ? 'ad-sign-row' : isBandSep ? 'ad-band-sep' : undefined;
+        return <tr key={i} className={rowClass} style={{height:(r.height ?? 0)/100+'pt'}}>
+          {r.cells.map((cell,j) => <td key={j} colSpan={cell.colSpan} rowSpan={cell.rowSpan}
+            className={cell.paraPr === PARA_PR.TABLE_RIGHT ? 'ad-number' : cell.paraPr === PARA_PR.TABLE_CENTER ? '' : 'text-left'}
+            style={{
+              fontSize: cell.charPr === CHAR_PR.TABLE_REMARK ? '8.5pt' : cell.charPr === CHAR_PR.TABLE_TEXT ? '9.5pt' : undefined,
+              fontWeight: (cell.charPr === CHAR_PR.META_BOLD || cell.charPr === CHAR_PR.TABLE_BOLD) ? 700 : undefined,
+            }}>
+            {cell.paragraphs ? cell.paragraphs.map((p,k) => <div key={k}>{p.text}</div>) : cell.colSpan === 3 && cell.text?.trimStart().startsWith('금')
+              ? <div className="ad-fund"><span>금</span><span>{cell.text.trim().slice(1).trim()}</span></div>
+              : cell.text}
+          </td>)}
+        </tr>;
+      })}</tbody>
+    </table>
+    {page.footnotes && page.footnotes.length > 0 && (
+      <div className="ad-footnotes">
+        {page.footnotes.map((note, idx) => (
+          <p key={idx}>{idx + 1}) {note}</p>
+        ))}
+      </div>
+    )}
+  </>;
 }
 
 export function DistributionPreview({data,result,onClose}: {
   data: AuctionCaseV2; result: AuctionReview; onClose: () => void;
 }) {
-  const pages = useMemo(() => distributionPages(data,result), [data,result]);
+  const [sheetMode, setSheetMode] = useState<DistributionSheetMode>('unified');
+  const pages = useMemo(
+    () => distributionPages(data, result, undefined, undefined, { multiPoolMode: sheetMode }),
+    [data, result, sheetMode],
+  );
+  const pageInfo = useMemo(() => sheetPageNumbers(pages), [pages]);
   const excludedZeroCount = result.draft ? result.draft.rows.filter((row) => row.paid === 0n).length : 0;
   const root = useRef<HTMLDivElement>(null);
   const [error,setError] = useState('');
@@ -69,12 +92,36 @@ export function DistributionPreview({data,result,onClose}: {
     <style>{'@media print { @page { size: A4 portrait; margin: 0; } }'}</style>
     <div className="ad-actions print:hidden">
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="mr-auto font-bold">배당표 미리보기 <span className="text-xs font-normal">총 {pages.length}쪽</span></h2>
-        <button type="button" className="viewer-button" onClick={download}>HWPX 다운로드</button>
-        <button type="button" className="viewer-button" onClick={() => window.print()}>인쇄 / PDF</button>
+        <h2 className="mr-auto font-bold">배당표 미리보기 <span className="text-xs font-normal">총 {pageInfo.total}쪽</span></h2>
+        {result.pools && (
+          <div className="ad-mode-toggle" role="group" aria-label="다물건 배당표 보기 방식">
+            <button
+              type="button"
+              className="viewer-button"
+              aria-pressed={sheetMode === 'unified'}
+              onClick={() => setSheetMode('unified')}
+            >
+              통합 배당표
+            </button>
+            <button
+              type="button"
+              className="viewer-button"
+              aria-pressed={sheetMode === 'perPool'}
+              onClick={() => setSheetMode('perPool')}
+            >
+              물건별 배당표
+            </button>
+          </div>
+        )}
+        <button type="button" className="viewer-button ad-primary-action" onClick={download}>HWPX 다운로드</button>
+        <button type="button" className="viewer-button" onClick={() => window.print()}>인쇄</button>
         <button type="button" className="viewer-button" onClick={onClose}>닫기</button>
       </div>
-      <p className="mt-1 text-xs">입력 자료로 만든 검토용 초안입니다. 법원·담당계·부동산 표시는 ① 사건·기준에서 입력할 수 있습니다.</p>
+      <p className="mt-1 text-xs">
+        {result.pools && sheetMode === 'unified'
+          ? '다물건 통합 배당표(법원 양식)로 표시 중입니다. 물건별 세부 내역은 「물건별 배당표」 또는 보충 명세에서 확인할 수 있습니다.'
+          : '입력 자료로 만든 검토용 초안입니다. 법원·담당계·부동산 표시는 ① 사건·기준에서 입력할 수 있습니다.'}
+      </p>
       {excludedZeroCount > 0 && (
         <p className="mt-1 text-xs text-[#4b6086]">
           배당액이 없는 후순위 채권자 {excludedZeroCount}건은 배당표에서 제외했습니다.
@@ -85,7 +132,7 @@ export function DistributionPreview({data,result,onClose}: {
     </div>
     <DocumentViewer>{pages.map((page,i) => <article className="ad-paper" key={i}>
       <DistributionPaper page={page}/>
-      <div className="ad-page-number">{i + 1}</div>
+      {pageInfo.labels[i] && <div className="ad-page-number">{pageInfo.labels[i]}</div>}
     </article>)}</DocumentViewer>
   </div>,document.body);
 }

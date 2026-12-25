@@ -78,27 +78,32 @@ function sheet(id, setup) {
     const xmlRows = [...xmlTables[pageIndex].matchAll(/<hp:tr>([\s\S]*?)<\/hp:tr>/g)]
       .map(match => [...match[1].matchAll(/<hp:tc\s[^>]*>([\s\S]*?)<\/hp:tc>/g)].map(cell => cell[1]));
     assert.equal(xmlRows.length, table.rows.length);
-    const bands = new Map();
-    const band = label => {
-      if (!bands.has(label)) {
-        const rowIndex = table.rows.findIndex(r => r.cells.some(c => c.text === label));
-        const cells = table.rows[rowIndex].cells.slice(-3);
-        const xmlCells = xmlRows[rowIndex].slice(-3);
-        assert.deepEqual(xmlCells.map(cell => cell.match(/<hp:t>(.*?)<\/hp:t>/)?.[1] ?? ''),
-          cells.map(cell => escapeXml(cell.text ?? '')),
-          '사례 ' + p.id + ' · ' + (pageIndex + 1) + '번째 표 · ' + label);
-        bands.set(label, cells);
+    for (let start = 0; start < table.rows.length; start++) {
+      if (table.rows[start].cells[0].text !== '채 권 자') continue;
+      const bandRows = table.rows.slice(start, start + 12);
+      const bandXmlRows = xmlRows.slice(start, start + 12);
+      const bands = new Map();
+      const band = label => {
+        if (!bands.has(label)) {
+          const rowIndex = bandRows.findIndex(r => r.cells.some(c => c.text === label));
+          const cells = bandRows[rowIndex].cells.slice(-3);
+          const xmlCells = bandXmlRows[rowIndex].slice(-3);
+          assert.deepEqual(xmlCells.map(cell => cell.match(/<hp:t>(.*?)<\/hp:t>/)?.[1] ?? ''),
+            cells.map(cell => escapeXml(cell.text ?? '')),
+            '사례 ' + p.id + ' · ' + (pageIndex + 1) + '번째 표 · ' + label);
+          bands.set(label, cells);
+        }
+        return bands.get(label);
+      };
+      for (let i = 0; i < 3; i++) {
+        const cell = label => band(label)[i].text;
+        if (!cell('채 권 자')) continue;
+        columns.push({
+          label: cell('채 권 자'), rank: cell('배 당 순 위'), principal: cell('원 금'),
+          interest: cell('이 자'), expense: cell('비 용'), total: cell('계'), maximum: cell('채 권 최 고 액'),
+          paid: cell('배 당 액'), remaining: cell('잔 여 액'), percent: cell('배 당 비 율'),
+        });
       }
-      return bands.get(label);
-    };
-    for (let i = 0; i < 3; i++) {
-      const cell = label => band(label)[i].text;
-      if (!cell('채 권 자')) continue;
-      columns.push({
-        label: cell('채 권 자'), rank: cell('배 당 순 위'), principal: cell('원 금'),
-        interest: cell('이 자'), expense: cell('비 용'), total: cell('계'), maximum: cell('채 권 최 고 액'),
-        paid: cell('배 당 액'), remaining: cell('잔 여 액'), percent: cell('배 당 비 율'),
-      });
     }
   }
   return { p, columns, draft: result.draft, text, pages };
@@ -107,10 +112,10 @@ function sheet(id, setup) {
 function assertDistributionNote({ p, pages, text }) {
   assert.ok(p.noteSummary);
   const compact = value => value.replace(/\s+/g, '');
-  const preview = pages.filter(page => 'lines' in page).flatMap(page => page.lines).join('');
-  assert.ok(compact(preview).includes(compact('배당표 각주 · 통지 사항' + p.noteSummary)));
+  const preview = pages.flatMap(page => 'lines' in page ? page.lines : (page.footnotes ?? [])).join('');
+  assert.ok(compact(preview).includes(compact(p.noteSummary)));
   const hwpx = [...text.matchAll(/<hp:t>([^<]*)<\/hp:t>/g)].map(match => match[1]).join('');
-  assert.ok(compact(hwpx).includes(compact(escapeXml('배당표 각주 · 통지 사항' + p.noteSummary))));
+  assert.ok(compact(hwpx).includes(compact(escapeXml(p.noteSummary))));
 }
 
 function expected(r) {
@@ -168,7 +173,6 @@ for (const id of [3,15]) {
     const ratio = text.split('</hp:tr>').find(line => line.includes('배 당 비 율'));
     assert.ok(ratio.split('</hp:tc>')[3].includes('<hp:t>100 %</hp:t>'));
     if (id === 15) {
-      assert.match(text, /배당표 보충 명세/);
       assertDistributionNote(output);
     }
   });
@@ -183,7 +187,7 @@ test('조건부 일치 9 · 근저당 5건의 원본 합산 칸을 대표 담보
   const { p, columns, draft, text } = sheet(9);
   assert.deepEqual(columns, p.rows.map(expected));
   assert.deepEqual(draft.payouts, [{ name: '합산', amount: 296088626n }]);
-  assert.match(text, /2017\.05\.04\.제46166호/);
+  assert.match(text, /2017\.05\.04\.[\s\S]*?제46166호/);
 });
 
 test('사례 9 확장 · 실제 등기와 가정한 등기별 금액으로 개별 열 배당 및 순서 무관성 검증', () => {
@@ -413,7 +417,6 @@ test('조건부 일치 17 · 건설기계 일반 저당권 미등기 이자 제�
   assert.ok(text.includes('10,000,000'));
   assert.ok(text.includes('5,157,243'));
   assert.ok(text.includes('10.22 %'));
-  assert.match(text, /배당표 보충 명세/);
   assertDistributionNote(output);
 });
 

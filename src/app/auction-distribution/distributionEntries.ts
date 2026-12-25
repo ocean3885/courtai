@@ -147,7 +147,7 @@ export type SurplusEntry = {
 
 export const surplusNotice = '잉여금은 소유자 귀속으로 표시했습니다. 실제 지급 전 최고액 초과분, 공유지분과 잉여금 반환청구권 압류 여부를 확인하세요.';
 
-export function distributionEntries(data: AuctionCaseV2, result: AuctionReview, recipient?: { name: string; role: string }) {
+export function distributionEntries(data: AuctionCaseV2, result: AuctionReview, recipient?: { name: string; role: string }, sharedKeys?: ReadonlySet<string>) {
   const { draft, available } = result;
   if (!draft) throw Error('배당표 계산을 먼저 완료하세요.');
   const claims = new Map(data.creditors.flatMap(owner => owner.claims.map(c => [JSON.stringify([owner.id, c.id]), c] as const)));
@@ -198,7 +198,13 @@ export function distributionEntries(data: AuctionCaseV2, result: AuctionReview, 
     priority = Math.max(priority, row.priority);
     const reason = taxSource
       ? substitutionReason(original, taxSource)
-      : distributionReason(row, claim) + (row.jointAllocated ? '\n공동저당 동시배당 할당분' : '');
+      : distributionReason(row, claim) + (
+        row.jointAllocated
+          ? '\n공동저당 동시배당 할당분'
+          : row.claimKey && sharedKeys?.has(row.claimKey)
+            ? '\n공통 참가 물건별 배정분'
+            : ''
+      );
     return { row, original, reason, parts, maximum, balance, reported,
       percent: formatPercent(row.paid, row.claim) };
   });

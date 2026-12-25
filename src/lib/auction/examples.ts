@@ -222,10 +222,17 @@ export function practice(number: Example) {
     });
     return Object.assign(c,demand);
   }
+  if (number === 101 || number === 102 || number === 103 || number === 104 || number === 105) {
+    data.court = '전주지방법원';
+    data.auctionDivision = '경매1계';
+    data.location = '전북특별자치도 전주시';
+    data.rules.zone = 'other';
+  }
   if (number === 101 || number === 120) {
-    bank('2021-01-05',7000);
+    bank('2021-01-05', number === 101 ? 8400 : 7000, 7000);
     const other = insert('우리은행','mortgage',5000,{
-      registrationDate:number===101?'2022-01-05':'2021-01-05', mortgageType:'maximum', maximumAmount:'50000000',
+      registrationDate:number===101?'2022-01-05':'2021-01-05', mortgageType:'maximum',
+      maximumAmount:number===101?'60000000':'50000000',
       securedPrincipal:'50000000', contractInterest:'0', delayInterest:'0', penalty:'0',
       ownAuction:'no', extinguished:'yes', statementFiled:'yes', partialTransfer:'no',
     });
@@ -239,7 +246,7 @@ export function practice(number: Example) {
     const general = (name:string,n:number) => {
       const c = insert(name,'general',n,{
         titleType:'판결', titleObtainedDate:'2024-09-01', executoryCopy:'yes',
-        ordinaryRight:'yes', principalOnly:'yes', limited:'no',
+        ordinaryRight:'yes', principalOnly:'no', limited:'no',
       });
       c.claimedInterest = '0';
       c.claimedCosts = '0';
@@ -248,12 +255,25 @@ export function practice(number: Example) {
     Object.assign(general('채권자 갑',6000),{participationRoute:'auction',auctionApplicationDate:'2024-10-04'});
     Object.assign(general('채권자 을',4000),demand);
   } else if (number === 103) {
-    bank('2022-01-05',12000,13000);
+    const c = insert('신한은행','mortgage',10000,{
+      registrationDate:'2022-01-05', mortgageType:'maximum', maximumAmount:'120000000',
+      securedPrincipal:'100000000', contractInterest:'0', delayInterest:'30000000', penalty:'0',
+      ownAuction:'yes', extinguished:'yes', statementFiled:'yes', partialTransfer:'no',
+      scope:'both', requestedPrincipal:'100000000',
+      sameDebtor:'yes', thirdOwner:'no', excessClaimed:'no',
+    });
+    c.claimedInterest = '30000000';
+    c.claimedCosts = '0';
+    c.laterStatementDate = '2024-12-20';
+    c.laterStatementAmount = '130000000';
+    c.amountAsOf = '2025-06-10';
+    c.auctionApplicationDate = '2024-10-04';
+    c.participationRoute = 'auction';
   } else if (number === 104) {
     data.enforcementCost='2000000';
-    bank('2022-01-05',7000);
+    bank('2022-01-05',8400,7000);
   } else if (number === 105 || number === 119) {
-    bank('2023-01-05',8000);
+    bank('2023-01-05', number === 105 ? 9600 : 8000, 8000);
     const c=renter('임차인 갑',16000);
     if(number===119){
       c.claimedPrincipal='190000000';
