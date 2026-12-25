@@ -35,7 +35,7 @@ function Workspace() {
         </div>
         <div data-case-form>
           <PartyForm
-            key={example ? `example-${example.id}-${account}` : account}
+            key={account}
             account={account}
             example={example}
             initialCaseId={example ? undefined : (initialCaseId ?? undefined)}

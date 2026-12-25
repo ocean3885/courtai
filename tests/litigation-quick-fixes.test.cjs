@@ -51,7 +51,7 @@ test('HWPX 상계 수식에서 신청인 지출 없이 피신청인 복수 지�
     label: p => p.name,
   });
   const xml = new TextDecoder().decode(readZipEntries(bytes).find(e => e.name === 'Contents/section0.xml').data);
-  assert.ok(xml.includes('<hp:t>=−(0 − (50,000 × 1/2 + 30,000 × 1/2))</hp:t>'));
+  assert.ok(xml.includes('<hp:t>= −(0 − (50,000 × 1/2 + 30,000 × 1/2))</hp:t>'));
 });
 
 test('유효 열이 없는 stages 소가표는 null을 반환하고 HWPX 생성·파일명 정리가 안전하다', () => {
@@ -167,4 +167,63 @@ test('footnoteLibraryRepository는 캐시 초기화 후 지연 응답이 캐시�
   });
   await pending;
   assert.equal(getCachedFootnoteLibrary(), null);
+});
+
+test('2차 HWPX: 소송비용계산서만 pageNum 포함, 예제 14 긴 표 분할 허용, 여러 줄 주석 들여쓰기 및 구분선 keepWithNext 적용', () => {
+  const { examples } = load('src/app/litigation-costs/examples.ts');
+  const ex14 = examples.find(e => e.id === 'partial-counter').create();
+  const bytes = buildCostStatementHwpx({
+    parties: ex14.parties,
+    stages: ex14.stages,
+    applicationCosts: ex14.applicationCosts,
+    caseNumber: '2026카확14',
+    label: p => p.name,
+    statementNotes: {
+      overrides: {},
+      customFootnotes: [{ id: 'n1', text: '첫째 줄 주석\n둘째 줄 주석' }],
+    },
+  });
+  const xml = new TextDecoder().decode(readZipEntries(bytes).find(e => e.name === 'Contents/section0.xml').data);
+  assert.ok(xml.includes('<hp:pageNum pos="BOTTOM_CENTER" formatType="DIGIT" sideChar="-"/>'));
+  assert.ok(xml.includes('treatAsChar="0"') && xml.includes('repeatHeader="1"'));
+  assert.ok(xml.includes('paraPrIDRef="12"'), 'footnote separator should use FOOTNOTE_SEP (12)');
+  assert.match(xml, /paraPrIDRef="11"[^>]*><hp:run[^>]*><hp:t>둘째 줄 주석<\/hp:t>/);
+
+  // 경매배당 HWPX에는 소송비용용 pageNum이 추가되지 않아야 함
+  const { practice } = load('src/lib/auction/examples.ts');
+  const { prepareCaseForReview } = load('src/lib/auction/prepare.ts');
+  const { reviewDistribution } = load('src/lib/auction/review.ts');
+  const { distributionPages, distributionHwpx } = load('src/app/auction-distribution/distributionSheet.ts');
+  const aucData = prepareCaseForReview(practice(101));
+  const aucXml = new TextDecoder().decode(
+    readZipEntries(distributionHwpx(distributionPages(aucData, reviewDistribution(aucData)))).find(e => e.name === 'Contents/section0.xml').data,
+  );
+  assert.ok(!aucXml.includes('<hp:pageNum '));
+});
+
+test('2차 미리보기·인쇄 CSS: overflow 해제·thead 반복·다크모드 흰 배경·이모지 제거 확인', () => {
+  const React = require('react');
+  const { renderToStaticMarkup } = require('react-dom/server');
+  const { CostStatementModal } = load('src/app/litigation-costs/CostStatementModal.tsx');
+  const parties = [makeParty('a', '신청인', '가'), makeParty('b', '피신청인', '나')];
+  const stages = [makeStage('s1', '1심', {
+    number: '2026가단1',
+    value: '10000000',
+    members: { a: makeMember('1', '원고'), b: makeMember('1', '피고') },
+    costs: [makeCost('c1', '송달료', 'a', '10000')],
+    rules: [{ id: 'r1', left: ['a'], right: ['b'], mode: '2측 전부 부담', n: '0', d: '1', scope: '1심 비용', claim: '본소', leftMethod: '균분', rightMethod: '균분' }],
+  })];
+  const html = renderToStaticMarkup(React.createElement(CostStatementModal, {
+    parties,
+    stages,
+    applicationCosts: [],
+    applicationCaseNumber: '2026카확1',
+    label: p => p.name,
+    onClose() {},
+  }));
+  assert.ok(html.includes('background: white !important;'));
+  assert.ok(html.includes('#cost-statement-printable .overflow-x-auto'));
+  assert.ok(html.includes('display: table-header-group;'));
+  assert.ok(!html.includes('📄') && !html.includes('📝') && !html.includes('🖨️'));
+  assert.ok(html.includes('lc-settlement-item'));
 });

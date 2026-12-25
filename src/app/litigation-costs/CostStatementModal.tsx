@@ -1,6 +1,7 @@
 'use client';
 
-import { Fragment, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   type Cost,
   type Party,
@@ -186,14 +187,57 @@ export function CostStatementModal({
   const [zoom, setZoom] = useState(100);
   const [isEditingCaseNumber, setIsEditingCaseNumber] = useState(false);
   const [hwpxError, setHwpxError] = useState('');
+  const modalRootRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const previous = document.activeElement;
+    const siblings = Array.from(document.body.children).filter((el): el is HTMLElement =>
+      el instanceof HTMLElement && el !== modalRootRef.current && !el.inert);
+    siblings.forEach(el => { el.inert = true; });
+    modalRootRef.current?.focus();
+    return () => {
+      siblings.forEach(el => { el.inert = false; });
+      if (previous instanceof HTMLElement) previous.focus({ preventScroll: true });
+    };
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing || event.key !== 'Escape') return;
+      if (isEditingCaseNumber) {
+        event.preventDefault();
+        setIsEditingCaseNumber(false);
+        return;
+      }
+      event.preventDefault();
+      onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isEditingCaseNumber, onClose]);
+
+  const portal = (node: React.ReactElement) =>
+    typeof document !== 'undefined' ? createPortal(node, document.body) : node;
 
   const calculation = suppliedCalculation ?? calculateLitigationCosts(parties, stages, applicationCosts);
   const issue = partialStatementIssue(stages, calculation);
   const partial = hasPartialCounter(stages);
-  if (!calculation.supported || issue) return <div role="dialog" aria-label="계산 지원 범위 확인" className="fixed inset-0 z-50 bg-white p-6">
-    <p role="alert">{issue || calculation.errors.join(' ')}</p>
-    <button type="button" onClick={onClose}>닫기</button>
-  </div>;
+  if (!calculation.supported || issue) return portal(<div
+    ref={modalRootRef}
+    tabIndex={-1}
+    role="dialog"
+    aria-modal="true"
+    aria-label="계산 지원 범위 확인"
+    className="lc-modal-open fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 outline-none"
+    onClick={e => { if (e.target === e.currentTarget) onClose(); }}
+  >
+    <div className="w-full max-w-lg space-y-4 rounded-xl border border-slate-200 bg-white p-6 shadow-xl">
+      <p role="alert" className="text-sm text-slate-800">{issue || calculation.errors.join(' ')}</p>
+      <div className="flex justify-end">
+        <button type="button" onClick={onClose} className="rounded-lg border border-slate-300 bg-white px-4 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100">닫기</button>
+      </div>
+    </div>
+  </div>);
 
   const { application, settlements, stageResults } = calculation;
   const applicants = parties.filter(p => p.group === '신청인');
@@ -268,11 +312,22 @@ export function CostStatementModal({
     }
   };
 
-  return (
-    <div role="dialog" aria-modal="true" aria-label="소송비용계산서 미리보기" className="lc-print fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-2 sm:p-4 md:p-6 overflow-y-auto">
+  return portal(
+    <div
+      ref={modalRootRef}
+      tabIndex={-1}
+      role="dialog"
+      aria-modal="true"
+      aria-label="소송비용계산서 미리보기"
+      className="lc-print lc-modal-open fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-2 sm:p-4 md:p-6 overflow-y-auto outline-none"
+      onClick={e => { if (e.target === e.currentTarget) onClose(); }}
+    >
       {/* 인쇄 스타일 */}
       <style>{`
         @media print {
+          html, body {
+            background: white !important;
+          }
           body * {
             visibility: hidden;
           }
@@ -292,6 +347,20 @@ export function CostStatementModal({
           #cost-statement-printable, #cost-statement-printable * {
             visibility: visible;
           }
+          #cost-statement-printable .overflow-x-auto {
+            overflow: visible !important;
+          }
+          #cost-statement-printable thead {
+            display: table-header-group;
+          }
+          #cost-statement-printable h2,
+          #cost-statement-printable h3 {
+            break-after: avoid;
+          }
+          #cost-statement-printable .lc-settlement-item,
+          #cost-statement-printable .lc-footnote-item {
+            break-inside: avoid;
+          }
           #cost-statement-printable {
             position: static;
             width: auto;
@@ -303,6 +372,12 @@ export function CostStatementModal({
             color: black !important;
             box-shadow: none !important;
             border: none !important;
+          }
+          #cost-statement-printable [aria-label="소송목적의 값"] :is(th, td) {
+            white-space: normal !important;
+            word-break: keep-all;
+            font-size: 11px;
+            padding: 3px 5px;
           }
           .no-print {
             display: none !important;
@@ -342,7 +417,7 @@ export function CostStatementModal({
         {/* 상단 툴바 (화면 전용) */}
         <div className="no-print flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-3">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-base font-bold text-slate-800">📄 소송비용계산서 양식 미리보기</span>
+            <span className="text-base font-bold text-slate-800">소송비용계산서 미리보기</span>
             <span className="rounded bg-blue-100 px-2 py-0.5 text-xs font-semibold text-blue-800">법원 표준 서식</span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -354,18 +429,18 @@ export function CostStatementModal({
               onClick={handleDownloadHwpx}
               disabled={printBlocked}
               title={printBlocked ? '비용과 부담 주문의 입력을 완료하세요.' : undefined}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-600 bg-emerald-600 px-3.5 py-1.5 text-sm font-semibold text-white shadow-xs hover:bg-emerald-700 transition disabled:cursor-not-allowed disabled:border-slate-300 disabled:bg-slate-300"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#137975] bg-[#137975] px-3.5 py-1.5 text-sm font-semibold text-white shadow-xs hover:bg-[#0d5c59] transition disabled:cursor-not-allowed disabled:border-slate-300 disabled:bg-slate-300"
             >
-              📝 HWPX 저장
+              HWPX 저장
             </button>
             <button
               type="button"
               onClick={handlePrint}
               disabled={printBlocked}
               title={printBlocked ? '비용과 부담 주문의 입력을 완료하세요.' : undefined}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-1.5 text-sm font-semibold text-white shadow-xs hover:bg-blue-700 transition disabled:cursor-not-allowed disabled:bg-slate-300"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-sm font-semibold text-slate-800 shadow-xs hover:bg-slate-100 transition disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400"
             >
-              🖨️ 인쇄
+              인쇄
             </button>
             <button
               type="button"
@@ -420,17 +495,29 @@ export function CostStatementModal({
                       className="border border-blue-500 rounded px-1.5 py-0.5 text-sm font-serif"
                       value={caseNumber}
                       onChange={(e) => setCaseNumber(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.nativeEvent.isComposing) return;
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          setIsEditingCaseNumber(false);
+                        } else if (e.key === 'Escape') {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setIsEditingCaseNumber(false);
+                        }
+                      }}
                       onBlur={() => setIsEditingCaseNumber(false)}
                       autoFocus
                     />
                   ) : (
-                    <span
+                    <button
+                      type="button"
                       onClick={() => setIsEditingCaseNumber(true)}
-                      className="cursor-pointer hover:bg-slate-100 px-1 py-0.5 rounded border border-dashed border-transparent hover:border-slate-300 no-print-border"
+                      className="cursor-pointer hover:bg-slate-100 px-1 py-0.5 rounded border border-dashed border-transparent hover:border-slate-300 font-bold text-left"
                       title="클릭하여 사건번호 변경"
                     >
                       {caseNumber || <span className="no-print">사건번호 입력</span>}
-                    </span>
+                    </button>
                   )}
                 </span>
               </div>
@@ -581,7 +668,7 @@ export function CostStatementModal({
                   : singlePair
                     ? `${payerName}${subjectParticle(payerName)} ${recipients}에게 상환하여야 할 소송비용액 금 ${money(row.payable)}`
                     : `${prefix}${payerName}${subjectParticle(payerName)} ${recipients}에게 ${rows.length > 1 ? '각 ' : ''}상환하여야 할 소송비용액 금 ${money(row.payable)}`;
-                return <div key={row.a.id + ':' + row.b.id} className={directions ? 'offset-group space-y-1' : 'space-y-1'}>
+                return <div key={row.a.id + ':' + row.b.id} className={directions ? 'lc-settlement-item offset-group space-y-1' : 'lc-settlement-item space-y-1'}>
                   <p className="text-sm font-bold text-black">
                     {statementText}
                     {row.applicationUnallocated && <span className="font-normal"> (미배분 신청비용 제외)</span>}
@@ -600,7 +687,7 @@ export function CostStatementModal({
             {/* 4. 각주 (Footnotes) */}
             {footnotes.length > 0 && (
               <div className="border-t border-slate-300 pt-3 text-[11px] text-slate-600 leading-relaxed space-y-1">
-                {footnotes.map((note, idx) => <div key={note.id} className="whitespace-pre-wrap break-words">{idx + 1}) {note.text}</div>)}
+                {footnotes.map((note, idx) => <div key={note.id} className="lc-footnote-item whitespace-pre-wrap break-words">{idx + 1}) {note.text}</div>)}
               </div>
             )}
           </div>

@@ -24,7 +24,7 @@ export function OrderOverview({ stages, parties, label, unsupported, locate }: P
     </div>
     <div className="overflow-x-auto">
       <table aria-label="심급별 부담주문 요약">
-        <thead><tr><th>주문</th><th>신청인 측 ↔ 상대방 측</th><th>적용 범위</th><th>부담 방식</th><th>입력 상태</th></tr></thead>
+        <thead><tr><th>주문</th><th>신청인 측 ↔ 피신청인 측</th><th>적용 범위</th><th>부담 방식</th><th>입력 상태</th></tr></thead>
         <tbody>{stages.map((s, i) => {
           const sides = judgmentSides(stages, s, parties);
           const inherited = s.orderInput === 'inherit';

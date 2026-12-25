@@ -113,7 +113,7 @@ function ClaimControls({ stage, rules, sides, linked, update }: {
     </div>
     <p className="text-xs text-slate-600">{sides.left === '신청인 측'
       ? '본소 지위를 확인할 수 없어 신청인 측과 상대방 기준으로 표시합니다.'
-      : `본소 기준 · 원고는 ${sides.left === '원고' ? '신청인 측' : '상대방 측'}, 피고는 ${sides.left === '피고' ? '신청인 측' : '상대방 측'}입니다.`}</p>
+      : `본소 기준 · 원고는 ${sides.left === '원고' ? '신청인 측' : '피신청인 측'}, 피고는 ${sides.left === '피고' ? '신청인 측' : '피신청인 측'}입니다.`}</p>
     {blocked && <p className="text-xs text-amber-800">{linked ? '비용에 직접 연결된 주문은 연결을 해제한 뒤 구분하거나 합칠 수 있습니다.' : '대상·범위·분담 설정과 메모가 같은 주문만 합칠 수 있습니다.'}</p>}
     {main && counter && <div className="grid gap-3 sm:grid-cols-2">
       {[main, counter].map(rule => {
@@ -163,7 +163,7 @@ function OrderEditor({ stage, stages, index, rule, parties, label, change, sides
         {(['left', 'right'] as const).map(side => (
           <fieldset key={side} className="rounded-lg border border-slate-200 bg-white p-3">
             <legend className="px-1 text-xs font-semibold text-slate-800">
-              주문 적용 대상 · {side === 'left' ? '신청인 측' : '상대방 측'}
+              주문 적용 대상 · {side === 'left' ? '신청인 측' : '피신청인 측'}
             </legend>
             <div className="flex flex-wrap gap-2">
               {parties.filter(p => (side === 'left' ? isApplicantSideParty(p) : !isApplicantSideParty(p)) &&
@@ -293,8 +293,8 @@ function OrderEditor({ stage, stages, index, rule, parties, label, change, sides
               const liabilityKey = `${side}Liability` as const;
               const weightsKey = `${side}Weights` as const;
               return <fieldset key={side} className="space-y-2 rounded-lg border border-slate-200 bg-white p-3">
-                <legend className="px-1 text-xs font-semibold text-slate-700">{side === 'left' ? '신청인 측' : '상대방 측'} 공동소송인 사이의 분담</legend>
-                <select className={input} aria-label={`${side === 'left' ? '신청인 측' : '상대방 측'} 공동소송인 분담 방식`}
+                <legend className="px-1 text-xs font-semibold text-slate-700">{side === 'left' ? '신청인 측' : '피신청인 측'} 공동소송인 사이의 분담</legend>
+                <select className={input} aria-label={`${side === 'left' ? '신청인 측' : '피신청인 측'} 공동소송인 분담 방식`}
                   value={rule[liabilityKey] || ''} onChange={e => change({ [liabilityKey]: e.target.value || undefined })}>
                   <option value="">기본 배분 기준 사용 (비용별 균분·안분)</option>
                   <option value="연대">연대 부담</option>
@@ -435,7 +435,7 @@ export function BurdenOrderSection({ stages, applicationCosts = [], parties, lab
                 const original = orders[0];
                 const count = original[side].length;
                 if (!canSplitPartyOrder(original, side)) return null;
-                const group = side === 'left' ? '신청인 측' : '상대방 측';
+                const group = side === 'left' ? '신청인 측' : '피신청인 측';
                 return <button type="button" className={button} key={side} onClick={() => {
                   if (!window.confirm(`${group} ${count}명의 주문을 1명씩 나눌까요? 비용 범위와 부담 방식은 유지됩니다. 분리 후 각 주문의 비율을 확인하세요.`)) return;
                   const separate = splitPartyOrder(original, side, () => crypto.randomUUID());

@@ -63,7 +63,7 @@ function distributeColumnWidths(totalWidth: number, firstColWidth: number, dataC
 
 const COST_TABLE_INLINE_OUT_MARGIN = { left: 0, right: 0, top: 100, bottom: 320 };
 const COST_TABLE_FLOATING_OUT_MARGIN = { left: 0, right: 0, top: 160, bottom: 600 };
-const SINGLE_PAGE_TABLE_MAX_HEIGHT = 62000; // ~218mm (fits safely inside A4 usable body ~242mm)
+const SINGLE_PAGE_TABLE_MAX_HEIGHT = 34000; // ~120mm (split larger tables across pages with repeated headers)
 
 function visualCharUnits(line: string): number {
   let units = 0;
@@ -170,7 +170,7 @@ function sectionHeaderTable(leftTitle: string, rightUnit: string): HwpxBlock {
 }
 
 function buildValueSummaryHwpxBlocks(table: ValueSummaryTable): HwpxBlock[] {
-  const blocks: HwpxBlock[] = [sectionHeaderTable('1) 소송목적의 값', '(단위 : 원)')];
+  const blocks: HwpxBlock[] = [sectionHeaderTable('1) 소송목적의 값', '(단위: 원)')];
 
   if (table.mode === 'parties') {
     const colCount = table.columns.length;
@@ -349,7 +349,7 @@ function buildValueSummaryHwpxBlocks(table: ValueSummaryTable): HwpxBlock[] {
 
 function buildFormulaParagraphs(formula: string, parts: FormulaParts | undefined): HwpxBlock[] {
   if (!parts) {
-    return [{ type: 'paragraph', paragraph: { text: `=${formula}`, paraPr: PARA_PR.INDENT_2, charPr: CHAR_PR.META } }];
+    return [{ type: 'paragraph', paragraph: { text: `= ${formula}`, paraPr: PARA_PR.INDENT_2, charPr: CHAR_PR.META } }];
   }
   const activeCount = Number(Boolean(parts.forward)) + Number(Boolean(parts.reverse)) + Number(Boolean(parts.application));
   if (activeCount <= 1) {
@@ -358,12 +358,12 @@ function buildFormulaParagraphs(formula: string, parts: FormulaParts | undefined
       parts.reverse ? ` − ${parts.reverse.includes(' + ') ? `(${parts.reverse})` : parts.reverse}` : '',
       parts.application ? ` + ${parts.application}` : '',
     ].join('');
-    const text = parts.negative ? `=−(${body})` : `=${body}`;
+    const text = parts.negative ? `= −(${body})` : `= ${body}`;
     return [{ type: 'paragraph', paragraph: { text, paraPr: PARA_PR.INDENT_2, charPr: CHAR_PR.META } }];
   }
 
   const lines: string[] = [];
-  const head = `${parts.negative ? '=−(' : '='}${parts.forward || '0'}`;
+  const head = `${parts.negative ? '= −(' : '= '}${parts.forward || '0'}`;
   lines.push(head);
   if (parts.reverse) {
     lines.push(`− ${parts.reverse.includes(' + ') ? `(${parts.reverse})` : parts.reverse}`);
@@ -502,7 +502,7 @@ export function buildCostStatementHwpx({
   }
 
   // 3. 1. 총 소송비용 표
-  blocks.push(sectionHeaderTable('1. 총 소송비용', '(단위 : 원, 원 미만 버림)'));
+  blocks.push(sectionHeaderTable('1. 총 소송비용', '(단위: 원, 원 미만 버림)'));
 
   const costColWidths = twoColumns ? [5100, 6200, 6500, 6500, 23890] : [5783, 7229, 7229, 27949];
   const costRows: HwpxTableRow[] = [];
@@ -541,7 +541,7 @@ export function buildCostStatementHwpx({
     applicant: bigint,
     respondent: bigint,
     remark: StatementText,
-    bold = false,
+    bold = true,
   ): HwpxTableRow => {
     const amountCharPr = bold ? CHAR_PR.TABLE_BOLD : CHAR_PR.TABLE_AMOUNT;
     const fill = bold ? BORDER_FILL.TABLE_HEADER : BORDER_FILL.TABLE_CELL;
@@ -771,6 +771,9 @@ export function buildCostStatementHwpx({
         columnWidths: [16866, HWPX_BODY_WIDTH - 16866],
         borderFillId: BORDER_FILL.NONE_CELL,
         cellMargin: { left: 0, right: 0, top: 0, bottom: 0 },
+        paraPr: PARA_PR.FOOTNOTE_SEP,
+        treatAsChar: true,
+        pageBreak: 'NONE',
         rows: [
           {
             height: 220,
@@ -789,7 +792,7 @@ export function buildCostStatementHwpx({
           type: 'paragraph',
           paragraph: {
             text: lineIdx === 0 ? `${idx + 1}) ${line}` : line,
-            paraPr: PARA_PR.FOOTNOTE,
+            paraPr: lineIdx === 0 ? PARA_PR.FOOTNOTE : PARA_PR.FOOTNOTE_CONT,
             charPr: CHAR_PR.FOOTNOTE,
           },
         });
@@ -797,5 +800,8 @@ export function buildCostStatementHwpx({
     });
   }
 
-  return buildHwpxPackage(blocks, { title: caseNumber.trim() ? `소송비용계산서 (${caseNumber.trim()})` : '소송비용계산서' });
+  return buildHwpxPackage(blocks, {
+    title: caseNumber.trim() ? `소송비용계산서 (${caseNumber.trim()})` : '소송비용계산서',
+    pageNumbers: true,
+  });
 }

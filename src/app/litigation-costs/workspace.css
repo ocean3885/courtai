@@ -303,8 +303,9 @@
   .lc-report strong { font-size: 16px; }
   .lc-report > div:nth-child(3) { background: var(--tint); }
   .lc-workspace [role=dialog] > :first-child:not(.no-print) { border-radius: 4px; }
-  .lc-workspace .lc-print > div { max-width: min(97vw, 1300px); }
+  .lc-print > div { max-width: min(97vw, 1300px); }
   .lc-print .no-print { padding: 6px 12px; }
+  body:has(.lc-modal-open) { overflow: hidden; }
   .lc-paper #cost-statement-printable { zoom: var(--lc-zoom); width: 210mm; overflow-wrap: normal; }
   .lc-paper #cost-statement-printable h1 { font-size: 26px; line-height: 1.35; }
   .lc-paper #cost-statement-printable h2 { font-size: 16px; line-height: 1.45; }
@@ -336,7 +337,7 @@
   .lc-workspace .lc-issues > button:focus-visible { outline-offset: -2px; }
   .lc-workspace [role=dialog]:not(.lc-print) { border-radius: 4px; }
   .lc-workspace [role=dialog] :is(h2, h3) { color: var(--ink); font-size: 15px; }
-  .lc-workspace .lc-print .no-print:first-child { border-bottom-color: var(--rule); }
+  .lc-print .no-print:first-child { border-bottom-color: var(--rule); }
 }
 @media screen { .lc-count[data-count]::before { content: "! " attr(data-count); } }
 

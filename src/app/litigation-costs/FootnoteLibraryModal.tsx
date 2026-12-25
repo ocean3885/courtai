@@ -1,6 +1,7 @@
 'use client';
 
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   FOOTNOTE_CATEGORIES,
   FOOTNOTE_SOURCE_REF_LIMIT,
@@ -150,13 +151,34 @@ export function FootnoteLibraryModal({
     };
   }, []);
 
+  const modalRootRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const previous = document.activeElement;
+    const siblings = Array.from(document.body.children).filter((el): el is HTMLElement =>
+      el instanceof HTMLElement && el !== modalRootRef.current && !el.inert);
+    siblings.forEach(el => { el.inert = true; });
+    modalRootRef.current?.focus();
+    return () => {
+      siblings.forEach(el => { el.inert = false; });
+      if (previous instanceof HTMLElement) previous.focus({ preventScroll: true });
+    };
+  }, []);
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
+      if (event.isComposing || event.key !== 'Escape') return;
+      if (view === 'form') {
+        event.preventDefault();
+        setView('browse');
+        return;
+      }
+      event.preventDefault();
+      onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
+  }, [onClose, view]);
 
   function handleQueryChange(nextQ: string) {
     setQ(nextQ);
@@ -320,12 +342,15 @@ export function FootnoteLibraryModal({
     }
   }
 
-  return (
+  const dialog = (
     <div
+      ref={modalRootRef}
+      tabIndex={-1}
       role="dialog"
       aria-modal="true"
       aria-label="주석 라이브러리"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-3 sm:p-5"
+      className="lc-modal-open fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-3 sm:p-5 outline-none"
+      onClick={e => { if (e.target === e.currentTarget) onClose(); }}
     >
       <div className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl">
         {/* 헤더 */}
@@ -724,4 +749,5 @@ export function FootnoteLibraryModal({
       </div>
     </div>
   );
+  return typeof document !== 'undefined' ? createPortal(dialog, document.body) : dialog;
 }

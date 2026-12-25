@@ -40,6 +40,7 @@ type Props = {
   statementNotes?: StatementNotes;
   onStatementNotesChange?: (notes: StatementNotes) => void;
   isGuest?: boolean;
+  calculation?: LitigationCalculation;
 };
 
 const heading = 'mb-2 text-base font-bold text-slate-900';
@@ -249,7 +250,7 @@ function AppliedOrdersBlock({ rows }: { rows: AppliedOrderSummaryRow[] }) {
                       <span className="text-slate-300" aria-hidden="true">·</span>
                       <span className="sr-only"> · </span>
                       <span className={row.opponentRate === '0%' ? 'text-xs text-slate-400' : 'text-slate-700'}>
-                        상대방 측 <strong className={row.opponentRate === '0%' ? 'font-normal' : 'font-semibold text-slate-900'}>{row.opponentRate}</strong>
+                        피신청인 측 <strong className={row.opponentRate === '0%' ? 'font-normal' : 'font-semibold text-slate-900'}>{row.opponentRate}</strong>
                       </span>
                     </span>
                   ) : row.burdenText === '각자 부담' ? (
@@ -473,13 +474,16 @@ function StatementTextEditor({ title, initialText, requireText = false, onApply,
 }
 
 export function CostReview({ preview, onPreviewChange, parties, stages, applicationCosts, applicationCourt, applicationCaseNumber, label, onGoToExpense,
-  onGoToOrders, onGoToApplication, onGoToApplicationBasis, statementNotes, onStatementNotesChange, isGuest = false }: Props) {
+  onGoToOrders, onGoToApplication, onGoToApplicationBasis, statementNotes, onStatementNotesChange, isGuest = false, calculation: suppliedCalculation }: Props) {
   const [localPreview, setLocalPreview] = useState(false);
   const showStatementModal = preview ?? localPreview;
   const setShowStatementModal = onPreviewChange ?? setLocalPreview;
   const [activeEdit, setActiveEdit] = useState<string | null>(null);
   const [footnoteLibraryModal, setFootnoteLibraryModal] = useState<FootnoteLibraryModalInitialView | null>(null);
-  const calculation = useMemo(() => calculateLitigationCosts(parties, stages, applicationCosts), [parties, stages, applicationCosts]);
+  const calculation = useMemo(
+    () => suppliedCalculation ?? calculateLitigationCosts(parties, stages, applicationCosts),
+    [suppliedCalculation, parties, stages, applicationCosts],
+  );
   const statement = useMemo(() => buildStatementNotes(parties, calculation, label, statementNotes),
     [parties, calculation, label, statementNotes]);
   if (!calculation.supported) {
@@ -571,7 +575,7 @@ export function CostReview({ preview, onPreviewChange, parties, stages, applicat
               onClick={() => setShowStatementModal(true)}
               className="inline-flex items-center gap-1.5 rounded-lg border border-blue-600 bg-blue-50 px-4 py-2 text-sm font-semibold text-blue-700 shadow-xs hover:bg-blue-100 hover:text-blue-800 transition cursor-pointer disabled:opacity-50"
             >
-              📄 소송비용계산서 미리보기
+              소송비용계산서 미리보기
             </button>
           )}
         </div>

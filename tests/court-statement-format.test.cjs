@@ -529,7 +529,7 @@ test('일부 항소인의 총비용 주문과 비항소인의 1심 배분 근거
   assert.equal(calc.settlements.find(row => row.b.id === 'b3').payable.n, 98000n);
   const viewPlain = text(renderMarkup(View, f, { calculation: calc }));
   for (const value of ['항소 미참여', '소가 안분 20,000,000원 ÷ 100,000,000원', '상대방 3명 · 1/3',
-    '피신청인 3명 · 1/3', '부담률 100%', '상대방 측 60%', '98,000원']) assert(viewPlain.includes(value), value);
+    '피신청인 3명 · 1/3', '부담률 100%', '피신청인 측 60%', '98,000원']) assert(viewPlain.includes(value), value);
   const statementPlain = text(renderMarkup(Statement, f, { calculation: calc }));
   for (const value of ['항소 미참여', '98,000원']) assert(statementPlain.includes(value), value);
 });
@@ -741,7 +741,7 @@ test('적용 부담주문 요약은 동일 주문의 심급·본소·반소를 �
       rightParties: '이종현, 이종민',
       orderSource: '항소심 주문',
       orderScope: '소송총비용',
-      burdenText: '신청인 측 40% · 상대방 측 60%',
+      burdenText: '신청인 측 40% · 피신청인 측 60%',
     },
     {
       target: '1심',
@@ -749,7 +749,7 @@ test('적용 부담주문 요약은 동일 주문의 심급·본소·반소를 �
       rightParties: '수원새마을금고',
       orderSource: '1심 주문',
       orderScope: undefined,
-      burdenText: '신청인 측 0% · 상대방 측 100%',
+      burdenText: '신청인 측 0% · 피신청인 측 100%',
     },
   ]);
 

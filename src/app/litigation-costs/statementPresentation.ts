@@ -130,7 +130,7 @@ export function buildAppliedOrderSummary(
     const hasRates = rule.mode === '비율로 분담' || rule.mode === '1측 전부 부담' || rule.mode === '2측 전부 부담';
     const applicantRate = hasRates ? rateText(burden(rule, !ownerOnLeft)) : undefined;
     const opponentRate = hasRates ? rateText(burden(rule, ownerOnLeft)) : undefined;
-    const burdenText = hasRates ? `신청인 측 ${applicantRate} · 상대방 측 ${opponentRate}` : rule.mode;
+    const burdenText = hasRates ? `신청인 측 ${applicantRate} · 피신청인 측 ${opponentRate}` : rule.mode;
     const key = JSON.stringify([owner.id, row.stage, row.source, rule.id, row.claim, row.appealPart, burdenText]);
     const group = step1.get(key) ?? {
       owner, stage: row.stage, source: row.source, rule, claim: row.claim, appealPart: row.appealPart,

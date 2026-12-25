@@ -132,7 +132,7 @@ test('주문 대상 체크박스는 참여자 목록과 독립적이며 부담 �
   assert.equal(stages[1].rules[0].mode, '비율로 분담');
   assert.equal(stages[1].rules[0].n, '100');
   assert.equal(stages[1].rules[0].d, '100');
-  assert.match(text(appealSection()), /신청인 측 100\/100 · 상대방 측 0\/100/);
+  assert.match(text(appealSection()), /신청인 측 100\/100 · 피신청인 측 0\/100/);
   assert.deepEqual(stages[1].rules[0].right, ['c']);
   buttons('각자 부담')[0].props.onClick();
   assert.deepEqual(stages[1].rules[0].right, ['c']);

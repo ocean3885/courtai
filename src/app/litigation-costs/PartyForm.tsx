@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { createPortal } from 'react-dom';
 import { PartyGrid } from './PartyGrid';
 import { clearFootnoteLibraryCache } from './footnoteLibraryRepository';
 import { partyLimit, partyNumber, pasteParties } from './partyBatch';
@@ -493,6 +494,17 @@ export default function PartyForm({
   const [storage, setStorage] = useState<'loading' | 'ready' | 'failed'>('loading');
   const [written, setWritten] = useState('');
   const [activeExample, setActiveExample] = useState<CaseExample | undefined>(example);
+  const prevExampleIdRef = useRef<string | undefined>(example?.id);
+
+  useEffect(() => {
+    if (!dirty) return;
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [dirty]);
 
   useEffect(() => {
     let live = true;
@@ -700,6 +712,20 @@ export default function PartyForm({
     setParties,
     setStages,
   ]);
+
+  useEffect(() => {
+    const nextId = example?.id;
+    if (nextId && nextId !== prevExampleIdRef.current) {
+      prevExampleIdRef.current = nextId;
+      const data = example.create();
+      setActiveExample(example);
+      applyCase(data, null);
+      setNavigation({ step: 'cost-inputs' });
+      setNotification({ message: `예시 ${example.no} · ${example.title}을(를) 열었습니다.`, autoDismiss: true });
+    } else if (!nextId) {
+      prevExampleIdRef.current = undefined;
+    }
+  }, [example, applyCase]);
 
   useEffect(() => {
     if (!initialCaseId || example) return;
@@ -1669,7 +1695,7 @@ export default function PartyForm({
               불러오기
             </button>
           )}
-          <button type="button" className={button} disabled={caseOperationPending} onClick={startNewCase}>신규</button>
+          <button type="button" className={button} disabled={caseOperationPending} onClick={startNewCase}>새 사건</button>
           {account !== 'guest' && (
             <button id="lc-save" type="button" aria-keyshortcuts="Control+S Meta+S" className="lc-primary" disabled={caseOperationPending}
               onClick={() => void saveCurrentCase()}>
@@ -1808,14 +1834,16 @@ export default function PartyForm({
       </div>}
 
       {/* 저장 자료 불러오기 & 삭제 모달 */}
-      {savedModalOpen && (
+      {savedModalOpen && (() => {
+        const savedModal = (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          className="lc-modal-open fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
           onClick={() => {
             setSavedModalOpen(false);
             setConfirmDeleteId(null);
           }}
           onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return;
             if (e.key === 'Escape') {
               setSavedModalOpen(false);
               setConfirmDeleteId(null);
@@ -2025,7 +2053,9 @@ export default function PartyForm({
             </div>
           </div>
         </div>
-      )}
+        );
+        return typeof document !== 'undefined' ? createPortal(savedModal, document.body) : savedModal;
+      })()}
 
       <section id="cost-inputs" hidden={navigation.step !== 'cost-inputs'} tabIndex={-1} aria-labelledby="cost-inputs-title"
         data-pane={stages.some(s => s.id === pane) ? 'stage' : pane} className="scroll-mt-40 space-y-4">
@@ -2655,6 +2685,7 @@ export default function PartyForm({
           <h2 id="cost-results-title" className="text-xl font-bold text-slate-900">③ 계산 결과</h2>
         </div>
         <CostReview preview={preview} onPreviewChange={setPreview} parties={parties} stages={stages} applicationCosts={applicationCosts}
+          calculation={summary.calculation}
           applicationCourt={court} applicationCaseNumber={caseNumber} label={label} onGoToExpense={goToExpense}
           isGuest={account === 'guest'}
           statementNotes={statementNotes} onStatementNotesChange={example ? undefined : saveStatementNotes}

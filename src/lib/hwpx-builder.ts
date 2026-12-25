@@ -37,6 +37,8 @@ export const PARA_PR = {
   FOOTNOTE: 8,
   SECTION_GAP: 9,
   SUBSECTION_GAP: 10,
+  FOOTNOTE_CONT: 11,
+  FOOTNOTE_SEP: 12,
 } as const;
 
 export const BORDER_FILL = {
@@ -361,7 +363,7 @@ function buildHeaderXml(): string {
     `</hh:paraPr>`;
 
   const paraPropsXml = `
-    <hh:paraProperties itemCnt="11">
+    <hh:paraProperties itemCnt="13">
       ${paraProp(PARA_PR.LEFT, 'LEFT', 160, { next: 200 })}
       ${paraProp(PARA_PR.CENTER, 'CENTER', 160, { next: 600 })}
       ${paraProp(PARA_PR.RIGHT, 'RIGHT', 160)}
@@ -373,6 +375,8 @@ function buildHeaderXml(): string {
       ${paraProp(PARA_PR.FOOTNOTE, 'LEFT', 140, { left: 1000, indent: -1000, next: 120 })}
       ${paraProp(PARA_PR.SECTION_GAP, 'LEFT', 160, { prev: 950, next: 250, keepWithNext: true })}
       ${paraProp(PARA_PR.SUBSECTION_GAP, 'LEFT', 150, { prev: 650, next: 160, keepWithNext: true })}
+      ${paraProp(PARA_PR.FOOTNOTE_CONT, 'LEFT', 140, { left: 1000, indent: 0, next: 120 })}
+      ${paraProp(PARA_PR.FOOTNOTE_SEP, 'LEFT', 100, { prev: 160, next: 60, keepWithNext: true })}
     </hh:paraProperties>`.trim();
 
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>
@@ -407,7 +411,7 @@ function buildHeaderXml(): string {
 </hh:head>`;
 }
 
-function buildSectionXml(blocks: HwpxBlock[], margins?: HwpxPageMargins): string {
+function buildSectionXml(blocks: HwpxBlock[], margins?: HwpxPageMargins, pageNumbers = false): string {
   const mHeader = margins?.header ?? HWPX_MARGIN_HEADER;
   const mFooter = margins?.footer ?? HWPX_MARGIN_FOOTER;
   const mLeft = margins?.left ?? HWPX_MARGIN_LEFT;
@@ -447,7 +451,8 @@ function buildSectionXml(blocks: HwpxBlock[], margins?: HwpxPageMargins): string
     `<hp:offset left="1417" right="1417" top="1417" bottom="1417"/>` +
     `</hp:pageBorderFill>` +
     `</hp:secPr>` +
-    `<hp:ctrl><hp:colPr id="" type="NEWSPAPER" layout="LEFT" colCount="1" sameSz="1" sameGap="0"/></hp:ctrl>`;
+    `<hp:ctrl><hp:colPr id="" type="NEWSPAPER" layout="LEFT" colCount="1" sameSz="1" sameGap="0"/></hp:ctrl>` +
+    (pageNumbers ? `<hp:ctrl><hp:pageNum pos="BOTTOM_CENTER" formatType="DIGIT" sideChar="-"/></hp:ctrl>` : '');
 
   const parts: string[] = [];
   let secPrAttached = false;
@@ -505,7 +510,7 @@ function extractPreviewText(blocks: HwpxBlock[]): string {
 
 export function buildHwpxPackage(
   blocks: HwpxBlock[],
-  options?: { title?: string; margins?: HwpxPageMargins },
+  options?: { title?: string; margins?: HwpxPageMargins; pageNumbers?: boolean },
 ): Uint8Array {
   const title = escapeXml(options?.title ?? '문서');
   // Hancom requires the literal spelling "tagetApplication" in version.xml.
@@ -546,7 +551,7 @@ export function buildHwpxPackage(
     { name: 'META-INF/manifest.xml', data: manifestXml },
     { name: 'Contents/content.hpf', data: contentHpf },
     { name: 'Contents/header.xml', data: buildHeaderXml() },
-    { name: 'Contents/section0.xml', data: buildSectionXml(blocks, options?.margins) },
+    { name: 'Contents/section0.xml', data: buildSectionXml(blocks, options?.margins, options?.pageNumbers) },
     { name: 'Preview/PrvText.txt', data: extractPreviewText(blocks) },
   ]);
 }

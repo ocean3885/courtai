@@ -70,7 +70,7 @@ export function canSelectOrderParty(stage: Stage, rule: Rule, side: 'left' | 'ri
   return !conflictingOrderPairs(stage, { ...rule, [side]: [...rule[side], id] }).length;
 }
 
-export function orderDescription(rule: Rule, { left = '신청인 측', right = '상대방 측' } = {}): string {
+export function orderDescription(rule: Rule, { left = '신청인 측', right = '피신청인 측' } = {}): string {
   switch (rule.mode) {
     case '1측 전부 부담': return `${left} 전부 부담`;
     case '2측 전부 부담': return `${right} 전부 부담`;
@@ -111,7 +111,7 @@ export function orderIssues(stage: Stage, rule: Rule, parties: Party[]): string[
     issues.push('주문 대상에 해당 심급의 비참여자가 있습니다. 적용 당사자를 다시 선택하세요.');
   if (rule.left.some(id => parties.some(p => p.id === id && !isApplicantSideParty(p))) ||
       rule.right.some(id => parties.some(p => p.id === id && isApplicantSideParty(p))))
-    issues.push('주문 대상의 신청인 측·상대방 측 구분을 확인하세요.');
+    issues.push('주문 대상의 신청인 측·피신청인 측 구분을 확인하세요.');
   if (rule.mode === '비율로 분담' &&
       (!/^\d+$/.test(rule.n) || !/^\d+$/.test(rule.d) || BigInt(rule.d) === BigInt(0) || BigInt(rule.n) > BigInt(rule.d)))
     issues.push('부담 분자는 0 이상, 분모 이하로 입력하고 분모는 0보다 크게 입력하세요.');
@@ -121,7 +121,7 @@ export function orderIssues(stage: Stage, rule: Rule, parties: Party[]): string[
     const values = rule[side].map(id => weights?.[id] || '');
     if (!values.length || values.some(value => !/^\d{1,16}$/.test(value)) ||
       values.every(value => /^\d+$/.test(value) && BigInt(value) === BigInt(0)))
-      issues.push(`${side === 'left' ? '신청인 측' : '상대방 측'} 당사자별 분담 비율을 입력하세요. 합계는 0보다 커야 합니다.`);
+      issues.push(`${side === 'left' ? '신청인 측' : '피신청인 측'} 당사자별 분담 비율을 입력하세요. 합계는 0보다 커야 합니다.`);
   }
   if (rule.scope === '선택 비용' && (!rule.targetStageIds?.length || rule.targetCostIds?.length === 0))
     issues.push('주문이 적용되는 심급과 비용 항목을 선택하세요.');

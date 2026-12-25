@@ -95,7 +95,7 @@ export function workspaceSummary(parties: Party[], stages: Stage[], application:
     !calculation.settlements.some(row => row.missing) && !!(main.lines.length || calculation.application.lines.length);
   const payableTotal = ready && !calculation.settlements.some(row => row.applicationUnallocated)
     ? calculation.settlements.reduce((sum, row) => sum + row.payable.n, 0n) : null;
-  return { totals, issues, ready, payableTotal, partial: incomplete.size > 0 };
+  return { totals, issues, ready, payableTotal, partial: incomplete.size > 0, calculation };
 }
 
 export function readBackup(raw: string) {

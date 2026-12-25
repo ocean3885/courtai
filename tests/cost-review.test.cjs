@@ -171,20 +171,21 @@ test('동일 당사자 소송총비용 주문은 종전 주문을 대체하고 �
   assert.deepEqual(r.lines.map(l => money(l.exactAmount)), ['220,000/3원', '40,000/3원']);
 });
 test('소가 안분과 인정액, 공란과 명시적 0원', () => {
+  const people = [party('a', '신청인'), party('a2', '신청인'), party('b', '피신청인')];
   const first = stage(
-    parties,
-    [{ ...cost('a', '300'), shared: true, ids: ['a', 'b'], method: '소가 비율', recognized: '240' }],
-    [rule(['b'], '비율로 분담')]
+    people,
+    [{ ...cost('a', '300'), shared: true, ids: ['a', 'a2'], method: '소가 비율', recognized: '240' }],
+    [{ ...rule(['b'], '비율로 분담'), left: ['a', 'a2'], leftMethod: '균분' }]
   );
   first.members.a.value = '2';
-  const result = reviewCosts([first], parties);
+  const result = reviewCosts([first], people);
   assert.equal(money(result.ownerTotals.get('a')), '160원');
   first.members.a.value = '';
-  assert.ok(reviewCosts([first], parties).errors.length);
+  assert.ok(reviewCosts([first], people).errors.length);
   first.costs = [cost('a', '0')];
-  assert.equal(money(reviewCosts([first], parties).lines[0].amount), '0원');
+  assert.equal(money(reviewCosts([first], people).lines[0].amount), '0원');
   first.costs[0].paid = '';
-  assert.ok(reviewCosts([first], parties).errors.length);
+  assert.ok(reviewCosts([first], people).errors.length);
 });
 test('겹치지 않는 상대방별 관계를 함께 적용하고 한 관계만 지정할 수도 있음', () => {
   const people = [...parties, party('c', '피신청인')];

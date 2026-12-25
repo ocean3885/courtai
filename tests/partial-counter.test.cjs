@@ -254,7 +254,7 @@ test('일부반소 상환액과 절사 기준을 화면에 표시하고 입력 �
   assert.match(html, /4,764,820원/);
   assert.match(html, /10원 미만을 버린 뒤 상계/);
   assert.doesNotMatch(html, /최종 지급액에서만/);
-  assert.match(html, /📄 소송비용계산서 미리보기/);
+  assert.match(html, /소송비용계산서 미리보기/);
   props.stages[1].partialCounter.counterPlaintiffIds = [];
   const blocked = renderToStaticMarkup(createElement(get('CostStatementModal').CostStatementModal, props));
   assert.match(blocked, /일부반소/);

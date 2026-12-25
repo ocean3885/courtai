@@ -666,7 +666,7 @@ test('저장된 기본 부담 주문만 연결된 당사자는 삭제할 수 있
   for (const edited of [false, true]) {
     const f = setup();
     const button = name => nodes(f.render(), n => n.type === 'button' && text(n).trim() === name)[0];
-    button('신규').props.onClick();
+    button('새 사건').props.onClick();
     button('+ 신청인 추가').props.onClick();
 
     const stage = f.current();
@@ -1334,7 +1334,7 @@ test('일부반소 예제는 새 탭으로 열고 바로 수정·저장하거나
   assert.doesNotMatch(text(demo), /연습용 · 저장 안 됨|사건 구성|이 유형으로 새 사건 작성/);
   assert.ok(nodes(demo, n => n.props.id === 'lc-save').length > 0);
   assert.ok(nodes(demo, n => n.type === 'button' && text(n) === '불러오기').length > 0);
-  assert.ok(nodes(demo, n => n.type === 'button' && text(n) === '신규').length > 0);
+  assert.ok(nodes(demo, n => n.type === 'button' && text(n) === '새 사건').length > 0);
   assert.equal(states[3].length, 6);
   const initialParties = states[3];
   const initialStages = states[4];
