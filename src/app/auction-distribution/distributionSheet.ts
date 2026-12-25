@@ -32,14 +32,73 @@ function wrap(text: string, width: number) {
   });
 }
 
-function clampHeight(rows: HwpxTableRow[], maxHeight: number, regularHeights: readonly number[]) {
+const FIXED_ROW_LABELS = new Set([
+  '채 권 자',
+  '이 유',
+  '공 탁 번 호\n(공 탁 일)',
+  '실제 배당할 금액\n(① − ②)',
+  '매각부동산',
+  '매각목록',
+]);
+
+function shrinkRows(rows: HwpxTableRow[], excess: number, floor: number): number {
+  if (excess <= 0 || !rows.length) return excess;
+  let remaining = excess;
+  for (let pass = 0; pass < 3 && remaining > 0; pass++) {
+    const adjustable = rows.filter(r => r.height !== undefined && r.height > floor);
+    if (!adjustable.length) break;
+    const step = Math.ceil(remaining / adjustable.length);
+    for (const r of adjustable) {
+      if (remaining <= 0) break;
+      const take = Math.min(remaining, step, (r.height ?? 0) - floor);
+      r.height = (r.height ?? 0) - take;
+      remaining -= take;
+    }
+  }
+  return remaining;
+}
+
+function clampTableHeight(rows: HwpxTableRow[], maxHeight: number) {
   const total = rows.reduce((sum, r) => sum + (r.height ?? 0), 0);
-  const excess = total - maxHeight;
+  let excess = total - maxHeight;
   if (excess <= 0) return;
-  const adjustable = rows.filter(r => r.height !== undefined && regularHeights.includes(r.height));
-  if (!adjustable.length) return;
-  const reduction = Math.ceil(excess / adjustable.length);
-  adjustable.forEach(r => { r.height = Math.max(1200, (r.height ?? 0) - reduction); });
+
+  // 1) 서명 행 우선 축소 (바닥 5200)
+  const signRows = rows.filter(
+    r => r.cells.length === 1 && r.cells[0].colSpan === 5 && r.cells[0].text?.includes('사법보좌관'),
+  );
+  excess = shrinkRows(signRows, excess, 5200);
+  if (excess <= 0) return;
+
+  // 2) 단일 줄 데이터 행 균등 축소 (바닥 1350)
+  const dataRows = rows.filter(r => {
+    if (r.height === undefined || r.height <= 1350) return false;
+    if (r.cells[0]?.colSpan === 5) return false;
+    if (r.cells.length === 1 && !r.cells[0].text) return false;
+    if (FIXED_ROW_LABELS.has(r.cells[0]?.text ?? '')) return false;
+    if (r.cells.some(c => c.text?.includes('지연이자 및\n절차비용'))) return false;
+    return true;
+  });
+  excess = shrinkRows(dataRows, excess, 1350);
+  if (excess <= 0) return;
+
+  // 3) 예비 축소: 채권자명 -> 공탁번호 -> 상단 제목 행
+  excess = shrinkRows(rows.filter(r => r.cells[0]?.text === '채 권 자'), excess, 2200);
+  excess = shrinkRows(rows.filter(r => r.cells[0]?.text === '공 탁 번 호\n(공 탁 일)'), excess, 2800);
+  shrinkRows(
+    rows.filter(r => r.cells[0]?.colSpan === 5 && Boolean(r.cells[0]?.paragraphs?.length)),
+    excess,
+    6800,
+  );
+}
+
+function footnoteHeightBudget(footnotes: readonly string[]) {
+  const footnoteLines = footnotes.reduce((sum, note, idx) => sum + wrap(`${idx + 1}) ${note}`, 96).length, 0);
+  return (1 + footnoteLines) * 1300 + footnotes.length * 150;
+}
+
+function clampForFootnotes(rows: HwpxTableRow[], footnotes: readonly string[]) {
+  clampTableHeight(rows, Math.max(52000, 64000 - footnoteHeightBudget(footnotes)));
 }
 
 export type SheetTablePage = {
@@ -250,7 +309,7 @@ function renderTablePages(params: {
     ...buildBandRows(firstSlice, false),
     ...(!hasContinuation ? [line(7500, center(signatureText, 5))] : []),
   ];
-  clampHeight(firstRows, 66000, [2200]);
+  clampTableHeight(firstRows, 64000);
   tables.push({
     table: {
       columnWidths,
@@ -275,7 +334,7 @@ function renderTablePages(params: {
       ...(isTwoBand ? [line(1000, { text: '', colSpan: 5 }), ...buildBandRows(chunk.slice(3, 6), true)] : []),
       ...(isLast ? [line(isTwoBand ? 5200 : 7000, center(signatureText, 5))] : []),
     ];
-    clampHeight(rows, 66000, [1850, 2200]);
+    clampTableHeight(rows, 64000);
     tables.push({
       table: {
         columnWidths,
@@ -697,7 +756,7 @@ function buildUnifiedMultiPoolSheet(data: AuctionCaseV2, result: AuctionReview):
   const { inlineFootnotes, annexNotes } = splitDistributionNotes(data, hasSubstitute);
   if (inlineFootnotes.length && lastTablePage) {
     lastTablePage.footnotes = inlineFootnotes;
-    clampHeight(lastTablePage.table.rows, 62000, [1850, 2200]);
+    clampForFootnotes(lastTablePage.table.rows, inlineFootnotes);
   }
   const propText = data.propertyLabel.trim();
   if (propText && !rendered.inlineProperty) {
@@ -743,7 +802,7 @@ export function distributionPages(
     const { inlineFootnotes, annexNotes } = splitDistributionNotes(data, hasSubstitute);
     if (inlineFootnotes.length && lastTablePage) {
       lastTablePage.footnotes = inlineFootnotes;
-      clampHeight(lastTablePage.table.rows, 62000, [1850, 2200]);
+      clampForFootnotes(lastTablePage.table.rows, inlineFootnotes);
     }
     if (data.propertyLabel.trim()) appendAnnex(pages, '사건 전체 매각목록', reference, data.propertyLabel);
     const allNotes = [...headerNotes, ...notes, ...annexNotes];
@@ -758,7 +817,7 @@ export function distributionPages(
   const { inlineFootnotes, annexNotes } = splitDistributionNotes(data, hasSubstitute);
   if (inlineFootnotes.length && lastTablePage) {
     lastTablePage.footnotes = inlineFootnotes;
-    clampHeight(lastTablePage.table.rows, 62000, [1850, 2200]);
+    clampForFootnotes(lastTablePage.table.rows, inlineFootnotes);
   }
   const notes = [...built.headerNotes, ...built.notes];
   if (sharedTax) notes.push('사건 전체 당해세 배분 대상액 · ' + sharedTax.name + ' · ' + amount(sharedTax.total) + '원');
@@ -773,9 +832,24 @@ export function distributionPages(
 
 export function distributionHwpx(pages: SheetPage[]) {
   const blocks: HwpxBlock[] = [];
-  for (const page of pages) {
+  const { labels } = sheetPageNumbers(pages);
+  pages.forEach((page, index) => {
+    const pageLabel = labels[index];
     if ('table' in page) {
       blocks.push({ type: 'table', table: page.table });
+      const pageCap = index === 0 ? 66000 : 69500;
+      const tableHeight = page.table.rows.reduce((sum, r) => sum + (r.height ?? 1400), 0);
+      const footnoteHeight = page.footnotes?.length ? footnoteHeightBudget(page.footnotes) : 0;
+      const pageNumHeight = pageLabel ? 1200 : 0;
+      const remaining = pageCap - tableHeight - footnoteHeight - pageNumHeight;
+      const spacerLineHeight = 1150;
+      const blankLines = remaining >= spacerLineHeight ? Math.floor(remaining / spacerLineHeight) : 0;
+      if (blankLines > 0) {
+        blocks.push({
+          type: 'paragraph',
+          paragraph: { text: '\n'.repeat(blankLines - 1), charPr: CHAR_PR.TABLE_REMARK, paraPr: PARA_PR.TABLE_LEFT },
+        });
+      }
       if (page.footnotes?.length) {
         blocks.push({
           type: 'paragraph',
@@ -795,6 +869,12 @@ export function distributionHwpx(pages: SheetPage[]) {
         { type: 'paragraph', paragraph: { text: page.lines.join('\n'), paraPr: PARA_PR.INDENT_2 } },
       );
     }
-  }
-  return buildHwpxPackage(blocks, { title: '배당표' });
+    if (pageLabel) {
+      blocks.push({
+        type: 'paragraph',
+        paragraph: { text: pageLabel, charPr: CHAR_PR.TABLE_AMOUNT, paraPr: PARA_PR.TABLE_CENTER },
+      });
+    }
+  });
+  return buildHwpxPackage(blocks, { title: '배당표', margins: { bottom: 2834, footer: 1417 } });
 }

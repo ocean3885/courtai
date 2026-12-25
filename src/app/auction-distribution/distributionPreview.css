@@ -1,16 +1,18 @@
 .ad-paper {
   box-sizing: border-box;
   position: relative;
+  display: flex;
+  flex-direction: column;
   width: 210mm;
   min-height: 296mm;
-  padding: 30mm 20mm 14mm;
+  padding: 30mm 20mm 16mm;
   font: 10pt/1.16 "Batang", "Noto Serif CJK KR", "Malgun Gothic", serif;
   color: black;
   background: white;
   overflow-wrap: anywhere;
   word-break: keep-all;
 }
-.ad-paper table { table-layout: fixed; width: 100%; border: 1.5pt solid; border-collapse: collapse; text-align: center; }
+.ad-paper table { table-layout: fixed; width: 100%; margin-bottom: 6pt; border: 1.5pt solid; border-collapse: collapse; text-align: center; }
 .ad-paper td { border: .6pt solid; padding: .65pt 3pt; white-space: pre-wrap; vertical-align: middle; }
 .ad-fund { display: flex; justify-content: space-between; width: 58%; margin-left: 5%; font-size: 10.5pt; font-variant-numeric: tabular-nums; }
 .ad-paper .ad-number { text-align: right; font-size: 10.5pt; padding-right: 6pt; font-variant-numeric: tabular-nums; }
@@ -26,7 +28,7 @@
 .ad-paper tr.ad-sign-row td { font-size: 11pt; line-height: 1.5; }
 .ad-paper tr.ad-band-sep td { padding: 0; border-inline: 0; }
 .ad-footnotes {
-  margin-top: 6pt;
+  margin-top: auto;
   padding-top: 4pt;
   border-top: .6pt solid black;
   font-size: 8.5pt;
@@ -50,8 +52,8 @@
   .ad-preview { position: fixed; inset: 0; z-index: 200; display: flex; flex-direction: column; background: #e9eef3; color: #17365d; outline: none; }
   .ad-actions { background: white; padding: 12px 16px; }
   .ad-actions .ad-primary-action { background: #137975; color: white; border-color: #137975; }
-.ad-mode-toggle { display: inline-flex; gap: 2px; }
-.ad-mode-toggle button[aria-pressed="true"] { background: #e2f2f1; border-color: #137975; color: #0d5c59; font-weight: 700; }
+  .ad-mode-toggle { display: inline-flex; gap: 2px; }
+  .ad-mode-toggle button[aria-pressed="true"] { background: #e2f2f1; border-color: #137975; color: #0d5c59; font-weight: 700; }
   .ad-preview .document-viewer { display: flex; flex-direction: column; min-height: 0; flex: 1; }
   .ad-preview .document-viewport { flex: 1; }
   .ad-preview .document-scaled-content { background: transparent; box-shadow: none; }

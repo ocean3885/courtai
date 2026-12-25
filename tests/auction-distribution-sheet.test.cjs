@@ -540,6 +540,8 @@ test('페이지 번호는 총쪽수-현재쪽 형식으로 표시하고 배당�
   const single = prepareCaseForReview(practice(101));
   const singlePages = distributionPages(single, reviewDistribution(single));
   assert.deepEqual(sheetPageNumbers(singlePages), { total: 1, labels: ['1-1'] });
+  const singleXml = section(singlePages);
+  assert.ok(singleXml.includes('<hp:t>1-1</hp:t>'));
 
   const multi = prepareCaseForReview(practice(128));
   multi.propertyLabel = '1. 목록 1\n2. 목록 2\n3. 목록 3\n4. 목록 4';
@@ -548,9 +550,57 @@ test('페이지 번호는 총쪽수-현재쪽 형식으로 표시하고 배당�
     sheetPageNumbers(multiPages),
     { total: 3, labels: ['3-1', '3-2', '3-3', undefined] },
   );
+  const multiXml = section(multiPages);
+  for (const label of ['3-1', '3-2', '3-3']) {
+    assert.ok(multiXml.includes(`<hp:t>${label}</hp:t>`), `missing HWPX page label ${label}`);
+  }
+  assert.ok(!multiXml.includes('<hp:t>3-4</hp:t>'));
+  assert.ok(!multiXml.includes('<hp:t>4-4</hp:t>'));
+
   const perPoolPages = distributionPages(multi, reviewDistribution(multi), undefined, undefined, { multiPoolMode: 'perPool' });
   assert.deepEqual(
     sheetPageNumbers(perPoolPages),
     { total: 5, labels: ['5-1', '5-2', '5-3', '5-4', '5-5', undefined] },
   );
+});
+
+test('각주가 있는 단면 배당표는 HWPX 가용 높이 안으로 실제 축소된다', () => {
+  for (const id of [4, 125, 129]) {
+    const data = prepareCaseForReview(practice(id));
+    const pages = distributionPages(data, reviewDistribution(data));
+    const lastTable = pages.filter(p => 'table' in p).at(-1);
+    const totalRowHeight = lastTable.table.rows.reduce((sum, r) => sum + (r.height ?? 0), 0);
+    assert.ok(lastTable.footnotes?.length > 0, `case ${id} expected footnotes`);
+    assert.ok(totalRowHeight <= 61000, `case ${id} row height ${totalRowHeight} exceeds 61000`);
+  }
+});
+
+test('주석은 표가 중간에서 끝나도 웹 미리보기·인쇄와 HWPX에서 항상 최하단에 배치된다', () => {
+  const fs = require('node:fs');
+  const css = fs.readFileSync('src/app/auction-distribution/distributionPreview.css', 'utf8');
+  assert.match(css, /\.ad-paper\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;/s);
+  assert.match(css, /\.ad-footnotes\s*\{[^}]*margin-top:\s*auto;/s);
+
+  // 반쪽 계속 페이지에 각주가 붙는 사례 28(통합) -> 표와 각주 구분선 사이에 빈 문단 스페이서 삽입
+  const c128 = prepareCaseForReview(practice(128));
+  const p128 = distributionPages(c128, reviewDistribution(c128));
+  const xml128 = section(p128);
+  assert.match(xml128, /<hp:margin[^>]*footer="1417"[^>]*bottom="2834"/);
+  const lastTblEnd = xml128.lastIndexOf('</hp:tbl>');
+  const sepIdx = xml128.indexOf('────────────────────', lastTblEnd);
+  assert.ok(lastTblEnd > 0 && sepIdx > lastTblEnd);
+  const between128 = xml128.slice(lastTblEnd, sepIdx);
+  const spacerCount128 = (between128.match(/<hp:t><\/hp:t>/g) || []).length;
+  assert.ok(spacerCount128 >= 18, `expected >= 18 blank paragraphs on case 128 p2, got ${spacerCount128}`);
+
+  // 가득 찬 단면 페이지(사례 19, 29) -> 불필요한 빈 문단 없음
+  for (const id of [4, 129]) {
+    const data = prepareCaseForReview(practice(id));
+    const xml = section(distributionPages(data, reviewDistribution(data)));
+    const tblEnd = xml.lastIndexOf('</hp:tbl>');
+    const sep = xml.indexOf('────────────────────', tblEnd);
+    const between = xml.slice(tblEnd, sep);
+    const spacerCount = (between.match(/<hp:t><\/hp:t>/g) || []).length;
+    assert.equal(spacerCount, 0, `expected 0 blank paragraphs on full case ${id}, got ${spacerCount}`);
+  }
 });
