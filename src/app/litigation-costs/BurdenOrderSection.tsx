@@ -181,7 +181,7 @@ function OrderEditor({ stage, stages, index, rule, parties, label, change, sides
                 </label>;
               })}
               {!parties.some(p => stage.members[p.id] && (side === 'left' ? isApplicantSideParty(p) : !isApplicantSideParty(p))) &&
-                <p className="text-xs text-slate-500">위 심급 정보에서 참여 당사자를 먼저 선택하세요.</p>}
+                <p className="text-xs text-slate-500">① 사건·비용 입력 탭에서 참여 당사자를 먼저 선택하세요.</p>}
             </div>
           </fieldset>
         ))}
@@ -267,7 +267,7 @@ function OrderEditor({ stage, stages, index, rule, parties, label, change, sides
         선택한 당사자 관계의 항소심·상고심 비용에 적용합니다 (1심 주문은 유지).
       </p>}
       {rule.mode === '원문만 기록' && <p className="rounded bg-amber-50 p-3 text-xs text-amber-900">
-        자동 계산과 PDF 인쇄를 하려면 판결문에 맞는 부담 방식을 선택하세요.
+        자동 계산과 인쇄·HWPX 출력을 하려면 판결문에 맞는 부담 방식을 선택하세요.
       </p>}
       {!paired && !stage.rules.length && <p className="text-sm font-medium text-blue-800">판결문에 맞는 부담 방식을 선택하세요. 선택과 수정 내용은 자동 반영됩니다.</p>}
       {!paired && <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">

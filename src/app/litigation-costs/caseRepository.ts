@@ -11,7 +11,13 @@ const record = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeo
 async function request(url: string, init: RequestInit | undefined, fetcher: Fetcher): Promise<Record<string, unknown> | unknown[]> {
   const response = await fetcher(url, init);
   if (response.status === 401) throw Error('로그인 후 저장 자료를 사용할 수 있습니다.');
-  const result: unknown = await response.json();
+  let result: unknown = null;
+  try {
+    result = await response.json();
+  } catch {
+    if (!response.ok) throw Error('저장 자료 요청을 처리하지 못했습니다.');
+    throw Error('저장 자료 응답의 구조가 올바르지 않습니다.');
+  }
   if (!response.ok) throw Error(record(result) && typeof result.error === 'string' ? result.error : '저장 자료 요청을 처리하지 못했습니다.');
   if (!record(result) && !Array.isArray(result)) throw Error('저장 자료 응답의 구조가 올바르지 않습니다.');
   return result;

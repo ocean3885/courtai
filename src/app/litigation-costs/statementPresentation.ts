@@ -881,6 +881,7 @@ export function buildValueSummaryTable(
       });
     }
   }
+  if (!columns.length) return null;
   const rows: { label: string; cells: (bigint | null)[] }[] = [
     { label: '본소', cells: columns.map(c => c.main) },
     ...(hasCounter ? [{ label: '반소', cells: columns.map(c => c.counter) }] : []),

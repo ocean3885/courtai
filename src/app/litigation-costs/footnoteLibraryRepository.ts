@@ -29,6 +29,7 @@ class FootnoteAuthError extends Error {}
 
 let cachedSnapshot: FootnoteLibrarySnapshot | null = null;
 let inflightRequest: Promise<{ items: FootnoteLibraryItem[]; canManageShared: boolean; isAuthenticated: boolean }> | null = null;
+let cacheEpoch = 0;
 
 export function getCachedFootnoteLibrary(): FootnoteLibrarySnapshot | null {
   return cachedSnapshot;
@@ -39,6 +40,7 @@ export function setCachedFootnoteLibrary(next: {
   canManageShared: boolean;
   isAuthenticated?: boolean;
 }): void {
+  cacheEpoch += 1;
   cachedSnapshot = {
     items: next.items,
     canManageShared: next.canManageShared,
@@ -48,6 +50,7 @@ export function setCachedFootnoteLibrary(next: {
 }
 
 export function clearFootnoteLibraryCache(): void {
+  cacheEpoch += 1;
   cachedSnapshot = null;
   inflightRequest = null;
 }
@@ -146,7 +149,13 @@ function isValidItem(v: unknown): v is FootnoteLibraryItem {
 async function request(url: string, init: RequestInit | undefined, fetcher: Fetcher): Promise<Record<string, unknown>> {
   const response = await fetcher(url, init);
   if (response.status === 401) throw new FootnoteAuthError('로그인 후 주석 라이브러리를 사용할 수 있습니다.');
-  const result: unknown = await response.json();
+  let result: unknown = null;
+  try {
+    result = await response.json();
+  } catch {
+    if (!response.ok) throw Error('주석 라이브러리 요청을 처리하지 못했습니다.');
+    throw Error('주석 라이브러리 응답의 구조가 올바르지 않습니다.');
+  }
   if (!response.ok) {
     throw Error(isRecord(result) && typeof result.error === 'string' ? result.error : '주석 라이브러리 요청을 처리하지 못했습니다.');
   }
@@ -188,17 +197,20 @@ export async function loadAllFootnoteLibrary(
       isAuthenticated: cachedSnapshot.isAuthenticated,
     };
   }
-  if (inflightRequest && fetcher === fetch) {
+  if (!options.force && inflightRequest && fetcher === fetch) {
     return inflightRequest;
   }
 
+  const reqEpoch = cacheEpoch;
   const run = (async () => {
     try {
       const data = await listFootnoteLibrary({ sort: 'popular' }, fetcher);
-      setCachedFootnoteLibrary(data);
+      if (cacheEpoch === reqEpoch) {
+        setCachedFootnoteLibrary(data);
+      }
       return data;
     } catch (error) {
-      if (error instanceof FootnoteAuthError) {
+      if (error instanceof FootnoteAuthError && cacheEpoch === reqEpoch) {
         clearFootnoteLibraryCache();
       }
       throw error;

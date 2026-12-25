@@ -5,8 +5,11 @@ import { restoreLitigationCase } from '@/app/litigation-costs/caseMigration';
 
 type RouteContext = { params: Promise<{ id: string }> };
 
+const PG_INT_MAX = 2_147_483_647;
+
 function validId(id: string): boolean {
-  return /^\d+$/.test(id) && Number.isSafeInteger(Number(id)) && Number(id) > 0;
+  const num = Number(id);
+  return /^\d+$/.test(id) && Number.isSafeInteger(num) && num > 0 && num <= PG_INT_MAX;
 }
 
 export async function GET(request: NextRequest, { params }: RouteContext) {
@@ -37,7 +40,13 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
     const { id } = await params;
     if (!validId(id)) return NextResponse.json({ error: '자료를 찾을 수 없습니다.' }, { status: 404 });
 
-    const data = restoreLitigationCase(await request.json());
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json({ error: '요청 본문의 JSON 형식이 올바르지 않습니다.' }, { status: 400 });
+    }
+    const data = restoreLitigationCase(body);
     if (!data) {
       return NextResponse.json({ error: '저장 자료의 형식이 올바르지 않습니다.' }, { status: 400 });
     }

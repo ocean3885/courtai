@@ -30,7 +30,7 @@ function Workspace() {
         <div className="lc-title">
           <h1 className="text-lg font-bold text-slate-900">소송비용액확정{example && ` · 예시 ${example.no} ${example.title}`}</h1>
           <p className="text-sm text-slate-600">
-            Enter 다음 입력 · Shift + Enter 이전 입력 · Ctrl + S 계정 저장
+            Enter 다음 입력 · Shift + Enter 이전 입력{account !== 'guest' && ' · Ctrl + S 계정 저장'}
           </p>
         </div>
         <div data-case-form>

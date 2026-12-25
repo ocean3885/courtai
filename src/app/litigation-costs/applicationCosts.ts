@@ -207,6 +207,7 @@ export function reviewAutomaticApplicationCosts(costs: Cost[], parties: Party[],
       for (const key of review.unallocatedRelations) result.unallocatedRelations.add(key);
     }
   }
+  if (result.errors.length) result.lines = [];
   return result;
 }
 

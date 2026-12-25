@@ -18,7 +18,8 @@ const record = (v: unknown): v is RecordValue => Boolean(v) && typeof v === 'obj
 const text = (v: unknown, max = 1_000_000) => typeof v === 'string' && v.length <= max;
 const optional = (v: unknown, check: (v: unknown) => boolean) => v === undefined || check(v);
 const amount = (v: unknown) => typeof v === 'string' && (v === '' || /^\d{1,16}$/.test(v));
-const id = (v: unknown) => typeof v === 'string' && v.length > 0 && v.length <= 100;
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype', 'toString', 'valueOf']);
+const id = (v: unknown) => typeof v === 'string' && v.length > 0 && v.length <= 100 && !FORBIDDEN_KEYS.has(v);
 const ids = (v: unknown) => Array.isArray(v) && v.length <= 500 && v.every(id) && new Set(v).size === v.length;
 const oneOf = (...values: string[]) => (v: unknown) => typeof v === 'string' && values.includes(v);
 const dictionary = (v: unknown, check: (v: unknown) => boolean) => record(v) && Object.keys(v).length <= 500 && Object.entries(v).every(([key, value]) => id(key) && check(value));
@@ -220,6 +221,10 @@ export function parseLitigationCostCaseData(value: unknown): LitigationCostCaseD
       method: '', evidence: '', title: '', ...cost,
       ...(cost.application ? { application: { ...cost.application, opponentIds: cost.application.opponentIds ?? [] } } : {}) };
   };
+  const normalizeRule = (rule: Rule): Rule => ({
+    ...rule, mode: rule.mode ?? '', n: rule.n ?? '', d: rule.d ?? '',
+    scope: rule.scope ?? '', claim: rule.claim ?? '', leftMethod: rule.leftMethod ?? '', rightMethod: rule.rightMethod ?? '',
+  });
   return { schemaVersion: 1, court: v.court as string, caseNumber: v.caseNumber as string,
     applicationDate: v.applicationDate as string, parties: v.parties as Party[],
     stages: (v.stages as Stage[]).map((stage, index) => ({
@@ -228,8 +233,8 @@ export function parseLitigationCostCaseData(value: unknown): LitigationCostCaseD
       members: Object.fromEntries(Object.entries(stage.members || {}).map(([id, member]) =>
         [id, { ...member, role: member.role ?? '', number: member.number ?? '', value: member.value ?? '', counterRole: member.counterRole ?? '' } as Member])),
       costs: (stage.costs || []).map(normalizeCost),
-      rules: (stage.rules || []).map(rule => ({ ...rule, mode: rule.mode ?? '', n: rule.n ?? '', d: rule.d ?? '',
-        scope: rule.scope ?? '', claim: rule.claim ?? '', leftMethod: rule.leftMethod ?? '', rightMethod: rule.rightMethod ?? '' } as Rule)),
+      rules: (stage.rules || []).map(normalizeRule),
+      ...(stage.omittedRules ? { omittedRules: stage.omittedRules.map(normalizeRule) } : {}),
     })), applicationCosts: (v.applicationCosts as unknown[]).map(normalizeCost),
     ...(v.statementNotes ? { statementNotes: v.statementNotes as StatementNotes } : {}) };
 }

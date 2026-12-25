@@ -741,7 +741,7 @@ export function CostEditor({ cost: c, stage: s, parties, stages, label, update, 
       </details>}
 
       {showAllocation && !showExpense && appealDelivery && (separateClaims || directionalAppeal) && <p className="text-xs text-slate-600">
-        청구별·불복분별 부담 주문이 있습니다. 송달료가 특정 청구나 불복분에만 발생했다면 ① 지출 비용 입력의 ‘청구별·불복분별 비용 구분’에서 확인하세요.
+        청구별·불복분별 부담 주문이 있습니다. 송달료가 특정 청구나 불복분에만 발생했다면 ① 사건·비용 입력의 ‘청구별·불복분별 비용 구분’에서 확인하세요.
       </p>}
 
       {showExpense && showClaim && !appealDelivery && (

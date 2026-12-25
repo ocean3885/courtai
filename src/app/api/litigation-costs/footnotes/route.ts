@@ -85,7 +85,13 @@ export async function POST(request: NextRequest) {
     const user = await getUserFromRequest(request);
     if (!user) return NextResponse.json({ error: '인증이 필요합니다.' }, { status: 401 });
 
-    const input = parseFootnoteLibraryInput(await request.json());
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json({ error: '요청 본문의 JSON 형식이 올바르지 않습니다.' }, { status: 400 });
+    }
+    const input = parseFootnoteLibraryInput(body);
     if (input.scope === 'shared' && user.role !== 'ADMIN') {
       return NextResponse.json({ error: '공용 주석은 관리자만 등록할 수 있습니다.' }, { status: 403 });
     }

@@ -48,6 +48,7 @@ const formatAppealWon = (value: string, selected: boolean): string =>
   !selected ? '0원' : /^\d{1,16}$/.test(value) ? `${formatWon(BigInt(value))}원` : '미입력';
 
 function distributeColumnWidths(totalWidth: number, firstColWidth: number, dataCols: number): number[] {
+  if (dataCols <= 0) return [totalWidth];
   const remaining = totalWidth - firstColWidth;
   const base = Math.floor(remaining / dataCols);
   const widths = [firstColWidth];
@@ -354,7 +355,7 @@ function buildFormulaParagraphs(formula: string, parts: FormulaParts | undefined
   if (activeCount <= 1) {
     const body = [
       parts.forward || '0',
-      parts.reverse ? ` − ${parts.reverse}` : '',
+      parts.reverse ? ` − ${parts.reverse.includes(' + ') ? `(${parts.reverse})` : parts.reverse}` : '',
       parts.application ? ` + ${parts.application}` : '',
     ].join('');
     const text = parts.negative ? `=−(${body})` : `=${body}`;
@@ -380,11 +381,15 @@ function buildFormulaParagraphs(formula: string, parts: FormulaParts | undefined
 }
 
 export function costStatementHwpxFilename(caseNumber: string, fallbackPartyName = ''): string {
-  const cleaned = (caseNumber.trim() || fallbackPartyName.trim() || '사건')
-    .replace(/[\\/:*?"<>|\u0000-\u001F]+/g, '_')
-    .replace(/\s+/g, ' ')
-    .trim();
-  return `소송비용계산서_${cleaned || '사건'}.hwpx`;
+  const sanitize = (raw: string) =>
+    raw
+      .replace(/[\\/:*?"<>|\u0000-\u001F]+/g, '_')
+      .replace(/\s+/g, ' ')
+      .replace(/^[._\s]+|[._\s]+$/g, '')
+      .slice(0, 60)
+      .replace(/^[._\s]+|[._\s]+$/g, '');
+  const cleaned = sanitize(caseNumber) || sanitize(fallbackPartyName) || '사건';
+  return `소송비용계산서_${cleaned}.hwpx`;
 }
 
 export function buildCostStatementHwpx({

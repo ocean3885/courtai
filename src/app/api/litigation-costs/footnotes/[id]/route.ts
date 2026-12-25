@@ -11,8 +11,11 @@ import {
 
 type RouteContext = { params: Promise<{ id: string }> };
 
+const PG_INT_MAX = 2_147_483_647;
+
 function validId(id: string): boolean {
-  return /^\d+$/.test(id) && Number.isSafeInteger(Number(id)) && Number(id) > 0;
+  const num = Number(id);
+  return /^\d+$/.test(id) && Number.isSafeInteger(num) && num > 0 && num <= PG_INT_MAX;
 }
 
 const SELECT_COLUMNS =
@@ -44,21 +47,30 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
     const target = await loadEditableTarget(id, user);
     if ('error' in target) return target.error;
 
-    const input = parseFootnoteLibraryInput(await request.json());
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json({ error: '요청 본문의 JSON 형식이 올바르지 않습니다.' }, { status: 400 });
+    }
+    const input = parseFootnoteLibraryInput(body);
     if (input.scope === 'shared' && user.role !== 'ADMIN') {
       return NextResponse.json({ error: '공용 주석은 관리자만 등록·변경할 수 있습니다.' }, { status: 403 });
     }
 
+    const isAdmin = user.role === 'ADMIN';
     const row = (await query<FootnoteLibraryRow>(
       `
         UPDATE litigation_footnote_library
         SET scope = $1, category = $2, title = $3, content = $4, tags = $5, source_ref = $6,
+            user_id = CASE WHEN scope = 'shared' AND $1 = 'personal' THEN $9 ELSE user_id END,
             updated_at = CURRENT_TIMESTAMP
-        WHERE id = $7
+        WHERE id = $7 AND ((scope = 'shared' AND $8::boolean) OR (scope = 'personal' AND user_id = $9))
         RETURNING ${SELECT_COLUMNS}
       `,
-      [input.scope, input.category, input.title, input.content, input.tags, input.sourceRef, id],
+      [input.scope, input.category, input.title, input.content, input.tags, input.sourceRef, id, isAdmin, user.id],
     )).rows[0];
+    if (!row) return NextResponse.json({ error: '주석을 찾을 수 없습니다.' }, { status: 404 });
 
     return NextResponse.json({
       item: formatFootnoteLibraryRow(row, user),
@@ -83,7 +95,13 @@ export async function DELETE(request: NextRequest, { params }: RouteContext) {
     const target = await loadEditableTarget(id, user);
     if ('error' in target) return target.error;
 
-    await query('DELETE FROM litigation_footnote_library WHERE id = $1', [id]);
+    const isAdmin = user.role === 'ADMIN';
+    const deleted = await query(
+      `DELETE FROM litigation_footnote_library
+       WHERE id = $1 AND ((scope = 'shared' AND $2::boolean) OR (scope = 'personal' AND user_id = $3))`,
+      [id, isAdmin, user.id],
+    );
+    if (!deleted.rowCount) return NextResponse.json({ error: '주석을 찾을 수 없습니다.' }, { status: 404 });
     return NextResponse.json({ id: Number(id), message: '삭제되었습니다.' });
   } catch (error) {
     console.error('Footnote library delete error:', error);

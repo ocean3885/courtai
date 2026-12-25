@@ -243,8 +243,8 @@ export type FeeLimitDetail = {
 
 export function resolveFeeLimit(cost: Cost, feeBasis: bigint | null): FeeLimitDetail | null {
   if (feeBasis === null) return null;
-  const afterLimit = ordinaryFeeLimit(feeBasis);
   const fr = cost.feeReduction;
+  const afterLimit = feeBasis === zero && fr?.beforeValue ? zero : ordinaryFeeLimit(feeBasis);
   let beforeValue: bigint | undefined;
   let beforeLimit: bigint | undefined;
   let baseLimit = afterLimit;
@@ -951,6 +951,12 @@ export function reviewCosts(stages: Stage[], parties: Party[]) {
         if (stampIssue) throw Error(stampIssue);
         const owners = costOwnerIds(c);
         if (!owners.length) throw Error('이 비용에 해당하는 당사자를 선택하세요.');
+        if (owners.length > 1) {
+          const ownerParties = owners.map(id => parties.find(p => p.id === id)).filter((p): p is Party => Boolean(p));
+          if (ownerParties.some(isApplicantSideParty) && ownerParties.some(p => !isApplicantSideParty(p))) {
+            throw Error('공동 지출은 같은 측(신청인 측 또는 피신청인 측) 당사자끼리만 지정할 수 있습니다.');
+          }
+        }
         if (c.kind === '변호사보수') {
           const keys = owners.flatMap(id => feeOwnerKeys(s, c.claim, id));
           if (keys.some(key => feeOwners.has(key))) {

@@ -1,6 +1,8 @@
 'use client';
 
+import Link from 'next/link';
 import { PartyGrid } from './PartyGrid';
+import { clearFootnoteLibraryCache } from './footnoteLibraryRepository';
 import { partyLimit, partyNumber, pasteParties } from './partyBatch';
 import type { ClipboardEvent } from 'react';
 import { StageOverview } from './StageOverview';
@@ -533,13 +535,18 @@ export default function PartyForm({
       }
       if (document.querySelector('[role="dialog"]') || preview || savedModalOpen) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's' && !event.altKey && !event.shiftKey) {
+        if (account === 'guest') return;
         event.preventDefault();
         if (!event.repeat) document.getElementById('lc-save')?.click();
       }
     }
     window.addEventListener('keydown', shortcut);
     return () => window.removeEventListener('keydown', shortcut);
-  }, [preview, savedModalOpen]);
+  }, [preview, savedModalOpen, account]);
+
+  useEffect(() => {
+    clearFootnoteLibraryCache();
+  }, [account]);
 
   function inspect(issue: InputIssue) {
     setShowIssues(false);
@@ -838,7 +845,7 @@ export default function PartyForm({
 
   function saveStatementNotes(notes: StatementNotes) {
     setStatementNotes(notes);
-    if (activeExample && recordId === null) return;
+    if (account === 'guest' || (activeExample && recordId === null)) return;
     void saveCurrentCase(notes);
   }
 
@@ -1709,6 +1716,14 @@ export default function PartyForm({
           })}
         </nav>}
       </div>
+      {account === 'guest' && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[#dce2e8] bg-[#f4f6f8] px-3 py-1.5 text-xs text-[#4b6086]">
+          <span>
+            <Link href="/auth/login" className="font-semibold text-[#137975] underline">로그인</Link>
+            하면 사건을 저장할 수 있습니다. 비회원 입력은 이 화면에서만 유지됩니다.
+          </span>
+        </div>
+      )}
       <details className="lc-progress">
         <summary>진행 현황 · 당사자 {parties.length}명 · 심급 {stages.length}개 · 비용 {stages.reduce((n, s) => n + s.costs.length, applicationCosts.length)}건
           {' · '}{summary.issues.length ? `확인 필요 ${summary.issues.length}건` : summary.ready ? '계산 가능' : '입력 중'}</summary>
@@ -2016,7 +2031,7 @@ export default function PartyForm({
         data-pane={stages.some(s => s.id === pane) ? 'stage' : pane} className="scroll-mt-40 space-y-4">
         <div className="rounded-xl border border-blue-200 bg-blue-50/40 p-4">
           <h2 id="cost-inputs-title" className="text-xl font-bold text-slate-900">① 사건·당사자·지출비용</h2>
-          <p className="mt-1 text-sm text-slate-600">참여 당사자와 심급별 지출 내역을 입력하세요. 판결의 부담 기준은 ②에서 따로 정합니다.{!example && ' 작성 중에도 저장할 수 있습니다.'}</p>
+          <p className="mt-1 text-sm text-slate-600">참여 당사자와 심급별 지출 내역을 입력하세요. 판결의 부담 기준은 ②에서 따로 정합니다.{!example && account !== 'guest' && ' 작성 중에도 저장할 수 있습니다.'}</p>
         </div>
       {/* 1. 사건·당사자 */}
       <Section id="cost-parties" title="사건·당사자" open>
@@ -2641,6 +2656,7 @@ export default function PartyForm({
         </div>
         <CostReview preview={preview} onPreviewChange={setPreview} parties={parties} stages={stages} applicationCosts={applicationCosts}
           applicationCourt={court} applicationCaseNumber={caseNumber} label={label} onGoToExpense={goToExpense}
+          isGuest={account === 'guest'}
           statementNotes={statementNotes} onStatementNotesChange={example ? undefined : saveStatementNotes}
           onGoToOrders={() => goToStep('cost-orders')} onGoToApplication={() => goToStep('cost-inputs', 'cost-application')}
           onGoToApplicationBasis={() => goToStep('cost-orders', 'application-burden')} />

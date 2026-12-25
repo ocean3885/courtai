@@ -39,6 +39,7 @@ type Props = {
   onGoToApplicationBasis: () => void;
   statementNotes?: StatementNotes;
   onStatementNotesChange?: (notes: StatementNotes) => void;
+  isGuest?: boolean;
 };
 
 const heading = 'mb-2 text-base font-bold text-slate-900';
@@ -472,7 +473,7 @@ function StatementTextEditor({ title, initialText, requireText = false, onApply,
 }
 
 export function CostReview({ preview, onPreviewChange, parties, stages, applicationCosts, applicationCourt, applicationCaseNumber, label, onGoToExpense,
-  onGoToOrders, onGoToApplication, onGoToApplicationBasis, statementNotes, onStatementNotesChange }: Props) {
+  onGoToOrders, onGoToApplication, onGoToApplicationBasis, statementNotes, onStatementNotesChange, isGuest = false }: Props) {
   const [localPreview, setLocalPreview] = useState(false);
   const showStatementModal = preview ?? localPreview;
   const setShowStatementModal = onPreviewChange ?? setLocalPreview;
@@ -825,7 +826,7 @@ export function CostReview({ preview, onPreviewChange, parties, stages, applicat
                   <StatementTextEditor title={title} initialText={note.text} requireText
                     onCancel={() => setActiveEdit(null)}
                     onApply={text => updateCustomFootnotes(customFootnotes.map(item => item.id === note.id ? { ...item, text } : item))}
-                    onSaveToLibrary={text => {
+                    onSaveToLibrary={isGuest ? undefined : text => {
                       updateCustomFootnotes(customFootnotes.map(item => item.id === note.id ? { ...item, text } : item));
                       setFootnoteLibraryModal({ mode: 'create', content: text, autoInsert: false });
                     }}
@@ -837,7 +838,7 @@ export function CostReview({ preview, onPreviewChange, parties, stages, applicat
           {onStatementNotesChange && (activeEdit === 'new-footnote' ? (
             <StatementTextEditor title="새 주석" initialText="" requireText onCancel={() => setActiveEdit(null)}
               onApply={text => updateCustomFootnotes([...customFootnotes, { id: crypto.randomUUID(), text }])}
-              onSaveToLibrary={text => {
+              onSaveToLibrary={isGuest ? undefined : text => {
                 setActiveEdit(null);
                 setFootnoteLibraryModal({ mode: 'create', content: text, autoInsert: true });
               }} />
@@ -857,6 +858,7 @@ export function CostReview({ preview, onPreviewChange, parties, stages, applicat
       {footnoteLibraryModal && onStatementNotesChange && (
         <FootnoteLibraryModal
           initialView={footnoteLibraryModal}
+          isGuest={isGuest}
           existingTexts={customFootnotes.map(note => note.text.trim()).filter(Boolean)}
           canInsertMore={customFootnoteLimit > customFootnotes.length}
           onInsert={text => updateCustomFootnotes([...customFootnotes, { id: crypto.randomUUID(), text }])}

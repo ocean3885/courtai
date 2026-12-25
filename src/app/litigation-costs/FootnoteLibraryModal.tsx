@@ -33,6 +33,7 @@ type Props = {
   initialView: FootnoteLibraryModalInitialView;
   existingTexts: string[];
   canInsertMore: boolean;
+  isGuest?: boolean;
   onInsert: (text: string) => void;
   onClose: () => void;
 };
@@ -66,20 +67,21 @@ export function FootnoteLibraryModal({
   initialView,
   existingTexts,
   canInsertMore,
+  isGuest = false,
   onInsert,
   onClose,
 }: Props) {
   const [initialCache] = useState(() => getCachedFootnoteLibrary());
-  const [view, setView] = useState<'browse' | 'form'>(initialView.mode === 'create' ? 'form' : 'browse');
+  const [view, setView] = useState<'browse' | 'form'>(initialView.mode === 'create' && !isGuest ? 'form' : 'browse');
   const [form, setForm] = useState<FormState>(() => {
     const defaultScope: FootnoteScope = initialCache?.canManageShared ? 'shared' : 'personal';
-    return initialView.mode === 'create' ? blankForm(initialView, defaultScope) : blankForm(undefined, defaultScope);
+    return initialView.mode === 'create' && !isGuest ? blankForm(initialView, defaultScope) : blankForm(undefined, defaultScope);
   });
   const scopeTouchedRef = useRef(false);
 
   const [allItems, setAllItems] = useState<FootnoteLibraryItem[]>(() => initialCache?.items ?? []);
   const [canManageShared, setCanManageShared] = useState(() => initialCache?.canManageShared ?? false);
-  const [isAuthenticated, setIsAuthenticated] = useState(() => initialCache?.isAuthenticated ?? true);
+  const [isAuthenticated, setIsAuthenticated] = useState(() => initialCache?.isAuthenticated ?? !isGuest);
   const [loading, setLoading] = useState(() => !initialCache);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -127,6 +129,9 @@ export function FootnoteLibraryModal({
         setAllItems(result.items);
         setCanManageShared(result.canManageShared);
         setIsAuthenticated(result.isAuthenticated);
+        if (!result.isAuthenticated) {
+          setView('browse');
+        }
         if (result.canManageShared && !scopeTouchedRef.current) {
           setForm(prev => (prev.editingId === null ? { ...prev, scope: 'shared' } : prev));
         }
@@ -329,7 +334,7 @@ export function FootnoteLibraryModal({
             <h3 className="text-base font-bold text-slate-900">주석 라이브러리</h3>
             <p className="text-xs text-slate-600">
               {isAuthenticated
-                ? '자주 쓰는 계산서 주석을 DB에 저장하고 검색해 현재 사건에 바로 추가할 수 있습니다.'
+                ? '자주 쓰는 계산서 주석을 계정에 저장하고 검색해 현재 사건에 바로 추가할 수 있습니다.'
                 : '공용 주석을 검색해 현재 사건에 바로 추가할 수 있습니다. 개인 주석 등록·관리는 로그인 후 이용할 수 있습니다.'}
             </p>
           </div>
@@ -456,7 +461,7 @@ export function FootnoteLibraryModal({
                 <div className="rounded-lg border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-600">
                   <p>조건에 맞는 저장된 주석이 없습니다.</p>
                   <p className="mt-1 text-xs text-slate-500">
-                    상단의 ‘+ 새 주석 등록’ 버튼이나 계산서 주석 입력란의 ‘라이브러리에 저장’으로 축적할 수 있습니다.
+                    상단의 ‘+ 새 주석 등록’ 버튼이나 계산서 주석 입력란의 ‘라이브러리 추가’로 축적할 수 있습니다.
                   </p>
                 </div>
               ) : (

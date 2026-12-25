@@ -167,7 +167,7 @@ test('비고 연속 자동 저장은 첫 사건을 한 번만 만들고 같은 �
   clickText(f.render(), '다음 · ② 부담주문 입력 →');
   clickText(f.render(), '③ 계산 결과 확인 →');
   cursor = 0;
-  const review = nodes(loaded.exports.default(), n => n.type?.name === 'CostReview')[0];
+  const review = nodes(loaded.exports.default({ account: 'user-1' }), n => n.type?.name === 'CostReview')[0];
   assert(review);
   const requests = [];
   let finishCreate;

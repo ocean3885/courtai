@@ -26,7 +26,13 @@ export async function POST(request: NextRequest) {
     const userId = await getUserIdFromRequest(request);
     if (!userId) return NextResponse.json({ error: '인증이 필요합니다.' }, { status: 401 });
 
-    const data = restoreLitigationCase(await request.json());
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json({ error: '요청 본문의 JSON 형식이 올바르지 않습니다.' }, { status: 400 });
+    }
+    const data = restoreLitigationCase(body);
     if (!data) {
       return NextResponse.json({ error: '저장 자료의 형식이 올바르지 않습니다.' }, { status: 400 });
     }

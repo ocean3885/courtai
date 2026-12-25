@@ -175,7 +175,6 @@ export function CostStatementModal({
   parties,
   stages,
   applicationCosts,
-  applicationCourt,
   applicationCaseNumber,
   label,
   onClose,
@@ -186,6 +185,7 @@ export function CostStatementModal({
   const caseNumber = caseNumberOverride ?? applicationCaseNumber ?? '';
   const [zoom, setZoom] = useState(100);
   const [isEditingCaseNumber, setIsEditingCaseNumber] = useState(false);
+  const [hwpxError, setHwpxError] = useState('');
 
   const calculation = suppliedCalculation ?? calculateLitigationCosts(parties, stages, applicationCosts);
   const issue = partialStatementIssue(stages, calculation);
@@ -232,7 +232,6 @@ export function CostStatementModal({
   const burdenLines = buildStatementBurdenLines(stages, parties, label);
 
   const missing = [
-    applicationCourt !== undefined && !applicationCourt.trim() && '신청 법원',
     !caseNumber.trim() && '신청사건번호',
     ...stages.filter(stage => !stage.number?.trim()).map(stage => (stage.level || '본안') + ' 사건번호'),
     parties.some(party => !party.name.trim()) && '당사자명',
@@ -243,25 +242,30 @@ export function CostStatementModal({
   };
 
   const handleDownloadHwpx = () => {
-    const bytes = buildCostStatementHwpx({
-      parties,
-      stages,
-      applicationCosts,
-      caseNumber,
-      label,
-      calculation,
-      statementNotes,
-    });
-    const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-    const blob = new Blob([buffer], { type: 'application/hwp+zip' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = costStatementHwpxFilename(caseNumber, applicants[0] ? label(applicants[0]) : '');
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    try {
+      const bytes = buildCostStatementHwpx({
+        parties,
+        stages,
+        applicationCosts,
+        caseNumber,
+        label,
+        calculation,
+        statementNotes,
+      });
+      const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+      const blob = new Blob([buffer], { type: 'application/hwp+zip' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = costStatementHwpxFilename(caseNumber, applicants[0] ? label(applicants[0]) : '');
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+      setHwpxError('');
+    } catch {
+      setHwpxError('HWPX 파일을 만들지 못했습니다. 입력값을 확인한 뒤 다시 시도하세요.');
+    }
   };
 
   return (
@@ -386,6 +390,9 @@ export function CostStatementModal({
         </p>}
         {statement.needsReview && <p role="status" className="no-print border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900">
           산출 근거가 바뀐 편집 문구가 있습니다. 계산 결과 화면에서 해당 문구를 확인할 수 있습니다.
+        </p>}
+        {hwpxError && <p role="alert" className="no-print border-b border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">
+          {hwpxError}
         </p>}
 
         {/* 문서 본문 영역 (출력 대상) */}
