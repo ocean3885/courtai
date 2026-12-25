@@ -893,9 +893,16 @@ export function buildValueSummaryTable(
 export function subjectParticle(name: string): string {
   const cleaned = name.replace(/\([^)]*\)\s*$/, '').trim() || name.trim();
   if (!cleaned) return '이(가)';
+  const ch = cleaned[cleaned.length - 1];
   const last = cleaned.charCodeAt(cleaned.length - 1);
   if (last >= 0xac00 && last <= 0xd7a3) {
     return (last - 0xac00) % 28 !== 0 ? '이' : '가';
+  }
+  if (/[A-Za-z]/.test(ch)) {
+    return /[LMNRlmnr]/.test(ch) ? '이' : '가';
+  }
+  if (/[0-9]/.test(ch)) {
+    return /[013678]/.test(ch) ? '이' : '가';
   }
   return '이(가)';
 }

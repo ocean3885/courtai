@@ -426,7 +426,27 @@
   .lc-examples header { display: flex; align-items: center; justify-content: space-between; font-size: 16px; font-weight: bold; }
   .lc-examples .lc-search, .lc-categories { display: flex; gap: 6px; margin: 10px 14px; }
   .lc-examples .lc-search input { flex: 1; }
-  .lc-examples .lc-categories { margin-top: 0; flex-wrap: wrap; }
+  .lc-examples .lc-categories { margin-top: 0; flex-wrap: wrap; align-items: center; }
+  .lc-filter-sep { width: 1px; height: 18px; background: #cbd5e1; margin-inline: 2px; }
+  .lc-examples .lc-diff-btn {
+    padding: 2px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.5;
+    border: 1px solid #cbd5e1;
+    background: white;
+    color: #475569;
+  }
+  .lc-examples .lc-diff-btn[data-level="기초"]:enabled:hover { background: #f1f5f9; border-color: #94a3b8; color: #334155; }
+  .lc-examples .lc-diff-btn[data-level="실무"]:enabled:hover { background: #e2f2f1; border-color: #5ea8a3; color: #0d5c59; }
+  .lc-examples .lc-diff-btn[data-level="심화"]:enabled:hover { background: #fff4e5; border-color: #e6a952; color: #9a4a00; }
+  .lc-examples .lc-diff-btn[aria-pressed="true"][data-level="기초"],
+  .lc-examples .lc-diff-btn[aria-pressed="true"][data-level="기초"]:enabled:hover { background: #475569; border-color: #475569; color: white; }
+  .lc-examples .lc-diff-btn[aria-pressed="true"][data-level="실무"],
+  .lc-examples .lc-diff-btn[aria-pressed="true"][data-level="실무"]:enabled:hover { background: #0f766e; border-color: #0f766e; color: white; }
+  .lc-examples .lc-diff-btn[aria-pressed="true"][data-level="심화"],
+  .lc-examples .lc-diff-btn[aria-pressed="true"][data-level="심화"]:enabled:hover { background: #b45309; border-color: #b45309; color: white; }
   .lc-example-list { overflow: auto; margin: 0 14px 12px; border: 1px solid var(--line); overscroll-behavior: contain; }
   .lc-example-row { display: grid; grid-template-columns: 44px 1fr 80px 86px 68px; align-items: center; text-align: center; border-bottom: 1px solid var(--line); padding: 8px 4px; }
   .lc-example-row > :nth-child(2) { text-align: left; }
@@ -434,6 +454,18 @@
   .lc-example-head { background: #506581; color: white; position: sticky; top: 0; }
   a.lc-example-row { scroll-margin-top: 48px; }
   a.lc-example-row:hover, a.lc-example-row:focus-visible { background: var(--tint); outline: 1px solid var(--accent); outline-offset: -1px; }
+  .lc-diff {
+    display: inline-block;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.5;
+    border: 1px solid transparent;
+  }
+  .lc-diff[data-level="기초"] { background: #f1f5f9; border-color: #cbd5e1; color: #334155; }
+  .lc-diff[data-level="실무"] { background: #e2f2f1; border-color: #99cdc9; color: #0d5c59; }
+  .lc-diff[data-level="심화"] { background: #fff4e5; border-color: #f0c27d; color: #9a4a00; }
   @media (max-width: 640px) {
     .lc-example-row { grid-template-columns: 32px repeat(3, 1fr); gap: 4px; }
     .lc-example-row > :nth-child(2) { grid-column: 2 / -1; }

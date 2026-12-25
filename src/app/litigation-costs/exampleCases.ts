@@ -52,8 +52,35 @@ export function basic(kind: 'win' | 'loss' | 'ratio' | 'small' | 'offset') {
   return data;
 }
 
-export function multiple(kind: 'equal' | 'ratio' | 'matrix' | 'outside') {
+export function multiple(kind: 'equal' | 'ratio' | 'matrix' | 'outside' | 'split') {
   if (kind === 'equal') return draft(instance(0, plaintiff, ['A', 'B', 'C']));
+  if (kind === 'split') {
+    const s = instance(0, plaintiff, ['A', 'B', 'C']);
+    s.value = '60000000';
+    s.useIndividualValues = true;
+    s.members.a.value = '60000000';
+    s.members.A.value = '30000000';
+    s.members.B.value = '20000000';
+    s.members.C.value = '10000000';
+    s.rules = [
+      order('rA', plaintiff, ['A'], '1심 비용', 0),
+      order('rB', plaintiff, ['B'], '1심 비용', 4),
+      order('rC', plaintiff, ['C'], '1심 비용', 10),
+    ];
+    s.costs = [
+      expense('fee_a', plaintiff, 4200000, '변호사보수', { opponentMethod: '안분' }),
+      expense('stamp_a', plaintiff, 247500, '인지대', { opponentMethod: '안분' }),
+      expense('deliv_a', plaintiff, 90000, '송달료', { opponentMethod: '균분' }),
+      expense('fee_bc', ['B', 'C'], 2400000, '변호사보수', { method: '안분', opponentMethod: '균분' }),
+    ];
+    const data = draft(s);
+    data.parties[3] = { id: 'C', name: 'C', group: '신청외', side: '피신청인측' };
+    data.applicationCosts = [
+      expense('app_stamp', plaintiff, 900, '인지대'),
+      expense('app_deliv', plaintiff, 26000, '송달료'),
+    ];
+    return data;
+  }
   const s = instance(0, ['a', 'b'], kind === 'matrix' ? ['A', 'B'] : defendant);
   s.useIndividualValues = true;
   s.members.a.value = '10000000';
@@ -116,6 +143,8 @@ export function appeal(kind: 'single' | 'both' | 'partial' | 'new' | 'total' | '
     second.counterFeeMode = '합산';
     second.appealCounterMode = 'new';
     second.appealCounterFiling = { plaintiffIds: ['A'], defendantIds: ['a'], value: '5000000', number: '' };
+    second.members.a.counterRole = '반소피고';
+    second.members.A.counterRole = '반소원고';
     second.costs[0].claim = '공통';
     second.costs[0].claimSplit = '소가 비율';
     second.costs.push(expense('filing', defendant, 25000, '인지대', { stampEntry: 'counter-filing', claim: '반소' }));
@@ -133,10 +162,82 @@ export function appeal(kind: 'single' | 'both' | 'partial' | 'new' | 'total' | '
   last.members.a.role = '피상고인';
   last.members.A.role = '상고인';
   last.costs.push(expense('finalStamp', defendant, 145000, '인지대', { stampEntry: 'cassation-total', claim: '공통' }));
-  if (kind === 'later') first.rules[0].mode = '각자 부담';
-  else { first.rules = []; first.orderInput = 'inherit'; }
+  if (kind === 'later') {
+    first.rules[0].mode = '각자 부담';
+    first.rules[0].n = '';
+    first.rules[0].d = '';
+  } else { first.rules = []; first.orderInput = 'inherit'; }
   second.rules = [];
   second.orderInput = 'inherit';
   last.rules = [order('r2', plaintiff, defendant, kind === 'later' ? '항소 이후 총비용' : '소송총비용', 4)];
   return draft(first, second, last);
+}
+
+export function advanced(kind: 'reduction' | 'expansion' | 'each-appeal') {
+  if (kind === 'reduction') {
+    const s = instance(0);
+    s.value = '50000000';
+    s.costs = [
+      expense('fee0', plaintiff, 3000000, '변호사보수', {
+        opponentMethod: '균분',
+        feeReduction: { beforeValue: '100000000', discretionaryRate: { n: '1', d: '2' } },
+      }),
+      expense('delivery0', plaintiff, 52000, '송달료', {
+        deliveryDetail: { incurred: '32000', decision: '16000', mobile: '4000' },
+      }),
+    ];
+    const data = draft(s);
+    data.applicationCosts.push(expense('application', plaintiff, 900, '인지대'));
+    data.statementNotes = {
+      overrides: {},
+      customFootnotes: [
+        { id: 'fn-reduction', text: '일부 소취하로 감축된 소가 차액(5,000만 원)의 보수 한도에 재량감액 1/2을 적용했습니다.' },
+      ],
+    };
+    return data;
+  }
+
+  const first = instance(0);
+  const second = instance(1);
+  if (kind === 'expansion') {
+    second.value = '20000000';
+    second.appealValues = { main: {
+      appellantSide: '피고',
+      plaintiff: { partyIds: [], amount: '' },
+      defendant: { partyIds: ['A'], amount: '20000000' },
+    } };
+    second.members.a.role = '피항소인';
+    second.members.A.role = '항소인';
+    second.claimExpansions = [
+      { id: 'exp1', claim: '본소', partyId: 'a', before: '30000000', after: '50000000' },
+    ];
+    second.costs = [
+      expense('fee1', plaintiff, 2500000, '변호사보수', { opponentMethod: '균분' }),
+      expense('expStamp', plaintiff, 121500, '인지대', { stampEntry: 'expansion', expansionId: 'exp1', claim: '본소' }),
+    ];
+    return draft(first, second);
+  }
+
+  // each-appeal: 각자의 항소로 인한 비용 부담 특칙
+  first.rules[0] = order('r0', plaintiff, defendant, '1심 비용', 3);
+  second.value = '30000000';
+  second.appealValues = { main: {
+    appellantSide: '양측',
+    plaintiff: { partyIds: ['a'], amount: '10000000' },
+    defendant: { partyIds: ['A'], amount: '20000000' },
+  } };
+  second.members.a.role = '항소인 겸 피항소인';
+  second.members.A.role = '항소인 겸 피항소인';
+  second.costs = [
+    expense('fee1a', plaintiff, 1800000, '변호사보수', { opponentMethod: '균분' }),
+    expense('stamp1a', plaintiff, 67500, '인지대', { stampEntry: 'appeal-total', claim: '공통' }),
+    expense('deliv1a', plaintiff, 40000, '송달료'),
+    expense('fee1A', defendant, 1200000, '변호사보수', { opponentMethod: '균분' }),
+    expense('stamp1A', defendant, 130500, '인지대', { stampEntry: 'appeal-total', claim: '공통' }),
+  ];
+  second.rules = [{
+    id: 'r1', left: [...plaintiff], right: [...defendant], scope: '항소심 비용', claim: '',
+    leftMethod: '균분', rightMethod: '균분', mode: '각자의 항소로 인한 비용 부담', n: '', d: '',
+  }];
+  return draft(first, second);
 }

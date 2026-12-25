@@ -18,7 +18,7 @@ test('사례 선택 목록은 고유 주소와 판결 주문, 분류, 검색어�
   assert.deepEqual(searchExamples('본소에대한부분', '본소·반소').map(row => row.id), ['counter-separate']);
   assert.deepEqual(searchExamples('각자 부담').map(row => row.id), ['after-appeal']);
   assert.deepEqual(searchExamples('공동으로').map(row => row.id), ['partial-counter']);
-  assert.equal(searchExamples('상고심', '기본사건').length, 0);
+  assert.equal(searchExamples('상고심', '단독 1심').length, 0);
 });
 
 for (const row of examples) {

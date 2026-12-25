@@ -10,7 +10,7 @@ import { StageOverview } from './StageOverview';
 import { suggestAmounts, individualPatch } from './allocationReuse';
 import { PriorAllocation } from './PriorAllocation';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { moveField, readBackup, workspaceSummary, type InputIssue } from './workspaceTools';
+import { moveField, workspaceSummary, type InputIssue } from './workspaceTools';
 import type { LitigationCostCaseData } from '@/lib/litigation-cost-validation';
 import { ordinaryFeeLimit } from './ordinaryFee';
 import { formatAmountInput, changeAmountInput } from './amountInput';
@@ -489,10 +489,6 @@ export default function PartyForm({
   const [baseline, setBaseline] = useState(snapshot);
   const dirty = baseline !== snapshot;
   const orderWarnings = summary.issues.filter(issue => issue.target === 'order' || issue.target === 'basis').length;
-  const backupKey = 'court-easy:litigation:tab:v1:' + account + (example ? ':' + example.id : '');
-  const [backup, setBackup] = useState<ReturnType<typeof readBackup> | null>(null);
-  const [storage, setStorage] = useState<'loading' | 'ready' | 'failed'>('loading');
-  const [written, setWritten] = useState('');
   const [activeExample, setActiveExample] = useState<CaseExample | undefined>(example);
   const prevExampleIdRef = useRef<string | undefined>(example?.id);
 
@@ -505,36 +501,6 @@ export default function PartyForm({
     window.addEventListener('beforeunload', handleBeforeUnload);
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, [dirty]);
-
-  useEffect(() => {
-    let live = true;
-    queueMicrotask(() => {
-      if (!live) return;
-      try {
-        const saved = sessionStorage.getItem(backupKey);
-        if (saved) setBackup(readBackup(saved));
-        setStorage('ready');
-      } catch { setStorage('failed'); }
-    });
-    return () => { live = false; };
-  }, [backupKey]);
-
-  useEffect(() => {
-    if (storage !== 'ready' || backup) return;
-    const write = () => {
-      try {
-        if (dirty) sessionStorage.setItem(backupKey, JSON.stringify({ savedAt: Date.now(), data: JSON.parse(snapshot) }));
-        else sessionStorage.removeItem(backupKey);
-        setWritten(snapshot);
-      } catch { setStorage('failed'); }
-    };
-    const timer = window.setTimeout(write, dirty ? 400 : 0);
-    window.addEventListener('pagehide', write);
-    return () => {
-      clearTimeout(timer);
-      window.removeEventListener('pagehide', write);
-    };
-  }, [storage, backup, dirty, snapshot, backupKey]);
 
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {
@@ -680,7 +646,7 @@ export default function PartyForm({
     refreshSavedCases();
   }
 
-  const applyCase = useCallback((data: LitigationCostCaseData, id: number | null) => {
+  const applyCase = useCallback((data: LitigationCostCaseData, id: number | null, clean = false) => {
     setCourt(data.court);
     setCaseNumber(data.caseNumber);
     setApplicationDate(data.applicationDate);
@@ -698,7 +664,7 @@ export default function PartyForm({
     setNavigation({ step: 'cost-inputs', target: 'cost-inputs' });
     omittedOrdersRef.current = {};
     setCaseRevision((revision) => revision + 1);
-    setBaseline(id === null ? '' : JSON.stringify({
+    setBaseline(id === null && !clean ? '' : JSON.stringify({
       court: data.court, caseNumber: data.caseNumber, applicationDate: data.applicationDate,
       parties: data.parties, stages: data.stages, applicationCosts: data.applicationCosts, statementNotes: data.statementNotes,
     }));
@@ -719,7 +685,7 @@ export default function PartyForm({
       prevExampleIdRef.current = nextId;
       const data = example.create();
       setActiveExample(example);
-      applyCase(data, null);
+      applyCase(data, null, true);
       setNavigation({ step: 'cost-inputs' });
       setNotification({ message: `예시 ${example.no} · ${example.title}을(를) 열었습니다.`, autoDismiss: true });
     } else if (!nextId) {
@@ -745,7 +711,6 @@ export default function PartyForm({
         loaded = true;
         setActiveExample(undefined);
         applyCase(result.data, result.id);
-        setBackup(null);
         setNotification({ message: '저장 자료를 불러왔습니다.', autoDismiss: true });
       })
       .catch((error: unknown) => {
@@ -776,7 +741,6 @@ export default function PartyForm({
       syncCaseQuery(result.id);
       loadedInitialIdRef.current = String(result.id);
       applyCase(data, result.id);
-      setBackup(null);
       setNotice('저장 자료를 불러왔습니다.');
     } catch (error) {
       const msg = error instanceof Error ? error.message : '저장 자료를 불러오지 못했습니다.';
@@ -1791,11 +1755,7 @@ export default function PartyForm({
           <button type="button" className={button} onClick={() => {
             if (dirty && !window.confirm('예시에서 수정한 내용을 지우고 처음 값으로 돌아갈까요?')) return;
             const data = activeExample.create();
-            applyCase(data, null);
-            setBaseline(JSON.stringify({
-              court: '', caseNumber: '', applicationDate: '',
-              parties: data.parties, stages: data.stages, applicationCosts: data.applicationCosts,
-            }));
+            applyCase(data, null, true);
             setNotice('예시를 처음 값으로 되돌렸습니다.', true);
           }}>예시 초기화</button>
         </div>
@@ -1814,24 +1774,6 @@ export default function PartyForm({
           저장 자료를 불러오는 중입니다...
         </p>
       )}
-      {storage === 'failed' && <p role="status" className="lc-recovery">
-        이 탭의 임시 자료를 읽거나 저장하지 못했습니다. 화면을 닫기 전에 계정에 저장하세요.
-      </p>}
-      {backup && <div className="lc-recovery" role="status">
-        <strong>이 탭에 임시 저장된 입력이 있습니다.</strong>
-        <span>{new Date(backup.savedAt).toLocaleString('ko-KR')} · 선택 전까지 자동저장 일시 중지</span>
-        <button type="button" className="lc-primary" disabled={caseOperationPending} onClick={() => {
-          if (!canReplace()) return;
-          applyCase(backup.data, null);
-          setBackup(null);
-          setNotice('사본으로 복구했습니다. 저장하면 새 사건으로 등록됩니다.');
-        }}>사본 복구</button>
-        <button type="button" className={button} onClick={() => {
-          if (!window.confirm('이 탭의 임시 자료를 삭제할까요?')) return;
-          try { sessionStorage.removeItem(backupKey); setBackup(null); }
-          catch { setStorage('failed'); }
-        }}>임시 자료 삭제</button>
-      </div>}
 
       {/* 저장 자료 불러오기 & 삭제 모달 */}
       {savedModalOpen && (() => {
@@ -2688,7 +2630,7 @@ export default function PartyForm({
           calculation={summary.calculation}
           applicationCourt={court} applicationCaseNumber={caseNumber} label={label} onGoToExpense={goToExpense}
           isGuest={account === 'guest'}
-          statementNotes={statementNotes} onStatementNotesChange={example ? undefined : saveStatementNotes}
+          statementNotes={statementNotes} onStatementNotesChange={saveStatementNotes}
           onGoToOrders={() => goToStep('cost-orders')} onGoToApplication={() => goToStep('cost-inputs', 'cost-application')}
           onGoToApplicationBasis={() => goToStep('cost-orders', 'application-burden')} />
         {stages.some(stage => stage.rules.length > 0) && <details className="rounded-xl border border-slate-200 bg-white p-4">
@@ -2716,10 +2658,8 @@ export default function PartyForm({
             <span>피신청인 측 <b>{won(summary.totals.opponent)}</b></span>
           </div>
           <div className="lc-actions">
-            <span title="임시 자료는 이 탭에서만 복구할 수 있습니다. 계정에 보관하려면 저장하세요.">
-              {isSaving ? '저장 중' : !dirty ? recordId ? '저장 완료' : activeExample ? '예시 불러옴' : '새 자료' :
-                storage === 'failed' ? '미저장 · 임시저장 불가' : backup ? '미저장 · 복구 대기' :
-                written === snapshot ? '미저장 · 탭 임시보관' : '미저장'}
+            <span>
+              {isSaving ? '저장 중' : !dirty ? (recordId ? '저장 완료' : activeExample ? '예시 불러옴' : '새 사건') : '미저장'}
             </span>
             {summary.issues.length > 0 && <button type="button" className="lc-warning" aria-controls="lc-issues" aria-expanded={showIssues}
               onClick={() => setShowIssues(!showIssues)}>입력 확인 {summary.issues.length}건</button>}

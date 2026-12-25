@@ -275,12 +275,6 @@ export function CostStatementModal({
   const statementApplicantLabel = formatStatementApplicantLabel(stages, parties, label);
   const burdenLines = buildStatementBurdenLines(stages, parties, label);
 
-  const missing = [
-    !caseNumber.trim() && '신청사건번호',
-    ...stages.filter(stage => !stage.number?.trim()).map(stage => (stage.level || '본안') + ' 사건번호'),
-    parties.some(party => !party.name.trim()) && '당사자명',
-  ].filter(Boolean);
-
   const handlePrint = () => {
     window.print();
   };
@@ -457,9 +451,6 @@ export function CostStatementModal({
           <span><strong>HWPX 저장</strong>으로 한글 문서 파일을 바로 내려받거나, 인쇄 대화상자에서 대상 프린터를 <strong>&apos;PDF로 저장&apos;</strong>으로 선택하시면 PDF 파일로 다운로드됩니다.</span>
           <span className="text-slate-500 font-normal">A4 기준</span>
         </div>
-        {missing.length > 0 && <p role="status" className="no-print border-b border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-950">
-          출력 전 확인 · 미입력 항목은 {missing.join(', ')}입니다. 비워 둔 채로 인쇄하거나 HWPX로 저장할 수 있습니다.
-        </p>}
         {printBlocked && <p role="status" className="no-print border-b border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-950">
           미리보기 전용입니다. 비용과 부담주문의 입력 오류를 해결하면 인쇄와 HWPX 저장이 가능합니다.
         </p>}

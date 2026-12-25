@@ -12,9 +12,9 @@ export function partialCounterCase(): LitigationCostCaseData {
     id, left: [...left], right: [...right], claim, scope: '소송총비용', mode, n: '3', d: '10', leftMethod: '균분', rightMethod: '균분',
   });
   let serial = 0;
-  const cost = (kind: string, ids: string[], paid: number, claim?: Cost['claim'], refund = 0): Cost => ({
+  const cost = (kind: string, ids: string[], paid: number, claim?: Cost['claim'], refund = 0, title = ''): Cost => ({
     kind, ids: [...ids], claim, id: 'c' + ++serial, payer: ids[0], paid: String(paid), refund: String(refund),
-    title: '', evidence: '', shared: ids.length > 1,
+    title, evidence: '', shared: ids.length > 1,
     method: kind === '변호사보수' || kind === '인지대' ? '안분' : '균분',
   });
   const stages = (['1심', '항소심'] as const).map((level, i): Stage => ({
@@ -51,13 +51,13 @@ export function partialCounterCase(): LitigationCostCaseData {
         { ...cost('인지대', plaintiffs, 902400, '공통', 451200), stampEntry: 'appeal-total' as const },
         { ...cost('인지대', defendants, 1060100, '공통', 530050), stampEntry: 'appeal-total' as const },
         cost('송달료', defendants, 244800, '공통', 142118),
-        cost('기타 비용', defendants, 700000, '본소'),
+        cost('기타 비용', defendants, 700000, '본소', 0, '사실조회·검증비용'),
       ] : [
         { ...cost('인지대', plaintiffs, 1171600, '본소'), stampEntry: 'claim' as const },
         { ...cost('인지대', ['A'], 102600, '반소'), stampEntry: 'claim' as const },
         cost('송달료', plaintiffs, 135000, '본소', 104044),
         cost('송달료', ['A'], 141000, '반소', 108669),
-        cost('기타 비용', plaintiffs, 1600000, '본소', 400000),
+        cost('기타 비용', plaintiffs, 1600000, '본소', 400000, '감정료'),
       ]),
     ],
   }));

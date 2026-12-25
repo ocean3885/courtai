@@ -227,3 +227,102 @@ test('2차 미리보기·인쇄 CSS: overflow 해제·thead 반복·다크모드
   assert.ok(!html.includes('📄') && !html.includes('📝') && !html.includes('🖨️'));
   assert.ok(html.includes('lc-settlement-item'));
 });
+
+test('3차: subjectParticle 영문·숫자 조사 자연화 및 신규 예제 3건 검증', () => {
+  const { subjectParticle } = load('src/app/litigation-costs/statementPresentation.ts');
+  assert.equal(subjectParticle('A'), '가');
+  assert.equal(subjectParticle('B'), '가');
+  assert.equal(subjectParticle('C'), '가');
+  assert.equal(subjectParticle('L'), '이');
+  assert.equal(subjectParticle('M'), '이');
+  assert.equal(subjectParticle('피고1'), '이');
+  assert.equal(subjectParticle('피고2'), '가');
+  assert.equal(subjectParticle('김원고'), '가');
+  assert.equal(subjectParticle('박철수'), '가');
+  assert.equal(subjectParticle('홍길동'), '이');
+
+  const { examples } = load('src/app/litigation-costs/examples.ts');
+  assert.equal(examples.length, 25);
+  const red = examples.find(e => e.id === 'fee-reduction').create();
+  assert.ok(red.stages[0].costs[0].feeReduction);
+  assert.ok(red.stages[0].costs[1].deliveryDetail);
+  assert.equal(red.statementNotes.customFootnotes.length, 1);
+
+  const exp = examples.find(e => e.id === 'claim-expansion').create();
+  assert.equal(exp.stages[1].claimExpansions.length, 1);
+
+  const each = examples.find(e => e.id === 'each-appeal-burden').create();
+  assert.equal(each.stages[1].rules[0].mode, '각자의 항소로 인한 비용 부담');
+
+  const newCounter = examples.find(e => e.id === 'new-counter').create();
+  assert.equal(newCounter.stages[1].members.a.counterRole, '반소피고');
+  assert.equal(newCounter.stages[1].members.A.counterRole, '반소원고');
+
+  const afterAppeal = examples.find(e => e.id === 'after-appeal').create();
+  assert.equal(afterAppeal.stages[0].rules[0].n, '');
+  assert.equal(afterAppeal.stages[0].rules[0].d, '');
+});
+
+test('예시 난이도는 기초/실무/심화 3단계로 체감 난이도에 맞춰 개별 지정되고 검색 가능하다', () => {
+  const { examples, searchExamples } = load('src/app/litigation-costs/examples.ts');
+  const byId = Object.fromEntries(examples.map(row => [row.id, row.difficulty]));
+  assert.ok(examples.every(row => ['기초', '실무', '심화'].includes(row.difficulty)));
+  assert.equal(byId['basic-win'], '기초');
+  assert.equal(byId['co-defendants'], '기초');
+  assert.equal(byId['offset'], '실무');
+  assert.equal(byId['single-appeal'], '실무');
+  assert.equal(byId['matrix'], '심화');
+  assert.equal(byId['partial-counter'], '심화');
+  assert.deepEqual(
+    examples.filter(row => row.difficulty === '심화').map(row => row.id),
+    searchExamples('심화').map(row => row.id),
+  );
+  assert.equal(examples.filter(row => row.difficulty === '기초').length, 5);
+  assert.equal(examples.filter(row => row.difficulty === '실무').length, 13);
+  assert.equal(examples.filter(row => row.difficulty === '심화').length, 7);
+  assert.deepEqual(
+    searchExamples('', '다수당사자', '심화').map(row => row.id),
+    ['matrix', 'multi-defendant-split'],
+  );
+});
+
+test('신규 심화 사례 multi-defendant-split: 피고측 신청외(C)·3:2:1 안분·B·C 공동선임 상계·미리보기/HWPX 대조', () => {
+  const React = require('react');
+  const { renderToStaticMarkup } = require('react-dom/server');
+  const { examples } = load('src/app/litigation-costs/examples.ts');
+  const { workspaceSummary } = load('src/app/litigation-costs/workspaceTools.ts');
+  const { calculateLitigationCosts } = load('src/app/litigation-costs/litigationCalculation.ts');
+  const { CostStatementModal } = load('src/app/litigation-costs/CostStatementModal.tsx');
+
+  const row = examples.find(e => e.id === 'multi-defendant-split');
+  assert.ok(row);
+  assert.equal(row.difficulty, '심화');
+  const data = row.create();
+  const cParty = data.parties.find(p => p.id === 'C');
+  assert.equal(cParty.group, '신청외');
+  assert.equal(cParty.side, '피신청인측');
+
+  const summary = workspaceSummary(data.parties, data.stages, data.applicationCosts);
+  assert.deepEqual(summary.issues, []);
+  assert.equal(summary.payableTotal, 2542770n);
+
+  const calc = calculateLitigationCosts(data.parties, data.stages, data.applicationCosts);
+  assert.equal(calc.settlements.length, 2);
+  assert.deepEqual(
+    calc.settlements.map(s => [s.payer.name, s.receiver.name, s.payable.n]),
+    [
+      ['A', '가', 2267200n],
+      ['B', '가', 275570n],
+    ],
+  );
+
+  const props = { ...data, calculation: calc, label: p => p.name, onClose() {} };
+  const preview = renderToStaticMarkup(React.createElement(CostStatementModal, props));
+  const xml = new TextDecoder().decode(
+    readZipEntries(buildCostStatementHwpx(props)).find(e => e.name === 'Contents/section0.xml').data,
+  );
+  for (const expected of ['A가 가에게', 'B가 가에게', '2,267,200', '275,570']) {
+    assert.ok(preview.includes(expected), `preview missing ${expected}`);
+    assert.ok(xml.includes(expected), `hwpx missing ${expected}`);
+  }
+});
