@@ -111,6 +111,9 @@ test('주석 라이브러리 API: 인증·검색·권한(개인/공용)·수정�
         if (sql.includes('SELECT id, user_id, scope FROM litigation_footnote_library')) {
           return { rows: dbRow ? [{ id: dbRow.id, user_id: dbRow.user_id, scope: dbRow.scope }] : [] };
         }
+        if (sql.includes('INSERT INTO __SCHEMA__.litigation_footnote_usage')) {
+          return { rows: [{ use_count: 2, last_used_at: '2026-12-26T12:00:00.000Z' }] };
+        }
         if (sql.includes('UPDATE') && sql.includes('litigation_footnote_library') && sql.includes('use_count = use_count + 1')) {
           if (!dbRow) return { rows: [] };
           if (dbRow.scope === 'personal' && (params.length < 2 || dbRow.user_id !== params[1])) return { rows: [] };
@@ -191,7 +194,8 @@ test('주석 라이브러리 API: 인증·검색·권한(개인/공용)·수정�
   assert.equal(listBody.canManageShared, false);
   assert.equal(listBody.items[0].canEdit, true);
   assert.equal(listBody.items[1].canEdit, false);
-  assert.match(calls.at(-1).sql, /ORDER BY last_used_at DESC NULLS LAST/);
+  assert.match(calls.at(-1).sql, /LEFT JOIN __SCHEMA__\.litigation_footnote_usage/);
+  assert.match(calls.at(-1).sql, /ORDER BY u\.last_used_at DESC NULLS LAST/);
   assert.match(calls.at(-1).sql, /LIMIT 500/);
   assert.deepEqual(calls.at(-1).params, [7, '변호사보수', '%100\\%%']);
 
@@ -230,12 +234,47 @@ test('주석 라이브러리 API: 인증·검색·권한(개인/공용)·수정�
   const adminDel = await itemRoute.DELETE(req('/api/litigation-costs/footnotes/2', 'DELETE'), { params: Promise.resolve({ id: '2' }) });
   assert.equal(adminDel.status, 200);
 
-  // 사용 기록 업데이트 (공용 주석은 일반 사용자도 카운트 가능, 잘못된 ID는 404)
+  // 사용 기록 업데이트 (공용 주석은 일반 사용자도 카운트 + 개인 usage UPSERT)
   currentUser = { id: 7, username: 'lawyer', role: 'USER' };
   const useRes = await useRoute.POST(req('/api/litigation-costs/footnotes/2/use', 'POST'), { params: Promise.resolve({ id: '2' }) });
   assert.equal(useRes.status, 200);
-  assert.equal((await useRes.json()).useCount, 4);
+  const useBody = await useRes.json();
+  assert.equal(useBody.useCount, 4);
+  assert.equal(useBody.myUseCount, 2);
+  assert.equal(useBody.myLastUsedAt, '2026-12-26T12:00:00.000Z');
+  assert.ok(calls.some(c => c.sql.includes('INSERT INTO __SCHEMA__.litigation_footnote_usage')));
   assert.equal((await useRoute.POST(req('/api/litigation-costs/footnotes/0/use', 'POST'), { params: Promise.resolve({ id: '0' }) })).status, 404);
+});
+
+test('주석 라이브러리 API: usage 테이블 미적용(42P01) 환경에서도 목록·사용 기록이 안전하게 폴백한다', async () => {
+  const loadFallbackApi = require('./load-ts.cjs')({
+    '@/lib/auth': { getUserFromRequest: async () => ({ id: 7, username: 'lawyer', role: 'USER' }) },
+    '@/lib/db': {
+      query: async (sql) => {
+        if (sql.includes('litigation_footnote_usage')) {
+          const err = new Error('relation does not exist');
+          err.code = '42P01';
+          throw err;
+        }
+        if (sql.includes('UPDATE') && sql.includes('use_count = use_count + 1')) {
+          return { rows: [{ id: 2, use_count: 5, last_used_at: '2026-12-26T12:00:00.000Z' }] };
+        }
+        return { rows: [makeDbRow({ id: 2, user_id: 99, scope: 'shared', use_count: 4 })] };
+      },
+    },
+  });
+  const listRes = await loadFallbackApi('src/app/api/litigation-costs/footnotes/route.ts').GET(req('/api/litigation-costs/footnotes'));
+  assert.equal(listRes.status, 200);
+  const listBody = await listRes.json();
+  assert.equal(listBody.items[0].myUseCount, 0);
+
+  const useRes = await loadFallbackApi('src/app/api/litigation-costs/footnotes/[id]/use/route.ts').POST(
+    req('/api/litigation-costs/footnotes/2/use', 'POST'),
+    { params: Promise.resolve({ id: '2' }) },
+  );
+  assert.equal(useRes.status, 200);
+  const useBody = await useRes.json();
+  assert.equal(useBody.myUseCount, 5);
 });
 
 test('주석 라이브러리 클라이언트 repository: 조회·등록·수정·삭제·사용기록 및 401 오류 메시지를 검증한다', async () => {
@@ -328,6 +367,59 @@ test('CostReview 화면에 라이브러리에서 찾기 버튼과 라이브러�
   assert.match(modalBrowseMarkup, /aria-label="주석 라이브러리"/);
   assert.match(modalBrowseMarkup, /aria-label="주석 검색"/);
   assert.match(modalBrowseMarkup, /\+ 새 주석 등록/);
+  assert.match(modalBrowseMarkup, /#137975/);
+  assert.match(modalBrowseMarkup, /#e5f2f1/);
+  assert.match(modalBrowseMarkup, />초기화</);
+  assert.match(modalBrowseMarkup, /<footer/);
+
+  // 비로그인 빈 목록에서는 '+ 새 주석 등록' 버튼 및 안내 문구가 노출되지 않음
+  repo.setCachedFootnoteLibrary({ items: [], canManageShared: false, isAuthenticated: false });
+  const guestEmptyMarkup = renderToStaticMarkup(React.createElement(FootnoteLibraryModal, {
+    initialView: { mode: 'browse' },
+    existingTexts: [],
+    canInsertMore: true,
+    isGuest: true,
+    onInsert() {},
+    onClose() {},
+  }));
+  assert.doesNotMatch(guestEmptyMarkup, /\+ 새 주석 등록/);
+  assert.doesNotMatch(guestEmptyMarkup, /role="tablist"/);
+  assert.match(guestEmptyMarkup, /로그인하면 개인 주석을 등록·관리/);
+
+  // 로그인 유저: 내 주석 0건이면 공용 주석 탭이 기본으로 열리고 4개 탭과 '내 주석으로 복사' 버튼이 표시됨
+  const sharedSample = formatFootnoteLibraryRow(
+    makeDbRow({ id: 20, user_id: 1, scope: 'shared', title: '공용 샘플', use_count: 10, my_use_count: 2, my_last_used_at: '2026-12-26T11:00:00.000Z' }),
+    { id: 7, role: 'USER' },
+  );
+  repo.setCachedFootnoteLibrary({ items: [sharedSample], canManageShared: false, isAuthenticated: true });
+  const authSharedMarkup = renderToStaticMarkup(React.createElement(FootnoteLibraryModal, {
+    initialView: { mode: 'browse' },
+    existingTexts: [],
+    canInsertMore: true,
+    onInsert() {},
+    onClose() {},
+  }));
+  assert.match(authSharedMarkup, /role="tablist"/);
+  assert.match(authSharedMarkup, /내 주석 \(0\)/);
+  assert.match(authSharedMarkup, /공용 주석 \(1\)/);
+  assert.match(authSharedMarkup, /최근 사용 \(1\)/);
+  assert.match(authSharedMarkup, /자주 사용 \(1\)/);
+  assert.match(authSharedMarkup, /내 사용 2회/);
+  assert.match(authSharedMarkup, /내 주석으로 복사/);
+
+  // 비로그인 유저: 공용 주석 카드에 '내 주석으로 복사' 미노출, 전체 '사용 N회' 표기
+  repo.setCachedFootnoteLibrary({ items: [sharedSample], canManageShared: false, isAuthenticated: false });
+  const guestSharedMarkup = renderToStaticMarkup(React.createElement(FootnoteLibraryModal, {
+    initialView: { mode: 'browse' },
+    existingTexts: [],
+    canInsertMore: true,
+    isGuest: true,
+    onInsert() {},
+    onClose() {},
+  }));
+  assert.doesNotMatch(guestSharedMarkup, /내 주석으로 복사/);
+  assert.match(guestSharedMarkup, /사용 10회/);
+  repo.clearFootnoteLibraryCache();
 
   const modalCreateMarkup = renderToStaticMarkup(React.createElement(FootnoteLibraryModal, {
     initialView: { mode: 'create', content: '새로 축적할 주석 내용', autoInsert: true },
@@ -407,6 +499,30 @@ test('filterAndSortFootnotes 및 loadAllFootnoteLibrary 캐시/401 초기화를 
   assert.deepEqual(repo.filterAndSortFootnotes(items, { q: '환급' }).map(i => i.id), [2]);
   assert.deepEqual(repo.filterAndSortFootnotes(items, { q: '2022마999' }).map(i => i.id), [3]);
   assert.deepEqual(repo.filterAndSortFootnotes(items, { q: '보수', scope: 'shared', sort: 'latest' }).map(i => i.id), [3]);
+
+  // 개인 사용 기록 기준 필터링·정렬 검증 (공용·개인 혼합)
+  const mixedUsage = [
+    formatFootnoteLibraryRow(makeDbRow({
+      id: 11, user_id: 7, scope: 'personal', use_count: 1, last_used_at: '2026-12-20T00:00:00.000Z',
+      my_use_count: 1, my_last_used_at: '2026-12-20T00:00:00.000Z',
+    }), { id: 7, role: 'USER' }),
+    formatFootnoteLibraryRow(makeDbRow({
+      id: 12, user_id: 1, scope: 'shared', use_count: 99, last_used_at: '2026-12-26T00:00:00.000Z',
+      my_use_count: 0, my_last_used_at: null,
+    }), { id: 7, role: 'USER' }),
+    formatFootnoteLibraryRow(makeDbRow({
+      id: 13, user_id: 1, scope: 'shared', use_count: 4, last_used_at: '2026-12-18T00:00:00.000Z',
+      my_use_count: 3, my_last_used_at: '2026-12-18T00:00:00.000Z',
+    }), { id: 7, role: 'USER' }),
+  ];
+  assert.deepEqual(
+    repo.filterAndSortFootnotes(mixedUsage, { sort: 'recent', onlyUsed: true, usePersonalUsage: true }).map(i => i.id),
+    [11, 13],
+  );
+  assert.deepEqual(
+    repo.filterAndSortFootnotes(mixedUsage, { sort: 'popular', onlyUsed: true, usePersonalUsage: true }).map(i => i.id),
+    [13, 11],
+  );
 
   // 캐시 히트 검증
   repo.clearFootnoteLibraryCache();

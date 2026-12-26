@@ -32,6 +32,9 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
       );
     }
 
+const isUndefinedTableError = (error: unknown): boolean =>
+  Boolean(error && typeof error === 'object' && (error as { code?: unknown }).code === '42P01');
+
     const row = user
       ? (await query<{ id: number; use_count: number; last_used_at: Date | string | null }>(
           `
@@ -55,10 +58,41 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
         )).rows[0];
     if (!row) return NextResponse.json({ error: '주석을 찾을 수 없습니다.' }, { status: 404 });
 
+    const lastUsedAt = row.last_used_at ? toIsoString(row.last_used_at) : null;
+    let myUseCount = 0;
+    let myLastUsedAt: string | null = null;
+    if (user) {
+      try {
+        const usageRow = (await query<{ use_count: number; last_used_at: Date | string | null }>(
+          `
+            INSERT INTO __SCHEMA__.litigation_footnote_usage (user_id, footnote_id, use_count, last_used_at)
+            VALUES ($1, $2, 1, CURRENT_TIMESTAMP)
+            ON CONFLICT (user_id, footnote_id)
+            DO UPDATE SET
+              use_count = __SCHEMA__.litigation_footnote_usage.use_count + 1,
+              last_used_at = CURRENT_TIMESTAMP
+            RETURNING use_count, last_used_at
+          `,
+          [user.id, row.id],
+          { direct: true },
+        )).rows[0];
+        if (usageRow) {
+          myUseCount = Number(usageRow.use_count);
+          myLastUsedAt = usageRow.last_used_at ? toIsoString(usageRow.last_used_at) : null;
+        }
+      } catch (error) {
+        if (!isUndefinedTableError(error)) throw error;
+        myUseCount = Number(row.use_count);
+        myLastUsedAt = lastUsedAt;
+      }
+    }
+
     return NextResponse.json({
       id: row.id,
       useCount: Number(row.use_count),
-      lastUsedAt: row.last_used_at ? toIsoString(row.last_used_at) : null,
+      lastUsedAt,
+      myUseCount,
+      myLastUsedAt,
     });
   } catch (error) {
     console.error('Footnote library use error:', error);

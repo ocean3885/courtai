@@ -17,8 +17,20 @@ const SORT_SQL: Record<FootnoteSort, string> = {
   latest: 'updated_at DESC, id DESC',
 };
 
+const USER_SORT_SQL: Record<FootnoteSort, string> = {
+  popular: 'COALESCE(u.use_count, 0) DESC, u.last_used_at DESC NULLS LAST, f.use_count DESC, f.updated_at DESC, f.id DESC',
+  recent: 'u.last_used_at DESC NULLS LAST, f.updated_at DESC, f.id DESC',
+  latest: 'f.updated_at DESC, f.id DESC',
+};
+
 const SELECT_COLUMNS =
   'id, user_id, scope, category, title, content, tags, source_ref, use_count, last_used_at, created_at, updated_at';
+
+const JOINED_SELECT_COLUMNS =
+  'f.id, f.user_id, f.scope, f.category, f.title, f.content, f.tags, f.source_ref, f.use_count, f.last_used_at, COALESCE(u.use_count, 0) AS my_use_count, u.last_used_at AS my_last_used_at, f.created_at, f.updated_at';
+
+const isUndefinedTableError = (error: unknown): boolean =>
+  Boolean(error && typeof error === 'object' && (error as { code?: unknown }).code === '42P01');
 
 export async function GET(request: NextRequest) {
   try {
@@ -33,42 +45,72 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    const conditions: string[] = [];
-    const params: unknown[] = [];
+    const loadRows = async (withUsageJoin: boolean) => {
+      const prefix = withUsageJoin ? 'f.' : '';
+      const conditions: string[] = [];
+      const params: unknown[] = [];
 
-    if (!user) {
-      conditions.push(`scope = 'shared'`);
-    } else if (scope === 'personal') {
-      params.push(user.id);
-      conditions.push(`user_id = $${params.length} AND scope = 'personal'`);
-    } else if (scope === 'shared') {
-      conditions.push(`scope = 'shared'`);
+      if (withUsageJoin && user) {
+        params.push(user.id);
+      }
+
+      if (!user) {
+        conditions.push(`${prefix}scope = 'shared'`);
+      } else if (scope === 'personal') {
+        if (!withUsageJoin) params.push(user.id);
+        conditions.push(`${prefix}user_id = $1 AND ${prefix}scope = 'personal'`);
+      } else if (scope === 'shared') {
+        conditions.push(`${prefix}scope = 'shared'`);
+      } else {
+        if (!withUsageJoin) params.push(user.id);
+        conditions.push(`(${prefix}user_id = $1 OR ${prefix}scope = 'shared')`);
+      }
+
+      if (category) {
+        params.push(category);
+        conditions.push(`${prefix}category = $${params.length}`);
+      }
+
+      if (q) {
+        params.push(`%${escapeLikePattern(q)}%`);
+        const k = `$${params.length}`;
+        conditions.push(
+          `(${prefix}title ILIKE ${k} ESCAPE '\\' OR ${prefix}content ILIKE ${k} ESCAPE '\\' OR ${prefix}source_ref ILIKE ${k} ESCAPE '\\' OR EXISTS (SELECT 1 FROM unnest(${prefix}tags) AS t WHERE t ILIKE ${k} ESCAPE '\\'))`,
+        );
+      }
+
+      const sql = withUsageJoin && user
+        ? `
+            SELECT ${JOINED_SELECT_COLUMNS}
+            FROM __SCHEMA__.litigation_footnote_library f
+            LEFT JOIN __SCHEMA__.litigation_footnote_usage u
+              ON u.footnote_id = f.id AND u.user_id = $1
+            WHERE ${conditions.join(' AND ')}
+            ORDER BY ${USER_SORT_SQL[sort]}
+            LIMIT 500
+          `
+        : `
+            SELECT ${SELECT_COLUMNS}
+            FROM __SCHEMA__.litigation_footnote_library
+            WHERE ${conditions.join(' AND ')}
+            ORDER BY ${SORT_SQL[sort]}
+            LIMIT 500
+          `;
+      return (await query<FootnoteLibraryRow>(sql, params, { direct: true })).rows;
+    };
+
+    let rows: FootnoteLibraryRow[];
+    if (user) {
+      try {
+        rows = await loadRows(true);
+      } catch (error) {
+        if (!isUndefinedTableError(error)) throw error;
+        rows = await loadRows(false);
+      }
     } else {
-      params.push(user.id);
-      conditions.push(`(user_id = $${params.length} OR scope = 'shared')`);
+      rows = await loadRows(false);
     }
 
-    if (category) {
-      params.push(category);
-      conditions.push(`category = $${params.length}`);
-    }
-
-    if (q) {
-      params.push(`%${escapeLikePattern(q)}%`);
-      const k = `$${params.length}`;
-      conditions.push(
-        `(title ILIKE ${k} ESCAPE '\\' OR content ILIKE ${k} ESCAPE '\\' OR source_ref ILIKE ${k} ESCAPE '\\' OR EXISTS (SELECT 1 FROM unnest(tags) AS t WHERE t ILIKE ${k} ESCAPE '\\'))`,
-      );
-    }
-
-    const sql = `
-      SELECT ${SELECT_COLUMNS}
-      FROM __SCHEMA__.litigation_footnote_library
-      WHERE ${conditions.join(' AND ')}
-      ORDER BY ${SORT_SQL[sort]}
-      LIMIT 500
-    `;
-    const rows = (await query<FootnoteLibraryRow>(sql, params, { direct: true })).rows;
     return NextResponse.json({
       items: rows.map(row => formatFootnoteLibraryRow(row, user)),
       canManageShared: user?.role === 'ADMIN',

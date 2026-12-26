@@ -14,6 +14,8 @@ export type ListFootnoteLibraryParams = {
   category?: FootnoteCategory | '';
   scope?: FootnoteScope | '';
   sort?: FootnoteSort;
+  onlyUsed?: boolean;
+  usePersonalUsage?: boolean;
 };
 
 type Fetcher = typeof fetch;
@@ -90,10 +92,13 @@ export function filterAndSortFootnotes(
   const category = params.category || '';
   const scope = params.scope || '';
   const sort: FootnoteSort = params.sort ?? 'popular';
+  const getCount = (item: FootnoteLibraryItem) => (params.usePersonalUsage ? item.myUseCount : item.useCount);
+  const getLastUsed = (item: FootnoteLibraryItem) => (params.usePersonalUsage ? item.myLastUsedAt : item.lastUsedAt);
 
   const filtered = items.filter(item => {
     if (scope && item.scope !== scope) return false;
     if (category && item.category !== category) return false;
+    if (params.onlyUsed && getCount(item) <= 0) return false;
     if (q) {
       const inTitle = item.title.toLowerCase().includes(q);
       const inContent = item.content.toLowerCase().includes(q);
@@ -106,11 +111,13 @@ export function filterAndSortFootnotes(
 
   return [...filtered].sort((a, b) => {
     if (sort === 'popular') {
-      if (b.useCount !== a.useCount) return b.useCount - a.useCount;
-      const usedDiff = compareDescNullableTime(a.lastUsedAt, b.lastUsedAt);
+      const countDiff = getCount(b) - getCount(a);
+      if (countDiff !== 0) return countDiff;
+      const usedDiff = compareDescNullableTime(getLastUsed(a), getLastUsed(b));
       if (usedDiff !== 0) return usedDiff;
+      if (params.usePersonalUsage && b.useCount !== a.useCount) return b.useCount - a.useCount;
     } else if (sort === 'recent') {
-      const usedDiff = compareDescNullableTime(a.lastUsedAt, b.lastUsedAt);
+      const usedDiff = compareDescNullableTime(getLastUsed(a), getLastUsed(b));
       if (usedDiff !== 0) return usedDiff;
     }
     const updatedDiff = compareDescNullableTime(a.updatedAt, b.updatedAt);
@@ -140,10 +147,20 @@ function isValidItem(v: unknown): v is FootnoteLibraryItem {
     Number.isSafeInteger(v.useCount) &&
     Number(v.useCount) >= 0 &&
     (v.lastUsedAt === null || typeof v.lastUsedAt === 'string') &&
+    (v.myUseCount === undefined || (Number.isSafeInteger(v.myUseCount) && Number(v.myUseCount) >= 0)) &&
+    (v.myLastUsedAt === undefined || v.myLastUsedAt === null || typeof v.myLastUsedAt === 'string') &&
     typeof v.createdAt === 'string' &&
     typeof v.updatedAt === 'string' &&
     typeof v.canEdit === 'boolean'
   );
+}
+
+function normalizeItem(item: FootnoteLibraryItem): FootnoteLibraryItem {
+  return {
+    ...item,
+    myUseCount: Number(item.myUseCount ?? 0),
+    myLastUsedAt: item.myLastUsedAt ?? null,
+  };
 }
 
 async function request(url: string, init: RequestInit | undefined, fetcher: Fetcher): Promise<Record<string, unknown>> {
@@ -180,7 +197,7 @@ export async function listFootnoteLibrary(
     throw Error('주석 라이브러리 목록의 구조가 올바르지 않습니다.');
   }
   return {
-    items: result.items,
+    items: result.items.map(normalizeItem),
     canManageShared: result.canManageShared,
     isAuthenticated: typeof result.isAuthenticated === 'boolean' ? result.isAuthenticated : true,
   };
@@ -240,7 +257,7 @@ export async function createFootnoteLibraryItem(
   );
   if (!isValidItem(result.item)) throw Error('저장된 주석 응답의 구조가 올바르지 않습니다.');
   return {
-    item: result.item,
+    item: normalizeItem(result.item),
     message: typeof result.message === 'string' ? result.message : '주석 라이브러리에 저장되었습니다.',
   };
 }
@@ -257,7 +274,7 @@ export async function updateFootnoteLibraryItem(
   );
   if (!isValidItem(result.item)) throw Error('수정된 주석 응답의 구조가 올바르지 않습니다.');
   return {
-    item: result.item,
+    item: normalizeItem(result.item),
     message: typeof result.message === 'string' ? result.message : '수정되었습니다.',
   };
 }
@@ -276,7 +293,7 @@ export async function deleteFootnoteLibraryItem(
 export async function recordFootnoteUse(
   id: number,
   fetcher: Fetcher = fetch,
-): Promise<{ id: number; useCount: number; lastUsedAt: string | null } | null> {
+): Promise<{ id: number; useCount: number; lastUsedAt: string | null; myUseCount: number; myLastUsedAt: string | null } | null> {
   try {
     const result = await request(`${endpoint}/${id}/use`, { method: 'POST' }, fetcher);
     if (!Number.isSafeInteger(result.id) || !Number.isSafeInteger(result.useCount)) return null;
@@ -284,6 +301,8 @@ export async function recordFootnoteUse(
       id: Number(result.id),
       useCount: Number(result.useCount),
       lastUsedAt: typeof result.lastUsedAt === 'string' ? result.lastUsedAt : null,
+      myUseCount: Number.isSafeInteger(result.myUseCount) && Number(result.myUseCount) >= 0 ? Number(result.myUseCount) : 0,
+      myLastUsedAt: typeof result.myLastUsedAt === 'string' ? result.myLastUsedAt : null,
     };
   } catch {
     return null;

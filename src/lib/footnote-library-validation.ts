@@ -36,6 +36,8 @@ export type FootnoteLibraryItem = FootnoteLibraryInput & {
   id: number;
   useCount: number;
   lastUsedAt: string | null;
+  myUseCount: number;
+  myLastUsedAt: string | null;
   createdAt: string;
   updatedAt: string;
   canEdit: boolean;
@@ -188,6 +190,8 @@ export type FootnoteLibraryRow = {
   source_ref: string;
   use_count: number;
   last_used_at: Date | string | null;
+  my_use_count?: number | null;
+  my_last_used_at?: Date | string | null;
   created_at: Date | string;
   updated_at: Date | string;
 };
@@ -200,6 +204,21 @@ export function formatFootnoteLibraryRow(
   row: FootnoteLibraryRow,
   user: { id: number; role: string } | null,
 ): FootnoteLibraryItem {
+  const isOwnPersonal = Boolean(user && row.scope === 'personal' && row.user_id === user.id);
+  const myUseCount =
+    row.my_use_count !== undefined && row.my_use_count !== null
+      ? Number(row.my_use_count)
+      : isOwnPersonal
+        ? Number(row.use_count ?? 0)
+        : 0;
+  const myLastUsedAt =
+    row.my_last_used_at !== undefined
+      ? row.my_last_used_at
+        ? toIsoString(row.my_last_used_at)
+        : null
+      : isOwnPersonal && row.last_used_at
+        ? toIsoString(row.last_used_at)
+        : null;
   return {
     id: row.id,
     scope: row.scope,
@@ -210,6 +229,8 @@ export function formatFootnoteLibraryRow(
     sourceRef: row.source_ref ?? '',
     useCount: Number(row.use_count ?? 0),
     lastUsedAt: row.last_used_at ? toIsoString(row.last_used_at) : null,
+    myUseCount,
+    myLastUsedAt,
     createdAt: toIsoString(row.created_at),
     updatedAt: toIsoString(row.updated_at),
     canEdit: user ? (row.scope === 'shared' ? user.role === 'ADMIN' : row.user_id === user.id) : false,
