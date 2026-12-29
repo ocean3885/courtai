@@ -846,7 +846,8 @@ test('연습 사례 30·31은 저장/복원 왕복과 배당표·HWPX 출력을 
   assert.equal(res31.pools[0].result.draft.remainder, 0n);
   assert.equal(res31.pools[1].result.draft.remainder, 15666667n);
   assert.equal(draft31.payouts.find(p => p.name === '대한상사').amount, 29000000n);
-  assert.equal(draft31.payouts.find(p => p.name === '서울캐피탈').amount, 13333333n);
+  assert.equal(draft31.rows.find(r => r.name === '서울캐피탈').paid, 13333333n);
+  assert.equal(draft31.deposit, 13333333n);
   const saved31 = prepareSave(intakeSave(data31, baseline.revision));
   const reopened31 = readIntakeRecord(JSON.parse(JSON.stringify(saved31)));
   assert.deepEqual(requireDraft(review(reopened31.data)), draft31);

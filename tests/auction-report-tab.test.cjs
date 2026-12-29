@@ -205,5 +205,5 @@ test('다물건 사례 28~31은 법원 구분·131 불필요 경고 제거가 �
 
   const c131 = renderCase(131);
   assert.ok(!c131.html.includes('원금만 청구하여 이자와 비용 제외'));
-  assert.ok(!c131.html.includes('border-amber-500'));
+  assert.ok(c131.html.includes('서울캐피탈') && c131.html.includes('공탁'));
 });

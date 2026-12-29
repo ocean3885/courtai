@@ -718,7 +718,7 @@ function practiceMultiTaxSharedGeneralPools(number: 131) {
     ownerName: '박민수', debtorName: '박민수',
     firstRegistrationDate: '2026-01-10', demandDeadline: '2026-03-31', salePaymentDate: '2026-05-10', distributionDate,
     salePrice: '100000000', otherProceeds: '0', enforcementCost: '0',
-    distributionNotes: '일괄매각(감정가 6:4) 사건에서 복수 당해세 2건과 공통 일반채권(대한상사 2,900만 원)을 물건별 잔여 재원 비율로 안분하고, 부족분을 물건 2의 잉여금에서 재배분해 이중배당과 부당 잉여금을 방지합니다.',
+    distributionNotes: '일괄매각(감정가 6:4) 사건에서 복수 당해세 2건과 공통 일반채권(대한상사 2,900만 원)을 물건별 잔여 재원 비율로 안분하고, 물건 1 단독 후행 가압류(서울캐피탈·공탁)와의 안분 부족분을 물건 2 잉여금에서 재배분해 이중배당과 부당 잉여금을 방지합니다.',
     distributionPools: {
       mode: 'ratio',
       pools: [
@@ -764,13 +764,18 @@ function practiceMultiTaxSharedGeneralPools(number: 131) {
         }),
       }] },
       { id: 'seoul-cap', name: '서울캐피탈', claims: [{
-        ...emptyAuctionClaimV2('g1', 'general'),
+        ...emptyAuctionClaimV2('g1', 'provisional'),
         claimedPrincipal: '20000000', claimedInterest: '0', claimedCosts: '0',
-        participationRoute: 'demand', demandDate: '2026-03-20',
-        poolLinks: [{ poolId: 'p1' }],
+        participationRoute: 'registration',
+        poolLinks: [{ poolId: 'p1', registrationDate: '2025-10-10' }],
         facts: facts({
-          titleType: '집행력 있는 정본', titleObtainedDate: '2025-10-10',
-          executoryCopy: 'yes', ordinaryRight: 'yes', principalOnly: 'no', limited: 'no',
+          registrationDate: '2025-10-10',
+          ordinaryRight: 'yes',
+          underlyingRight: '대여금',
+          convertedToExecution: 'no',
+          faceAmount: '20000000',
+          reported: 'yes',
+          paymentProof: 'no',
         }),
       }] },
       { id: 'daehan', name: '대한상사', claims: [{
