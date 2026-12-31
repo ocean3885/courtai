@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { formatCurrency, parseCurrency } from '../utils';
 
 interface WageBusinessData {
@@ -38,14 +38,31 @@ function WageBusinessModalContent({
         });
     };
 
+    useEffect(() => {
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') onClose();
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [onClose]);
+
     const inputClass =
         'w-full rounded-[3px] border border-[#bdc6d0] bg-white px-2.5 text-sm font-normal text-[#17365d] placeholder:text-[#8b9bb4] focus:border-[#137975] focus:outline-none';
     const labelClass = 'mb-1 block text-[13px] font-medium text-[#4b6086]';
 
     return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-            <div className="w-full max-w-md overflow-hidden rounded-[4px] border border-[#dce2e8] bg-white shadow-xl">
-                <div className="flex items-center justify-between border-b border-[#dce2e8] bg-[#f4f6f8] px-4 py-3">
+        <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-2.5 sm:p-4"
+            onClick={onClose}
+        >
+            <div
+                role="dialog"
+                aria-modal="true"
+                aria-label="소득 상세 입력 (급여 + 영업)"
+                onClick={(e) => e.stopPropagation()}
+                className="flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-[4px] border border-[#dce2e8] bg-white shadow-xl"
+            >
+                <div className="flex shrink-0 items-center justify-between border-b border-[#dce2e8] bg-[#f4f6f8] px-4 py-3">
                     <h3 className="text-[15px] font-bold text-[#17365d]">소득 상세 입력 (급여 + 영업)</h3>
                     <button type="button" onClick={onClose} aria-label="닫기" className="rounded-[3px] p-1 text-[#4b6086] transition-colors hover:bg-[#e2e8f0] hover:text-[#17365d]">
                         <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -54,7 +71,7 @@ function WageBusinessModalContent({
                     </button>
                 </div>
 
-                <div className="space-y-3 p-4">
+                <div className="flex-1 space-y-3 overflow-y-auto p-3.5 sm:p-4">
                     {/* 급여 소득 섹션 */}
                     <div className="rounded-[4px] border border-[#b9d9d7] bg-[#f0f7f7] p-3">
                         <h4 className="mb-2 flex items-center gap-1.5 text-[13px] font-bold text-[#0d5c59]">
@@ -130,7 +147,7 @@ function WageBusinessModalContent({
                     </div>
                 </div>
 
-                <div className="flex justify-end gap-2 border-t border-[#dce2e8] bg-[#f4f6f8] px-4 py-2.5">
+                <div className="flex shrink-0 justify-end gap-2 border-t border-[#dce2e8] bg-[#f4f6f8] px-4 py-2.5">
                     <button
                         type="button"
                         onClick={onClose}

@@ -13,6 +13,9 @@ const {
 } = load('src/app/case-input/utils.ts');
 const { DebtorInfoForm } = load('src/app/case-input/components/DebtorInfoForm.tsx');
 const { CreditorInfoForm } = load('src/app/case-input/components/CreditorInfoForm.tsx');
+const { WageBusinessModal } = load('src/app/case-input/components/WageBusinessModal.tsx');
+const { PlanInfoForm } = load('src/app/case-input/components/PlanInfoForm.tsx');
+const { DocumentViewer } = load('src/components/ui/DocumentViewer.tsx');
 
 function makeCreditor(overrides = {}) {
   return {
@@ -236,4 +239,67 @@ test('CreditorInfoForm: 상단 합계·전체 펼치기·추가 버튼·배지·
   assert.match(html, /변제불능 20,000,000원/);
   assert.match(html, /CreditorInfoForm-sub1-fax/);
   assert.match(html, /원금\+이자 반영/);
+});
+
+test('WageBusinessModal: 모바일 키보드 환경용 다이얼로그 속성·최대 높이·내부 스크롤을 렌더링한다', () => {
+  const html = renderToStaticMarkup(
+    React.createElement(WageBusinessModal, {
+      isOpen: true,
+      onClose: () => {},
+      onConfirm: () => {},
+      initialData: { wageName: '삼성전자', wageAmount: 2500000, businessName: '카페', businessAmount: 1000000 },
+    }),
+  );
+  assert.match(html, /role="dialog"/);
+  assert.match(html, /aria-modal="true"/);
+  assert.match(html, /max-h-\[90dvh\]/);
+  assert.match(html, /overflow-y-auto/);
+  assert.match(html, /3,500,000원/);
+});
+
+test('PlanInfoForm: 모바일 md:sticky 해제 및 반응형 계산 결과 카드 그리드를 렌더링한다', () => {
+  const html = renderToStaticMarkup(
+    React.createElement(PlanInfoForm, {
+      repaymentPlan: {
+        repaymentPeriod: { startDate: '2026-01-01', endDate: '2028-12-31', months: 36 },
+        incomeType: 'wage',
+        companyName: '테스트회사',
+        monthlyAverageIncome: 3000000,
+        monthlyAverageLivingCost: 1500000,
+        monthlyAverageAvailableIncome: 1500000,
+        monthlyTrusteeFee: 0,
+        otherEstateClaims: 0,
+        monthlyActualAvailableIncome: 1500000,
+        repaymentCount: 36,
+        totalActualAvailableIncome: 54000000,
+        liquidationValue: 10000000,
+        seizedReservesStatus: 'no',
+        seizedReservesAmount: 0,
+        trusteeFee: { preConfirmation: 0, postConfirmationRate: 0 },
+        dependentsCount: 1,
+        standardMedianIncome: 2500000,
+        adjustedLivingCost: 1500000,
+        createDate: '2026-12-31',
+      },
+      onChange: () => {},
+      onGenerate: () => {},
+      isGenerating: false,
+      onPrevStep: () => {},
+    }),
+  );
+  assert.match(html, /md:sticky md:bottom-2 md:z-20/);
+  assert.match(html, /min-\[380px\]:grid-cols-2/);
+  assert.match(html, /54,000,000원/);
+});
+
+test('DocumentViewer: 모바일 뷰포트 패딩·확대/축소 컨트롤·스케일 컨테이너를 렌더링한다', () => {
+  const html = renderToStaticMarkup(
+    React.createElement(DocumentViewer, null, React.createElement('div', null, '문서 내용')),
+  );
+  assert.match(html, /document-scaled-space/);
+  assert.match(html, /document-scaled-content/);
+  assert.match(html, /p-2 sm:p-4/);
+  assert.match(html, /aria-label="문서 축소"/);
+  assert.match(html, /aria-label="문서 확대"/);
+  assert.match(html, /100%/);
 });

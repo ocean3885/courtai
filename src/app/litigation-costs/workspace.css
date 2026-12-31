@@ -139,10 +139,29 @@
     margin-right: 7px;
   }
   .lc-workspace #cost-inputs > details[id] > summary + div { padding-top: 0; margin-top: 0; border: none; }
-  .lc-case, .lc-stage-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .lc-stage-fields { align-items: center; }
-  .lc-stage-fields > div { min-width: 0; max-width: none; }
+  .lc-case { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .lc-stage-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; }
+  .lc-stage-fields > div { min-width: 0; max-width: none; display: flex; flex-direction: column; }
+  .lc-stage-fields > div > .lc-field { flex: 1; }
   .lc-stage-fields .lc-field > span:first-child { flex-basis: 120px; }
+  .lc-stage-check-field { flex-direction: row !important; align-items: center; }
+  .lc-stage-check-toggle {
+    flex: 1 1 110px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: var(--control);
+    padding: 0 8px;
+    border: 1px solid #bdc6d0;
+    border-radius: 2px;
+    background: white;
+    color: var(--ink);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .lc-stage-check-toggle:hover { background: #f0f8f8; border-color: var(--accent); }
+  .lc-stage-check-toggle.is-checked { background: var(--tint); border-color: var(--accent); color: #0d5c59; }
   .lc-workspace .lc-field, .lc-roles {
     display: flex;
     flex-wrap: wrap;
@@ -224,8 +243,9 @@
   .lc-workspace #cost-review ol h4 strong { color: #096864; font-size: 16px; }
   .lc-workspace #cost-orders .lc-field > span { margin-block: -3px; }
   .lc-workspace #cost-orders .lc-field > select { width: 0; }
-  @container costs (width >= 1180px) {
-    .lc-stage-fields { grid-template-columns: repeat(3, minmax(0, 1fr)) auto; }
+  @container costs (width >= 1120px) {
+    .lc-stage-fields:has(> :nth-child(3):last-child) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .lc-stage-fields:has(> :nth-child(4):last-child) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   }
   @container costs (width < 1060px) {
     .lc-directory { grid-template-columns: 1fr; gap: 8px; }

@@ -103,9 +103,10 @@ body {
     min-height: 44px;
   }
   .viewer-button {
-    min-height: 44px;
-    min-width: 44px;
-    font-size: 0.875rem;
+    min-height: 38px;
+    min-width: 38px;
+    padding: 0.2rem 0.45rem;
+    font-size: 0.8125rem;
   }
   .case-workspace input[type="checkbox"],
   .case-workspace input[type="radio"] {

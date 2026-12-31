@@ -59,9 +59,9 @@ function Section({
 
 function ResultBox({ label, value }: { label: string; value: number }) {
     return (
-        <div className="rounded-[4px] border border-[#b9d9d7] bg-[#e2f2f1]/60 px-3 py-2">
-            <p className="text-[13px] font-medium text-[#4b6086]">{label}</p>
-            <p className="mt-0.5 text-base font-bold text-[#0d5c59] tabular-nums">{formatCurrency(value)}원</p>
+        <div className="min-w-0 rounded-[4px] border border-[#b9d9d7] bg-[#e2f2f1]/60 px-2.5 py-2 sm:px-3">
+            <p className="text-xs font-medium leading-snug text-[#4b6086] sm:text-[13px]">{label}</p>
+            <p className="mt-0.5 break-all text-sm font-bold text-[#0d5c59] tabular-nums sm:break-normal sm:text-base">{formatCurrency(value)}원</p>
         </div>
     );
 }
@@ -304,7 +304,7 @@ export function PlanInfoForm({
             </Section>
 
             <Section title="계산 결과">
-                <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+                <div className="grid grid-cols-1 gap-2 min-[380px]:grid-cols-2 sm:gap-2.5 lg:grid-cols-4">
                     <ResultBox label="월평균가용소득 ③ (①-②)" value={repaymentPlan.monthlyAverageAvailableIncome} />
                     <ResultBox label="월회생위원보수 ⑤ (③×④)" value={repaymentPlan.monthlyTrusteeFee} />
                     <ResultBox label="월실제가용소득 ⑦ (③-⑤-⑥)" value={repaymentPlan.monthlyActualAvailableIncome} />
@@ -318,47 +318,47 @@ export function PlanInfoForm({
                 )}
             </Section>
 
-            <nav className="sticky bottom-2 z-20 flex flex-wrap items-center justify-between gap-2.5 rounded-[4px] border border-[#dce2e8] bg-white/95 px-3.5 py-2.5 shadow-md backdrop-blur" aria-label="입력 단계 이동">
-                <div className="flex flex-wrap items-center gap-2.5">
+            <nav className="flex flex-col gap-2 rounded-[4px] border border-[#dce2e8] bg-white/95 px-3 py-2.5 shadow-sm backdrop-blur sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-3.5 md:sticky md:bottom-2 md:z-20 md:shadow-md" aria-label="입력 단계 이동">
+                <p className="text-xs font-normal text-[#4b6086] sm:order-1 sm:text-[13px]">
+                    {canGenerate ? '* 작성일, 변제 시작·종료일과 채권자명을 입력해주세요.' : '로그인 상태 확인 후 문서를 생성할 수 있습니다.'}
+                </p>
+                <div className="flex items-center gap-2 sm:order-2 sm:w-auto">
                     {onPrevStep && (
                         <button
                             type="button"
                             onClick={onPrevStep}
-                            className="rounded-[3px] border border-[#bdc6d0] bg-white px-3 text-[13px] font-medium text-[#17365d] transition-colors hover:border-[#137975] hover:bg-[#f4f6f8]"
+                            className="flex shrink-0 items-center justify-center rounded-[3px] border border-[#bdc6d0] bg-white px-3 text-[13px] font-medium text-[#17365d] transition-colors hover:border-[#137975] hover:bg-[#f4f6f8]"
                         >
                             이전 단계
                         </button>
                     )}
-                    <p className="text-[13px] font-normal text-[#4b6086]">
-                        {canGenerate ? '* 작성일, 변제 시작·종료일과 채권자명을 입력해주세요.' : '로그인 상태 확인 후 문서를 생성할 수 있습니다.'}
-                    </p>
+                    <button
+                        type="button"
+                        onClick={handleGenerate}
+                        disabled={isGenerating || !isCompanyNameValid || !canGenerate}
+                        className={`inline-flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-[3px] border px-4 text-[13px] font-semibold transition sm:flex-none ${(isGenerating || !isCompanyNameValid || !canGenerate)
+                            ? 'cursor-not-allowed border-[#dce2e8] bg-[#f3f5f7] text-[#94a3b8]'
+                            : 'border-[#137975] bg-[#137975] text-white hover:border-[#0d605e] hover:bg-[#0d605e]'
+                            }`}
+                    >
+                        {isGenerating ? (
+                            <>
+                                <svg className="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                                </svg>
+                                생성 중...
+                            </>
+                        ) : (
+                            <>
+                                <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                                </svg>
+                                {generateLabel}
+                            </>
+                        )}
+                    </button>
                 </div>
-                <button
-                    type="button"
-                    onClick={handleGenerate}
-                    disabled={isGenerating || !isCompanyNameValid || !canGenerate}
-                    className={`inline-flex w-full items-center justify-center gap-1.5 rounded-[3px] border px-4 text-[13px] font-semibold transition md:w-auto ${(isGenerating || !isCompanyNameValid || !canGenerate)
-                        ? 'cursor-not-allowed border-[#dce2e8] bg-[#f3f5f7] text-[#94a3b8]'
-                        : 'border-[#137975] bg-[#137975] text-white hover:border-[#0d605e] hover:bg-[#0d605e]'
-                        }`}
-                >
-                    {isGenerating ? (
-                        <>
-                            <svg className="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24">
-                                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                            </svg>
-                            생성 중...
-                        </>
-                    ) : (
-                        <>
-                            <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                            </svg>
-                            {generateLabel}
-                        </>
-                    )}
-                </button>
             </nav>
 
             <WageBusinessModal

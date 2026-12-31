@@ -27,7 +27,7 @@ export function CaseExamplePicker({
         type="button"
         aria-haspopup="dialog"
         onClick={() => setOpen(true)}
-        className="flex items-center gap-1.5 rounded-[3px] border border-[#137975] bg-white px-2.5 text-[13px] font-semibold text-[#0d5c59] transition-colors hover:bg-[#e2f2f1]"
+        className="flex items-center justify-center gap-1.5 rounded-[3px] border border-[#137975] bg-white px-2.5 text-[13px] font-semibold text-[#0d5c59] transition-colors hover:bg-[#e2f2f1]"
       >
         예시
       </button>

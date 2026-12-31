@@ -246,23 +246,23 @@ export default function DocumentDetailPage() {
 
     return (
         <MainLayout wide>
-            <div className="case-workspace w-full max-w-5xl px-4 py-3 text-[#17365d] md:px-6">
+            <div className="case-workspace w-full max-w-5xl px-2.5 py-3 text-[#17365d] sm:px-4 md:px-6">
                 {/* 상단 통합 도구 모음 + 문서 탭 */}
-                <div className="sticky top-14 z-20 mb-3 overflow-hidden rounded-[4px] border border-[#dce2e8] bg-white/95 backdrop-blur print:hidden">
+                <div className="mb-3 overflow-hidden rounded-[4px] border border-[#dce2e8] bg-white/95 backdrop-blur md:sticky md:top-14 md:z-20 print:hidden">
                     <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-                        <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2.5 gap-y-1">
-                            <h1 className="min-w-0 break-words border-l-4 border-[#137975] pl-2 text-[18px] font-bold tracking-tight text-[#17365d]">
+                        <div className="flex w-full min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-1 sm:w-auto sm:flex-1">
+                            <h1 className="min-w-0 break-words border-l-4 border-[#137975] pl-2 text-[16px] font-bold leading-snug tracking-tight text-[#17365d] sm:text-[18px]">
                                 {document.title}
                             </h1>
                             <span className="text-xs font-normal text-[#4b6086]">
                                 생성일: {new Date(document.created_at).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' })}
                             </span>
                         </div>
-                        <div className="flex flex-wrap items-center gap-1.5">
+                        <div className="grid w-full grid-cols-3 gap-1.5 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
                             <button
                                 type="button"
                                 onClick={() => router.push('/case-list')}
-                                className="rounded-[3px] border border-[#bdc6d0] bg-white px-2.5 text-[13px] font-medium text-[#17365d] transition-colors hover:border-[#137975] hover:bg-[#f4f6f8]"
+                                className="flex items-center justify-center rounded-[3px] border border-[#bdc6d0] bg-white px-2 text-xs font-medium text-[#17365d] transition-colors hover:border-[#137975] hover:bg-[#f4f6f8] sm:px-2.5 sm:text-[13px]"
                             >
                                 목록으로
                             </button>
@@ -271,7 +271,7 @@ export default function DocumentDetailPage() {
                                 onClick={handleDownloadHwpx}
                                 disabled={activeTab === 'changes'}
                                 title={activeTab === 'changes' ? '채권자목록 또는 변제계획안 탭에서 저장할 수 있습니다.' : undefined}
-                                className={`inline-flex items-center gap-1.5 rounded-[3px] border px-2.5 text-[13px] font-semibold transition-colors ${activeTab === 'changes'
+                                className={`inline-flex items-center justify-center gap-1 rounded-[3px] border px-2 text-xs font-semibold transition-colors sm:gap-1.5 sm:px-2.5 sm:text-[13px] ${activeTab === 'changes'
                                     ? 'cursor-not-allowed border-[#dce2e8] bg-[#f3f5f7] text-[#94a3b8]'
                                     : 'border-[#137975] bg-[#e2f2f1] text-[#0d5c59] hover:bg-[#d2eae8]'
                                     }`}
@@ -285,7 +285,7 @@ export default function DocumentDetailPage() {
                                 type="button"
                                 onClick={handlePrint}
                                 disabled={activeTab === 'changes'}
-                                className={`inline-flex items-center gap-1.5 rounded-[3px] border px-3 text-[13px] font-semibold transition-colors ${activeTab === 'changes'
+                                className={`inline-flex items-center justify-center gap-1 rounded-[3px] border px-2 text-xs font-semibold transition-colors sm:gap-1.5 sm:px-3 sm:text-[13px] ${activeTab === 'changes'
                                     ? 'cursor-not-allowed border-[#dce2e8] bg-[#f3f5f7] text-[#94a3b8]'
                                     : 'border-[#137975] bg-[#137975] text-white hover:border-[#0d605e] hover:bg-[#0d605e]'
                                     }`}
@@ -300,13 +300,13 @@ export default function DocumentDetailPage() {
                     </div>
 
                     {/* 폴더형 문서 탭 */}
-                    <div className="flex items-end gap-1 border-t border-[#dce2e8] bg-[#f4f6f8] px-3 pt-1.5" role="tablist" aria-label="문서 항목 선택">
+                    <div className="flex items-end gap-1 border-t border-[#dce2e8] bg-[#f4f6f8] px-2 pt-1.5 sm:px-3" role="tablist" aria-label="문서 항목 선택">
                         <button
                             type="button"
                             role="tab"
                             aria-selected={activeTab === 'creditor-list'}
                             onClick={() => setActiveTab('creditor-list')}
-                            className={`whitespace-nowrap rounded-t-[3px]! rounded-b-none! border px-4 py-1 text-[13px] transition-colors ${activeTab === 'creditor-list'
+                            className={`flex-1 whitespace-nowrap rounded-t-[3px]! rounded-b-none! border px-2 py-1 text-center text-[13px] transition-colors sm:flex-none sm:px-4 ${activeTab === 'creditor-list'
                                 ? '-mb-px border-[#4b6086] border-b-white bg-white font-bold text-[#17365d] shadow-[inset_0_2px_0_0_#137975]'
                                 : 'border-[#dce2e8] border-b-transparent bg-[#edf1f5] font-normal text-[#4b6086] hover:bg-white hover:text-[#17365d]'
                                 }`}
@@ -318,7 +318,7 @@ export default function DocumentDetailPage() {
                             role="tab"
                             aria-selected={activeTab === 'repayment-plan'}
                             onClick={() => setActiveTab('repayment-plan')}
-                            className={`whitespace-nowrap rounded-t-[3px]! rounded-b-none! border px-4 py-1 text-[13px] transition-colors ${activeTab === 'repayment-plan'
+                            className={`flex-1 whitespace-nowrap rounded-t-[3px]! rounded-b-none! border px-2 py-1 text-center text-[13px] transition-colors sm:flex-none sm:px-4 ${activeTab === 'repayment-plan'
                                 ? '-mb-px border-[#4b6086] border-b-white bg-white font-bold text-[#17365d] shadow-[inset_0_2px_0_0_#137975]'
                                 : 'border-[#dce2e8] border-b-transparent bg-[#edf1f5] font-normal text-[#4b6086] hover:bg-white hover:text-[#17365d]'
                                 }`}
@@ -330,7 +330,7 @@ export default function DocumentDetailPage() {
                             role="tab"
                             aria-selected={activeTab === 'changes'}
                             onClick={() => setActiveTab('changes')}
-                            className={`whitespace-nowrap rounded-t-[3px]! rounded-b-none! border px-4 py-1 text-[13px] transition-colors ${activeTab === 'changes'
+                            className={`flex-1 whitespace-nowrap rounded-t-[3px]! rounded-b-none! border px-2 py-1 text-center text-[13px] transition-colors sm:flex-none sm:px-4 ${activeTab === 'changes'
                                 ? '-mb-px border-[#4b6086] border-b-white bg-white font-bold text-[#17365d] shadow-[inset_0_2px_0_0_#137975]'
                                 : 'border-[#dce2e8] border-b-transparent bg-[#edf1f5] font-normal text-[#4b6086] hover:bg-white hover:text-[#17365d]'
                                 }`}

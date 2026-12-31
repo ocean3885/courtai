@@ -807,15 +807,15 @@ function CreditorListContent() {
 
     return (
         <MainLayout wide>
-            <div className="case-workspace w-full max-w-5xl px-4 py-3 text-[#17365d] md:px-6">
+            <div className="case-workspace w-full max-w-5xl px-3 py-3 text-[#17365d] sm:px-4 md:px-6">
                 {/* 상단 도구 모음 + 단계 탭 */}
-                <div className="sticky top-14 z-20 mb-3 overflow-hidden rounded-[4px] border border-[#dce2e8] bg-white/95 backdrop-blur">
+                <div className="mb-3 overflow-hidden rounded-[4px] border border-[#dce2e8] bg-white/95 backdrop-blur md:sticky md:top-14 md:z-20">
                     <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-                        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2.5">
-                            <h1 className="whitespace-nowrap border-l-4 border-[#137975] pl-2 text-[18px] font-bold tracking-tight text-[#17365d]">
+                        <div className="flex w-full min-w-0 flex-col gap-2 sm:flex-1 sm:flex-row sm:flex-wrap sm:items-center sm:gap-2.5">
+                            <h1 className="border-l-4 border-[#137975] pl-2 text-[17px] font-bold leading-snug tracking-tight text-[#17365d] sm:text-[18px]">
                                 개인회생 서류 작성
                                 {activeExample && (
-                                    <span className="ml-1.5 text-[14px] font-semibold text-[#0d5c59]">
+                                    <span className="block text-[13px] font-semibold text-[#0d5c59] sm:ml-1.5 sm:inline sm:text-[14px]">
                                         · 예시 {activeExample.no} {activeExample.title}
                                     </span>
                                 )}
@@ -826,10 +826,10 @@ function CreditorListContent() {
                                 onChange={(e) => setTitle(e.target.value)}
                                 aria-label="사건명"
                                 placeholder="사건명 (미입력 시 자동 생성)"
-                                className="w-full min-w-[180px] max-w-sm rounded-[3px] border border-[#bdc6d0] bg-[#fcfdfe] px-2 text-sm font-normal text-[#17365d] transition-colors placeholder:font-normal placeholder:text-[#7a8ba6] focus:border-[#137975] focus:outline-none"
+                                className="w-full min-w-0 flex-1 rounded-[3px] border border-[#bdc6d0] bg-[#fcfdfe] px-2 text-sm font-normal text-[#17365d] transition-colors placeholder:font-normal placeholder:text-[#7a8ba6] focus:border-[#137975] focus:outline-none sm:max-w-sm"
                             />
                         </div>
-                        <div className="flex flex-wrap items-center gap-1.5">
+                        <div className="grid w-full grid-cols-2 gap-1.5 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
                             <CaseExamplePicker
                                 practice={Boolean(activeExample)}
                                 onSelect={handleSelectExample}
@@ -837,7 +837,7 @@ function CreditorListContent() {
                             <button
                                 type="button"
                                 onClick={handleStartNewCase}
-                                className="rounded-[3px] border border-[#bdc6d0] bg-white px-2.5 text-[13px] font-medium text-[#17365d] transition-colors hover:border-[#137975] hover:bg-[#f4f6f8]"
+                                className="flex items-center justify-center rounded-[3px] border border-[#bdc6d0] bg-white px-2.5 text-[13px] font-medium text-[#17365d] transition-colors hover:border-[#137975] hover:bg-[#f4f6f8]"
                             >
                                 새 사건
                             </button>
@@ -852,7 +852,7 @@ function CreditorListContent() {
                                             setShowLoadModal(true);
                                             void fetchSavedLists();
                                         }}
-                                        className="rounded-[3px] border border-[#bdc6d0] bg-white px-2.5 text-[13px] font-medium text-[#17365d] transition-colors hover:border-[#137975] hover:bg-[#f4f6f8]"
+                                        className="flex items-center justify-center rounded-[3px] border border-[#bdc6d0] bg-white px-2.5 text-[13px] font-medium text-[#17365d] transition-colors hover:border-[#137975] hover:bg-[#f4f6f8]"
                                     >
                                         불러오기
                                     </button>
@@ -860,7 +860,7 @@ function CreditorListContent() {
                                         type="button"
                                         onClick={handleSave}
                                         disabled={isSaving || !hasRequiredDebtorInfo}
-                                        className={`rounded-[3px] border px-2.5 text-[13px] font-semibold transition-colors ${isSaving || !hasRequiredDebtorInfo
+                                        className={`flex items-center justify-center rounded-[3px] border px-2.5 text-[13px] font-semibold transition-colors ${isSaving || !hasRequiredDebtorInfo
                                             ? 'cursor-not-allowed border-[#dce2e8] bg-[#f3f5f7] text-[#94a3b8]'
                                             : 'border-[#137975] bg-[#137975] text-white hover:border-[#0d605e] hover:bg-[#0d605e]'
                                             }`}
@@ -873,12 +873,12 @@ function CreditorListContent() {
                     </div>
 
                     {/* 탭 메뉴 */}
-                    <div className="flex items-end gap-1 border-t border-[#dce2e8] bg-[#f4f6f8] px-3 pt-1.5" aria-label="서류 작성 단계">
+                    <div className="flex items-end gap-1 border-t border-[#dce2e8] bg-[#f4f6f8] px-2 pt-1.5 sm:px-3" aria-label="서류 작성 단계">
                         <button
                             type="button"
                             aria-current={activeTab === 'debtor' ? 'step' : undefined}
                             onClick={() => setActiveTab('debtor')}
-                            className={`whitespace-nowrap rounded-t-[3px]! rounded-b-none! border px-4 py-1 text-[13px] transition-colors ${activeTab === 'debtor'
+                            className={`flex-1 whitespace-nowrap rounded-t-[3px]! rounded-b-none! border px-2 py-1 text-center text-[13px] transition-colors sm:flex-none sm:px-4 ${activeTab === 'debtor'
                                 ? '-mb-px border-[#4b6086] border-b-white bg-white font-bold text-[#17365d] shadow-[inset_0_2px_0_0_#137975]'
                                 : 'border-[#dce2e8] border-b-transparent bg-[#edf1f5] font-normal text-[#4b6086] hover:bg-white hover:text-[#17365d]'
                                 }`}
@@ -889,7 +889,7 @@ function CreditorListContent() {
                             type="button"
                             aria-current={activeTab === 'creditor' ? 'step' : undefined}
                             onClick={() => setActiveTab('creditor')}
-                            className={`whitespace-nowrap rounded-t-[3px]! rounded-b-none! border px-4 py-1 text-[13px] transition-colors ${activeTab === 'creditor'
+                            className={`flex-1 whitespace-nowrap rounded-t-[3px]! rounded-b-none! border px-2 py-1 text-center text-[13px] transition-colors sm:flex-none sm:px-4 ${activeTab === 'creditor'
                                 ? '-mb-px border-[#4b6086] border-b-white bg-white font-bold text-[#17365d] shadow-[inset_0_2px_0_0_#137975]'
                                 : 'border-[#dce2e8] border-b-transparent bg-[#edf1f5] font-normal text-[#4b6086] hover:bg-white hover:text-[#17365d]'
                                 }`}
@@ -900,7 +900,7 @@ function CreditorListContent() {
                             type="button"
                             aria-current={activeTab === 'plan' ? 'step' : undefined}
                             onClick={() => setActiveTab('plan')}
-                            className={`whitespace-nowrap rounded-t-[3px]! rounded-b-none! border px-4 py-1 text-[13px] transition-colors ${activeTab === 'plan'
+                            className={`flex-1 whitespace-nowrap rounded-t-[3px]! rounded-b-none! border px-2 py-1 text-center text-[13px] transition-colors sm:flex-none sm:px-4 ${activeTab === 'plan'
                                 ? '-mb-px border-[#4b6086] border-b-white bg-white font-bold text-[#17365d] shadow-[inset_0_2px_0_0_#137975]'
                                 : 'border-[#dce2e8] border-b-transparent bg-[#edf1f5] font-normal text-[#4b6086] hover:bg-white hover:text-[#17365d]'
                                 }`}
@@ -921,15 +921,15 @@ function CreditorListContent() {
                         </summary>
                         <ol className="my-1.5 divide-y divide-[#dce2e8]">
                             <li className="py-1">
-                                <strong className="inline-block min-w-[96px] font-semibold text-[#096966]">사례 구성</strong>
+                                <strong className="block font-semibold text-[#096966] sm:inline-block sm:min-w-[96px]">사례 구성</strong>
                                 {activeExample.summary}
                             </li>
                             <li className="py-1">
-                                <strong className="inline-block min-w-[96px] font-semibold text-[#096966]">입력 핵심</strong>
+                                <strong className="block font-semibold text-[#096966] sm:inline-block sm:min-w-[96px]">입력 핵심</strong>
                                 {activeExample.tip}
                             </li>
                             <li className="py-1 tabular-nums">
-                                <strong className="inline-block min-w-[96px] font-semibold text-[#096966]">변제 요약</strong>
+                                <strong className="block font-semibold text-[#096966] sm:inline-block sm:min-w-[96px]">변제 요약</strong>
                                 예시 원본 {formatCurrency(originalExampleMetrics.totalPayment)}원 (변제율 {originalExampleMetrics.averageRate.toFixed(1)}%)
                                 {' · '}
                                 {currentMetrics.error ? (
@@ -1031,7 +1031,7 @@ function CreditorListContent() {
             {
                 showLoadModal && (
                     <div
-                        className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+                        className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-2.5 sm:p-4"
                         onClick={() => setShowLoadModal(false)}
                     >
                         <div
@@ -1039,9 +1039,9 @@ function CreditorListContent() {
                             aria-modal="true"
                             aria-label="저장된 사건 불러오기"
                             onClick={(e) => e.stopPropagation()}
-                            className="flex max-h-[80vh] w-full max-w-xl flex-col overflow-hidden rounded-[4px] border border-[#dce2e8] bg-white shadow-xl"
+                            className="flex max-h-[88dvh] w-full max-w-xl flex-col overflow-hidden rounded-[4px] border border-[#dce2e8] bg-white shadow-xl sm:max-h-[80vh]"
                         >
-                            <div className="border-b border-[#dce2e8] bg-[#f4f6f8] px-5 py-4">
+                            <div className="border-b border-[#dce2e8] bg-[#f4f6f8] px-3.5 py-3 sm:px-5 sm:py-4">
                                 <div className="mb-3 flex items-center justify-between">
                                     <div className="flex items-center gap-2">
                                         <h3 className="text-[15px] font-bold text-[#17365d]">저장된 목록 불러오기</h3>
@@ -1083,7 +1083,7 @@ function CreditorListContent() {
                                     </button>
                                 </div>
                             )}
-                            <div className="flex-1 space-y-2 overflow-y-auto p-4">
+                            <div className="flex-1 space-y-2 overflow-y-auto p-3 sm:p-4">
                                 {isLoadingList && savedLists.length === 0 ? (
                                     <div className="py-10 text-center text-sm text-[#4b6086]">목록을 불러오는 중...</div>
                                 ) : savedLists.length === 0 && !loadListError ? (

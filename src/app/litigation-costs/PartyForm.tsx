@@ -1437,35 +1437,35 @@ export default function PartyForm({
       ? people.filter(p => isApplicantSideParty(p) === (s.mainValueTarget === '신청인측')) : [];
     return s.counter ? (
     <section aria-label="반소 설정" className={sLevel === '1심' ? 'space-y-3 rounded-lg border border-blue-200 bg-blue-50/40 p-3' : 'space-y-2 rounded-lg border border-slate-200 bg-white/80 px-3 py-2'}>
-      <div className={sLevel === '1심' ? 'space-y-3' : 'flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5'}>
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
         <p className="text-sm text-slate-800" aria-live="polite">
           <span className="font-semibold">반소 원고 측</span>{' '}
           {s.mainValueTarget ? valueTargetLabels[counterTarget] : '본소 원고 측을 선택하세요.'}
         </p>
-        <div className={sLevel === '1심' ? 'lc-stage-fields' : 'flex flex-wrap items-center gap-2'}>
-          {sLevel === '1심' && <>
-            <Field
-              label="반소 사건번호"
-              value={s.counterNumber || ''}
-              change={(counterNumber) => patchStage(s.id, { counterNumber })}
-            />
-            <Field
-              claimValue
-              label={s.appealValues ? '반소 항소심 소가 (원)' : '반소 전체 소가 (원)'}
-              value={displayedCounterValue}
-              change={s.appealValues ? undefined : (counterValue) => patchStage(s.id, { counterValue })}
-            />
-          </>}
-          {(people.length > 2 || s.partialCounter) && (
-            <label className={`${stageCheckbox} border-slate-300 bg-white text-slate-700`}>
-              <input type="checkbox" className="h-4 w-4 accent-blue-700" checked={Boolean(s.partialCounter)}
-                onChange={(e) => patchStage(s.id, { partialCounter: e.currentTarget.checked
-                  ? { counterPlaintiffIds: [], counterDefendantIds: [] } : undefined })} />
-              일부반소
-            </label>
-          )}
-        </div>
+        {(people.length > 2 || s.partialCounter) && (
+          <label className={`${stageCheckbox} border-slate-300 bg-white text-slate-700`}>
+            <input type="checkbox" className="h-4 w-4 accent-[#137975]" checked={Boolean(s.partialCounter)}
+              onChange={(e) => patchStage(s.id, { partialCounter: e.currentTarget.checked
+                ? { counterPlaintiffIds: [], counterDefendantIds: [] } : undefined })} />
+            일부반소
+          </label>
+        )}
       </div>
+      {sLevel === '1심' && (
+        <div className="lc-stage-fields">
+          <Field
+            label="반소 사건번호"
+            value={s.counterNumber || ''}
+            change={(counterNumber) => patchStage(s.id, { counterNumber })}
+          />
+          <Field
+            claimValue
+            label={s.appealValues ? '반소 항소심 소가 (원)' : '반소 전체 소가 (원)'}
+            value={displayedCounterValue}
+            change={s.appealValues ? undefined : (counterValue) => patchStage(s.id, { counterValue })}
+          />
+        </div>
+      )}
       {s.partialCounter && <div className="space-y-3 rounded-lg border border-blue-200 bg-white p-3">
         {s.mainValueTarget ? <>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -1727,7 +1727,7 @@ export default function PartyForm({
           {summary.issues.length > 0 && <button type="button" onClick={() => setShowIssues(true)}>확인 항목 펼치기</button>}
         </div>
       </details>
-      {activeExample ? <details className="lc-guide" open>
+      {activeExample && <details className="lc-guide" open>
         <summary>예시 {activeExample.no} · {activeExample.title} · 사건 해설</summary>
         <ol>
           <li><strong>부담주문 예문</strong>{activeExample.order}</li>
@@ -1759,14 +1759,6 @@ export default function PartyForm({
             setNotice('예시를 처음 값으로 되돌렸습니다.', true);
           }}>예시 초기화</button>
         </div>
-      </details> : <details className="lc-guide">
-        <summary>복잡사건 입력 안내 · 본소와 일부반소</summary>
-        <ol>
-          <li><strong>① 사건·비용 입력</strong> 1심 원고를 지정한 뒤, 반소가 제기된 심급에서 반소와 일부반소를 선택합니다. 반소에 참여하는 당사자만 체크하세요. 항소심에서는 기존 반소에 대한 불복과 신규 반소를 구분하세요.</li>
-          <li><strong>청구와 비용</strong> 공동 지급을 구하는 청구는 상대방을 한 행에 묶어 소가를 한 번만 입력합니다. 본소나 반소에만 든 비용은 발생 범위를 지정하고 공통비용은 배분 기준을 확인하세요.</li>
-          <li><strong>② 부담주문 입력</strong> 판결에 따라 심급과 청구 범위, 당사자, 부담률을 지정합니다. 신청비용에 적용할 주문이 여러 개이면 주문을 지정하거나 부담률을 직접 입력하세요.</li>
-          <li><strong>③ 계산 결과</strong> 당사자별 산식과 지급 방향을 확인합니다. 일부반소 사건은 신청비용을 포함한 양쪽 합계에서 각각 10원 미만을 버린 뒤 상계합니다.</li>
-        </ol>
       </details>}
       {isLoadingInitial && (
         <p role="status" className="lc-recovery">
@@ -2306,59 +2298,58 @@ export default function PartyForm({
                   />
                 </div>
               )}
-              <label
-                className={`${stageCheckbox} transition-colors ${
-                  s.counter
-                    ? 'border-blue-600 bg-blue-50 text-blue-950'
-                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-                }`}
-              >
-                <input
-                  type="checkbox"
-                  className="h-4 w-4 accent-blue-700"
-                  checked={Boolean(s.counter)}
-                  onChange={(e) => {
-                    const checked = e.target.checked;
-                    if (
-                      !checked &&
-                      (reviewValues?.counter && (reviewValues.counter.plaintiff.partyIds.length || reviewValues.counter.defendant.partyIds.length || reviewValues.counter.plaintiff.amount || reviewValues.counter.defendant.amount) ||
-                        savedReviewValues?.counter && (savedReviewValues.counter.plaintiff.partyIds.length || savedReviewValues.counter.defendant.partyIds.length || savedReviewValues.counter.plaintiff.amount || savedReviewValues.counter.defendant.amount) || s.rules.some((r) => r.claim) ||
-                        s.partialCounter ||
-                        (s.appealCounterFiling?.value || s.appealCounterFiling?.number) ||
-                        (s.appealValues?.counter && (s.appealValues.counter.plaintiff.partyIds.length ||
-                          s.appealValues.counter.defendant.partyIds.length || s.appealValues.counter.plaintiff.amount || s.appealValues.counter.defendant.amount)) ||
-                        (reviewValues ? s.counterValue && s.counterValue !== '0' : s.counterValue) ||
-                        s.counterValues?.length ||
-                        s.counterClaimRelations?.length ||
-                        s.claimExpansions?.some(expansion => expansion.claim === '반소') ||
-                        s.counterNumber ||
-                        people.some((p) => s.members[p.id].counterValue) ||
-                        s.costs.some(c => c.claim || c.claimSplit || c.mainRuleId || c.counterRuleId))
-                    ) {
-                      setNotice(`청구별 ${action} 범위·일부반소 선택·반소 사건번호·소가·부담 관계·비용 구분 입력을 먼저 비운 뒤 반소 선택을 해제하세요.`);
-                      return;
-                    }
-                    setNotice('');
-                    patchStage(s.id, checked
-                      ? {
-                          counter: '반소', counterFeeMode: '합산', useCounterIndividualValues: false,
-                          ...(sLevel === '항소심' ? { appealCounterMode: 'pending' } : {}),
-                          ...(sLevel !== '1심' && !s.mainValueTarget ? { mainValueTarget: firstPlaintiffSide } : {}),
-                          ...(reviewValues ? { [scopeKeys.values]: { ...reviewValues, counter: blankAppealClaim() } } : {}),
-                          ...(savedReviewValues ? { [scopeKeys.draft]: { ...savedReviewValues, counter: blankAppealClaim() } } : {}),
-                        }
-                      : {
-                          counter: '', partialCounter: undefined, useCounterIndividualValues: false, counterFeeMode: undefined, counterCombinedValue: undefined,
-                          useCounterClaimRelations: undefined, counterClaimRelations: undefined, allocateToCounterClaimOpponents: undefined,
-                          appealCounterMode: undefined, appealCounterFiling: undefined,
-                          ...(reviewValues ? { [scopeKeys.values]: { main: reviewValues.main } } : {}),
-                          ...(savedReviewValues ? { [scopeKeys.draft]: { main: savedReviewValues.main } } : {}),
-                          members: Object.fromEntries(Object.entries(s.members).map(([id, value]) => [id, { ...value, counterRole: '' }])),
-                        });
-                  }}
-                />
-                반소
-              </label>
+              <div className="lc-field lc-stage-check-field">
+                <span>반소 여부</span>
+                <label
+                  className={`lc-stage-check-toggle ${s.counter ? 'is-checked' : ''}`}
+                >
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 accent-[#137975]"
+                    checked={Boolean(s.counter)}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      if (
+                        !checked &&
+                        (reviewValues?.counter && (reviewValues.counter.plaintiff.partyIds.length || reviewValues.counter.defendant.partyIds.length || reviewValues.counter.plaintiff.amount || reviewValues.counter.defendant.amount) ||
+                          savedReviewValues?.counter && (savedReviewValues.counter.plaintiff.partyIds.length || savedReviewValues.counter.defendant.partyIds.length || savedReviewValues.counter.plaintiff.amount || savedReviewValues.counter.defendant.amount) || s.rules.some((r) => r.claim) ||
+                          s.partialCounter ||
+                          (s.appealCounterFiling?.value || s.appealCounterFiling?.number) ||
+                          (s.appealValues?.counter && (s.appealValues.counter.plaintiff.partyIds.length ||
+                            s.appealValues.counter.defendant.partyIds.length || s.appealValues.counter.plaintiff.amount || s.appealValues.counter.defendant.amount)) ||
+                          (reviewValues ? s.counterValue && s.counterValue !== '0' : s.counterValue) ||
+                          s.counterValues?.length ||
+                          s.counterClaimRelations?.length ||
+                          s.claimExpansions?.some(expansion => expansion.claim === '반소') ||
+                          s.counterNumber ||
+                          people.some((p) => s.members[p.id].counterValue) ||
+                          s.costs.some(c => c.claim || c.claimSplit || c.mainRuleId || c.counterRuleId))
+                      ) {
+                        setNotice(`청구별 ${action} 범위·일부반소 선택·반소 사건번호·소가·부담 관계·비용 구분 입력을 먼저 비운 뒤 반소 선택을 해제하세요.`);
+                        return;
+                      }
+                      setNotice('');
+                      patchStage(s.id, checked
+                        ? {
+                            counter: '반소', counterFeeMode: '합산', useCounterIndividualValues: false,
+                            ...(sLevel === '항소심' ? { appealCounterMode: 'pending' } : {}),
+                            ...(sLevel !== '1심' && !s.mainValueTarget ? { mainValueTarget: firstPlaintiffSide } : {}),
+                            ...(reviewValues ? { [scopeKeys.values]: { ...reviewValues, counter: blankAppealClaim() } } : {}),
+                            ...(savedReviewValues ? { [scopeKeys.draft]: { ...savedReviewValues, counter: blankAppealClaim() } } : {}),
+                          }
+                        : {
+                            counter: '', partialCounter: undefined, useCounterIndividualValues: false, counterFeeMode: undefined, counterCombinedValue: undefined,
+                            useCounterClaimRelations: undefined, counterClaimRelations: undefined, allocateToCounterClaimOpponents: undefined,
+                            appealCounterMode: undefined, appealCounterFiling: undefined,
+                            ...(reviewValues ? { [scopeKeys.values]: { main: reviewValues.main } } : {}),
+                            ...(savedReviewValues ? { [scopeKeys.draft]: { main: savedReviewValues.main } } : {}),
+                            members: Object.fromEntries(Object.entries(s.members).map(([id, value]) => [id, { ...value, counterRole: '' }])),
+                          });
+                    }}
+                  />
+                  반소
+                </label>
+              </div>
             </div>
             {mainSideChange?.id === s.id && <div role="alert" className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
               <p>본소 원고 측을 변경하면 본소·반소의 {appellant} 선택과 불복금액(보관 입력 포함)이 초기화됩니다. 비용 안분용 소가와 지출 비용은 유지됩니다.</p>

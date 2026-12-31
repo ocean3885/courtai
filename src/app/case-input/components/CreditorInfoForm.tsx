@@ -32,49 +32,53 @@ function InterestRateInput({
 }) {
     const isNumberMode = value !== '약정' && value !== '연체';
     return (
-        <div className="flex items-center gap-1.5">
-            <input
-                id={id}
-                type="text"
-                value={value}
-                onChange={(e) => {
-                    const next = normalizeInterestRateInput(value, e.target.value);
-                    if (next !== null) onChange(next);
-                }}
-                placeholder="예: 12.5"
-                className={`${inputClass} min-w-0 flex-1`}
-            />
-            {isNumberMode && (
-                <span className="text-xs font-medium text-[#4b6086]" aria-hidden="true">%</span>
-            )}
-            {(['약정', '연체'] as const).map((preset) => (
+        <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center">
+            <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                <input
+                    id={id}
+                    type="text"
+                    value={value}
+                    onChange={(e) => {
+                        const next = normalizeInterestRateInput(value, e.target.value);
+                        if (next !== null) onChange(next);
+                    }}
+                    placeholder="예: 12.5"
+                    className={`${inputClass} min-w-0 flex-1`}
+                />
+                {isNumberMode && (
+                    <span className="shrink-0 text-xs font-medium text-[#4b6086]" aria-hidden="true">%</span>
+                )}
+            </div>
+            <div className="grid grid-cols-3 gap-1.5 sm:flex sm:shrink-0 sm:items-center">
+                {(['약정', '연체'] as const).map((preset) => (
+                    <button
+                        type="button"
+                        key={preset}
+                        onClick={() => onChange(preset)}
+                        className={`flex items-center justify-center rounded-[3px] border px-2 text-xs transition-colors ${value === preset
+                            ? 'border-[#137975] bg-[#e2f2f1] font-semibold text-[#0d5c59]'
+                            : 'border-[#bdc6d0] bg-white font-normal text-[#4b6086] hover:bg-[#f4f6f8]'
+                            }`}
+                    >
+                        {preset}
+                    </button>
+                ))}
                 <button
                     type="button"
-                    key={preset}
-                    onClick={() => onChange(preset)}
-                    className={`rounded-[3px] border px-2 text-xs transition-colors ${value === preset
+                    onClick={() => {
+                        if (value === '약정' || value === '연체') {
+                            onChange('');
+                        }
+                        setTimeout(() => document.getElementById(id)?.focus(), 0);
+                    }}
+                    className={`flex items-center justify-center rounded-[3px] border px-2 text-xs transition-colors ${isNumberMode && value !== ''
                         ? 'border-[#137975] bg-[#e2f2f1] font-semibold text-[#0d5c59]'
                         : 'border-[#bdc6d0] bg-white font-normal text-[#4b6086] hover:bg-[#f4f6f8]'
                         }`}
                 >
-                    {preset}
+                    숫자
                 </button>
-            ))}
-            <button
-                type="button"
-                onClick={() => {
-                    if (value === '약정' || value === '연체') {
-                        onChange('');
-                    }
-                    setTimeout(() => document.getElementById(id)?.focus(), 0);
-                }}
-                className={`rounded-[3px] border px-2 text-xs transition-colors ${isNumberMode && value !== ''
-                    ? 'border-[#137975] bg-[#e2f2f1] font-semibold text-[#0d5c59]'
-                    : 'border-[#bdc6d0] bg-white font-normal text-[#4b6086] hover:bg-[#f4f6f8]'
-                    }`}
-            >
-                숫자
-            </button>
+            </div>
         </div>
     );
 }
@@ -190,8 +194,8 @@ export function CreditorInfoForm({
                     )}
                 </div>
                 {creditors.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-1.5">
-                        <label className="flex items-center gap-1.5 text-[13px] font-medium text-[#4b6086]">
+                    <div className="flex w-full flex-col gap-1.5 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
+                        <label className="flex w-full items-center gap-1.5 text-[13px] font-medium text-[#4b6086] sm:w-auto">
                             <span className="whitespace-nowrap">빠른 이동</span>
                             <select
                                 aria-label="채권자 빠른 이동"
@@ -208,26 +212,28 @@ export function CreditorInfoForm({
                                         }
                                     });
                                 }}
-                                className="w-full rounded-[3px] border border-[#bdc6d0] bg-white px-2 text-[13px] font-normal text-[#17365d] focus:border-[#137975] sm:w-48"
+                                className="min-w-0 flex-1 rounded-[3px] border border-[#bdc6d0] bg-white px-2 text-[13px] font-normal text-[#17365d] focus:border-[#137975] sm:w-48 sm:flex-none"
                             >
                                 <option value="">채권자 선택</option>
                                 {creditors.map(c => <option key={c.id} value={c.id}>{c.number}. {c.name || '새 채권자'}</option>)}
                             </select>
                         </label>
-                        <button
-                            type="button"
-                            onClick={handleToggleAll}
-                            className="rounded-[3px] border border-[#bdc6d0] bg-white px-2.5 text-[13px] font-medium text-[#17365d] transition-colors hover:border-[#137975] hover:bg-[#e2f2f1]/50"
-                        >
-                            {allOpen ? '전체 접기' : '전체 펼치기'}
-                        </button>
-                        <button
-                            type="button"
-                            onClick={handleAdd}
-                            className="rounded-[3px] border border-[#137975] bg-[#137975] px-2.5 text-[13px] font-semibold text-white transition-colors hover:bg-[#0d605e]"
-                        >
-                            + 채권자 추가
-                        </button>
+                        <div className="grid grid-cols-2 gap-1.5 sm:flex sm:items-center">
+                            <button
+                                type="button"
+                                onClick={handleToggleAll}
+                                className="flex items-center justify-center rounded-[3px] border border-[#bdc6d0] bg-white px-2.5 text-[13px] font-medium text-[#17365d] transition-colors hover:border-[#137975] hover:bg-[#e2f2f1]/50"
+                            >
+                                {allOpen ? '전체 접기' : '전체 펼치기'}
+                            </button>
+                            <button
+                                type="button"
+                                onClick={handleAdd}
+                                className="flex items-center justify-center rounded-[3px] border border-[#137975] bg-[#137975] px-2.5 text-[13px] font-semibold text-white transition-colors hover:bg-[#0d605e]"
+                            >
+                                + 채권자 추가
+                            </button>
+                        </div>
                     </div>
                 )}
             </div>
